@@ -50,13 +50,17 @@ graph LR
 
 ## 🚀 快速开始
 
-**① 装机铸身份**（每 IDE 一次；`--ide` 换成你的）：
+**① 装机铸身份**（每 IDE 一次）：
 
 ```bash
 cd server
 npm install
-npm run init -- --ide cursor --name bus-cursor   # 输出该 IDE 的 MCP 配置片段（幂等）
+npm run init -- --ide cursor --name bus-cursor
 ```
+
+- `--ide` 填你要接入的 IDE 名（示例 `cursor`＝**Cursor 编辑器**——换成你的即可；任意字符串可用，支持 MCP 的 IDE 皆能接。常见九家：zcode／dsh／kimi／codex／cline／cursor／opencode／mcode／mimo）
+- `--name` 给这个席位起名（惯例 `bus-<ide>`；同一名字重跑幂等复用，身份不换）
+- 命令会打印该 IDE 的 MCP 配置片段 → 下一步抄走
 
 **② 抄配置**：把输出的 agent-bus 片段抄进该 IDE 的 MCP 配置 → 重启 IDE 生效（想更省事可走 stdio shim 通道——token 不进 IDE 配置，见 [接入指南](docs/IDE接入指南-新用户快速上手.md)）
 

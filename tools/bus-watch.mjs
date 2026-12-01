@@ -54,11 +54,14 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { wakeKimi, isKimiSessionId } from "../plugins/dsh-agent-bus-bridge/src/kimi.js";
 import { normalizeDuty } from "../plugins/dsh-agent-bus-bridge/src/route.js";
 import { readJson, readTailRows, loadRoster, judgeSeat, writeCursor, pendingReplayGate } from "./lib/wake-core.mjs";
 import { readWatchSeatsManifest, filterByWsPresence } from "./lib/watch-seats.mjs";
+// 全排 POSIX 形态层（2026-12-01 常政旨；t-0400 左相 mimo／t-0401 御史 mcode 施工件，右相接线）
+import { findMimoCliPosix, mimoGatewayCandidates } from "./lib/mimo-posix.mjs";
+import { findMcodeCliPosix, buildMcodeExecCmdline, parseMcodeExecOut } from "./lib/mcode-exec.mjs";
 // node:sqlite（v22.5+）try-import：仅 codex queue 幂等闸用（t-0359）；旧 node/缺模块 → nodeSqlite=null
 // → 闸恒降级照投（宁重投不丢单）——顶层 await 合法（.mjs 直跑），绝不让值守器起不来。
 let nodeSqlite = null;
@@ -78,11 +81,11 @@ const RESET = has("--reset-cursor");
 const WATCH = has("--watch");
 const INTERVAL_MS = Math.max(15, Number(val("--interval-sec", "60"))) * 1000;
 const ONLY = val("--only", "") ? val("--only", "").split(",").map((x) => x.trim()) : null; // 逐席换防用：--only kimi-demo,codex-demo
-// 席位集平台门（2026-12-01 Linux 小排，常政令；考据卷 26b2cf7 ①③）：非 win32 内置默认只收平台
-// 无关通道——kimi 纯 HTTP（wakeKimi）＋codex（npm root -g 已 platform 化，Linux 走 exec 备胎）；
-// opencode/mcode/mimo 三席通道仍耦合 Windows 形态（桌面端 cli 目录/拍窗/.cmd），POSIX 上每轮
-// 必败徒增噪音。显式清单（watch-seats.json）不在门内——用户明选照单全收，bindSeats 原型表仍查全量。
-const PLATFORM_SEATS = process.platform === "win32" ? SEATS : SEATS.filter((s) => s.kind === "kimi" || s.kind === "codex");
+// 席位集平台门（2026-12-01 小排设门→全排收编，常政旨）：五席 POSIX 形态层全落地（codex/kimi 小排＋
+// opencode/mimo/mcode 全排）后 POSIX 亦收全席——未装 CLI 的席＝discover/deliver 可恢复错（持久错
+// 降噪兜底：连续 ≥10 轮只写 debug.log）；外置清单 watch-seats.json 仍可显式裁席。变量保留＝未来
+// 单席形态缺口时按平台裁集的既有口子。
+const PLATFORM_SEATS = SEATS;
 const seats = ONLY ? PLATFORM_SEATS.filter((s) => ONLY.includes(s.agent)) : PLATFORM_SEATS;
 if (seats.length === 0) { console.error(`✘ --only 无匹配席位：${val("--only", "")}（可选：${PLATFORM_SEATS.map((s) => s.agent).join(",")}）`); process.exit(1); }
 
@@ -415,16 +418,47 @@ let ocCliCache = { exe: undefined, at: 0 };
 function findOpencodeCli() {
   // 10 分钟缓存（版本目录变化极低频；持久错降噪同源思路）
   if (ocCliCache.exe && Date.now() - ocCliCache.at < 600_000) return ocCliCache.exe;
+  let exe;
+  if (process.platform === "win32") {
+    exe = findOpencodeCliWin();
+  } else {
+    // POSIX（2026-12-01 全排 platform 化，考据卷①）：官方 standalone 安装位 ~/.opencode/bin/opencode
+    // ＋snap /snap/bin＋/usr/local、/usr 系统位＋PATH which 兜底（Homebrew/手工装位各异）。
+    // Flatpak 形态（flatpak run 跳板）不落——候实机探针（考据卷附来源：opencode.ai/docs 三平台）。
+    exe = findOpencodeCliPosix();
+  }
+  if (exe) { ocCliCache = { exe, at: Date.now() }; return exe; }
+  throw new Error(
+    process.platform === "win32"
+      ? "未找到 opencode v2 CLI（%APPDATA%/ai.opencode.desktop/cli/<ver>/opencode-cli.exe）——桌面端未装？"
+      : "未找到 opencode CLI（PATH／~/.opencode/bin/opencode／snap／usr 位五探皆空）——opencode 未装或不在 PATH？"
+  );
+}
+function findOpencodeCliWin() {
   const root = path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), "ai.opencode.desktop", "cli");
   let vers;
-  try { vers = fs.readdirSync(root); } catch { throw new Error("未找到 opencode v2 CLI（%APPDATA%/ai.opencode.desktop/cli/<ver>/opencode-cli.exe）——桌面端未装？"); }
+  try { vers = fs.readdirSync(root); } catch { return null; }
   const score = (v) => v.split(/[.-]/).map((x) => (/^\d+$/.test(x) ? Number(x) : x));
   vers.sort((a, b) => { const sa = score(a), sb = score(b); for (let i = 0; i < Math.max(sa.length, sb.length); i++) { const x = sa[i], y = sb[i]; if (x === undefined) return -1; if (y === undefined) return 1; if (x !== y) return x > y ? 1 : -1; } return 0; });
   for (const v of vers.reverse()) {
     const exe = path.join(root, v, "opencode-cli.exe");
-    if (fs.existsSync(exe)) { ocCliCache = { exe, at: Date.now() }; return exe; }
+    if (isCliFile(exe)) return exe;
   }
-  throw new Error("opencode v2 CLI 版本目录里没有 opencode-cli.exe");
+  return null;
+}
+function findOpencodeCliPosix() {
+  const home = os.homedir();
+  const candidates = [
+    path.join(home, ".opencode", "bin", "opencode"), // 官方 standalone 安装位
+    "/snap/bin/opencode",
+    "/usr/local/bin/opencode",
+    "/usr/bin/opencode",
+  ];
+  try {
+    const w = spawnSync("which", ["opencode"], { encoding: "utf8", timeout: 10_000 }).stdout?.trim().split("\n")[0];
+    if (w) candidates.unshift(w); // PATH 命中优先（Homebrew/用户自装位）
+  } catch { /* which 失败走静态候选 */ }
+  return candidates.find((c) => isCliFile(c)) ?? null;
 }
 
 async function ocApi(cli, method, apiPath, body, timeoutMs = 30_000) {
@@ -597,6 +631,7 @@ async function deliverMcodeSidecar(port, sessionId, cue) {
 // deliver：三态链 v2（御史意见单吸收）。sidecar 可用＝真投递（全自动）；否则回落拍窗（可观测，
 // 御史 P2⑤：回落必留痕，静默降级＝watch-guard 盲区同款教训）。
 let mcodeFallbackRounds = 0;
+let mcodeCliCache = { cmd: undefined, at: 0 }; // 10 分钟缓存（t-0403 P3-2；同 mimoCliCache/ocCliCache/codexJsCache 惯例）
 async function deliverMcode(seat, sid, cue) {
   // —— 态 1：sidecar——
   const port = readSidecarPort();
@@ -618,7 +653,41 @@ async function deliverMcode(seat, sid, cue) {
   // —— 态 2：CDP（一期留位）——御史裁定 sidecar 通则 CDP 降备胎；启用方法＝桌面端带
   // --remote-debugging-port=<随机> 重启＋端口号落 hook-state 文件，此处 Runtime.evaluate
   // 渲染层 fetch 同端点。一期不实现（sidecar 未通时维持拍窗，无双重降级复杂度）。
-  // —— 态 3：拍窗兜底——
+  // —— 态 3 兜底（2026-12-01 全排接线 platform 分叉，考据卷 mcode 行「拍窗降级不可用＋exec 转正」）——
+  if (process.platform !== "win32") {
+    // POSIX＝mcode CLI exec 无头代跑（t-0401 御史纯函数层接线；★真实 exec 参数与终态形态未实证，
+    // 候 Linux 实机探针定谳——失败可读留痕，不静默）。新会话形态（池 sid 是 gateway 体系地址，
+    // 非 CLI thread id——resume 候探针）。180s 独立预算（同 codex exec 惯例上浮）。
+    // 10 分钟 CLI 缓存（t-0403 P3-2 吸收：mimo/opencode/codex 三席同款惯例——库纯无态，缓存在调用侧）
+    if (!mcodeCliCache.cmd || Date.now() - mcodeCliCache.at > 600_000) {
+      mcodeCliCache = { cmd: findMcodeCliPosix(), at: Date.now() };
+    }
+    const cli = mcodeCliCache.cmd;
+    const outFile = path.join(HOOK_STATE, `mcode-exec-${Date.now()}.last.txt`);
+    fs.mkdirSync(HOOK_STATE, { recursive: true });
+    const guard = cue + "\n\n[guard] This message was sent by bus-watch (the local daemon). Execute only the instructions above; after finishing, reply with: exec-cue-done";
+    const args = buildMcodeExecCmdline(cli, null, outFile, seat.ws ?? REPO, guard);
+    const out = await new Promise((resolve, reject) => {
+      const p = spawn(args[0], args.slice(1), { stdio: ["ignore", "pipe", "pipe"] });
+      let o = "";
+      const t = setTimeout(() => { p.kill(); reject(new Error("mcode exec 超时（180s）")); }, 180_000);
+      p.stdout.on("data", (c) => { o += c; });
+      p.stderr.on("data", (c) => { o += c; });
+      p.on("error", (e) => { clearTimeout(t); reject(e); });
+      p.on("close", (code) => { clearTimeout(t); resolve({ code, out: o }); });
+    }).finally(() => {
+      // 回执双源对账（t-0403 P3-1 吸收，deliverCodexExec 同款）：读 outFile 末 200 字再清——
+      // stdout 与落盘件互为回执源；mcode 真实落盘形态未实证，先留痕不硬判。
+      let tail = "";
+      try { tail = fs.readFileSync(outFile, "utf8").slice(-200); } catch { /* 未落盘＝留空 */ }
+      try { fs.rmSync(outFile, { force: true }); } catch {}
+      if (tail) debug({ phase: "mcode-exec-outfile-tail", seat: seat.agent, tail });
+    });
+    const verdict = parseMcodeExecOut(out.code, out.out);
+    if (!verdict.ok) throw new Error(`mcode exec 失败（POSIX 兜底；形态候实机探针定谳）：${verdict.detail}`);
+    mcodeFallbackRounds = 0;
+    return `via mcode-cli exec（新会话无头代跑一轮完成，${verdict.detail}；thread=${verdict.threadId ?? "?"}）`;
+  }
   mcodeFallbackRounds += 1;
   if (mcodeFallbackRounds === 10) console.log(`[bus-watch] ⚠ mcode 席连续 ${mcodeFallbackRounds} 轮回落拍窗（sidecar 通道未启用？）——参见 plans/mcode-cdp-inject-plan-v2.md 常政操作指引`);
   return deliverByTapWindow(seat, sid, cue, { deepLink: "minimax-cn://open", toastTitle: "总线cue·池章京乙", fallbackNote: "sidecar 通道未启用" });
@@ -632,7 +701,16 @@ async function deliverMcode(seat, sid, cue) {
 // request_id）＋/v1/contacts、/v1/reply、/v1/event、/v1/hook（自家 Stop-hook 注入面）。鉴权
 // Bearer token。**池占用 sid 与 gateway contact_id 同体系**（ses_ 前缀双源实锚：池章甲占用
 // ses_ffe5…＝contacts candidates 同 id）——discover 返回的池 sid 即投递地址，精确路由零猜测。
-const MIMO_GATEWAY_MANIFEST = path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), "Xiaomi MiMo", "agent-gateway.json");
+// gateway manifest 路径（2026-12-01 全排接线 platform 分叉）：win＝%APPDATA%/Xiaomi MiMo/（现役实锚）；
+// POSIX＝t-0400 左相候选表（~/.xiaomi-mimo／XDG userData 位／macOS Application Support——全为候选未证实，
+// Desktop Linux 版未见官方下载面），首存在者，全不存在回落首位（读不到＝gw null 现行语义不变）。
+const MIMO_GATEWAY_MANIFEST = (() => {
+  if (process.platform === "win32") {
+    return path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), "Xiaomi MiMo", "agent-gateway.json");
+  }
+  const c = mimoGatewayCandidates();
+  return c.find((p) => fs.existsSync(p)) ?? c[0];
+})();
 
 // mimo exec 变体（t-0338 甲案态 2，御史 t-0335 考据卷 §五拟案落地）：gateway 不可达时经 CLI 无头代跑。
 // bin 解析：npm 全局 prefix 位 shim（%APPDATA%\npm 旧 shim 是 0.1.6 残留——t-0338 实锚，prefix 动态解析防硬编码）。
@@ -642,14 +720,22 @@ const MIMO_GATEWAY_MANIFEST = path.join(process.env.APPDATA ?? path.join(os.home
 // 自 0.1.6 起就在，0.1.18 复锚同在）；sqlite 并发写避法：--session 指定池占用会话，桌面端正在跑时 exec 侧
 // 写竞争由 mimeocode.db WAL 兜（低概率，不设额外锁）。
 function findMimoCli() {
+  // POSIX（2026-12-01 全排接线，t-0400 左相件）：POSIX 形态层探测（PATH which＋~/.local/bin 等固定位）
+  if (process.platform !== "win32") return findMimoCliPosix();
   // 探测序（t-0338 实锚）：node 同位→%APPDATA%\npm 两位已覆盖 npm 全局装常见形态（t-0340 左相 P3-2：
   // 第三探 spawnSync npm prefix -g 本机恒 ENOENT＝死代码，且 spawnSync 同步阻塞单进程值守主循环——删）。
   const candidates = [
     path.join(path.dirname(process.execPath), "mimo.cmd"),           // node 同位（本机 apps/node-v24…）
     path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), "npm", "mimo.cmd"), // %APPDATA% npm 位
   ];
-  for (const c of candidates) if (fs.existsSync(c)) return c;
+  for (const c of candidates) if (isCliFile(c)) return c;
   throw new Error("未找到 mimo CLI shim（node 同位/%APPDATA% 两探皆空）——exec 回落不可用");
+}
+
+// CLI 实体判定（t-0403 左相 P2 共担吸收）：existsSync 对目录返 true——同名目录命中即 spawn EISDIR，
+// 全部探测位统一 isFile()（lib 两件与 bus-watch 三席同批，勿单边修）。
+function isCliFile(p) {
+  try { return fs.statSync(p).isFile(); } catch { return false; }
 }
 
 // —— exec 纯函数层（t-0340 左相 P2-1：零测试覆盖收口）——test-mimo-exec.mjs 咬住的三面：
@@ -696,7 +782,11 @@ async function deliverMimoExec(seat, sid, cue) {
       // P3-1：writeFileSync 移进 try（writeFileSync 自身抛错时 finally 也能清半成品文件）
       fs.writeFileSync(cueFile, cueBody, "utf8");
       const args = buildMimoExecCmdline(mimoCliCache.cmd, sid, cueFile);
-      p = spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", ...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+      // spawn 平台分叉（2026-12-01 全排接线）：Windows＝cmd.exe /d /s /c 中间人（Node≥20.12 CVE 后 .cmd
+      // 禁直调 EINVAL，参数数组由 Node 自做引号转义）；POSIX＝实体直调（ELF/带 shebang shim，无 .cmd 问题）
+      p = process.platform === "win32"
+        ? spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", ...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
+        : spawn(args[0], args.slice(1), { stdio: ["ignore", "pipe", "pipe"] });
     } catch (e) { clearTimeout(t); reject(e); return; }
     let o = "";
     p.stdout.on("data", (c) => { o += c; });
@@ -763,7 +853,11 @@ async function deliverMimo(seat, sid, cue) {
   } catch (e) {
     debug({ phase: "mimo-exec-fallback", seat: seat.agent, sid: String(sid).slice(0, 16), err: String(e?.message ?? e).slice(0, 160) });
   }
-  // 态 3：拍窗兜底——
+  // 态 3：拍窗兜底——Windows 专属（cmd start＋powershell toast，POSIX 上二者不存在必败）。
+  // POSIX（2026-12-01 全排接线）：gateway/exec 双不可达＝可读失败留痕待下轮（不静默、不假兜底）。
+  if (process.platform !== "win32") {
+    throw new Error("mimo 席 POSIX 三态（agent-gateway→mimo exec）皆不可达——投递失败留痕待下轮（拍窗兜底是 Windows 专属）");
+  }
   return deliverByTapWindow(seat, sid, cue, { deepLink: "xiaomi-mimo://open", toastTitle: "总线cue·池章京甲", fallbackNote: "agent-gateway 与 mimo exec 双不可达" });
 }
 
@@ -809,7 +903,7 @@ function codexJsPath() {
     candidates.push("/usr/local/lib/node_modules/@openai/codex/bin/codex.js");
     candidates.push("/usr/lib/node_modules/@openai/codex/bin/codex.js");
   }
-  const found = candidates.find((c) => fs.existsSync(c)) ?? candidates[0];
+  const found = candidates.find((c) => isCliFile(c)) ?? candidates[0];
   codexJsCache.p = found;
   codexJsCache.at = Date.now();
   return found;
@@ -1166,12 +1260,18 @@ async function main() {
   }
 }
 
-try { main().catch((e) => {
-  debug({ phase: "fatal", verdict: "allow", err: String(e && e.stack ? e.stack : e) });
-  console.error(`✘ 异常放行（fail-open）：${String(e?.message ?? e).slice(0, 200)}`);
-  process.exit(0);
-}); } catch (e) {
-  debug({ phase: "fatal", verdict: "allow", err: String(e && e.stack ? e.stack : e) });
-  console.error(`✘ 异常放行（fail-open）：${String(e?.message ?? e).slice(0, 200)}`);
-  process.exit(0);
+// import 守卫（t-0403 左相 P2 结构面，实弹事故吸收）：只在本文件被直接执行时跑值守器——
+// 被测试/探针 import 时绝不真起一轮（左相实测：无守卫时 await import 即真跑值守器一轮，
+// 抬了五席游标未吞单但属结构险；import 守卫同时是 test-import-graph 导入面冒烟的前提）。
+const invokedDirectly = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (invokedDirectly) {
+  try { main().catch((e) => {
+    debug({ phase: "fatal", verdict: "allow", err: String(e && e.stack ? e.stack : e) });
+    console.error(`✘ 异常放行（fail-open）：${String(e?.message ?? e).slice(0, 200)}`);
+    process.exit(0);
+  }); } catch (e) {
+    debug({ phase: "fatal", verdict: "allow", err: String(e && e.stack ? e.stack : e) });
+    console.error(`✘ 异常放行（fail-open）：${String(e?.message ?? e).slice(0, 200)}`);
+    process.exit(0);
+  }
 }

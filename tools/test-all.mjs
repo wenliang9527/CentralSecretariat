@@ -33,6 +33,13 @@ const SUITES = [
   // （resume 无 -s/-C 实锚差／新会话 -s workspace-write 收紧）＋parseCodexExecOut 终态判定＋触发判据结构性
   // 锚＋禁集防回归——先例 test-mimo-exec extract 法，源码单真源。
   { name: "codex-exec（codex exec 备胎纯函数）", cwd: ".", cmd: "node", args: ["--test", "tools/test-codex-exec.mjs"] },
+  // mimo/mcode POSIX 形态层（2026-12-01 全排 t-0400/t-0401 施工件，t-0403 P2-1 挂行）：CLI 探测与
+  // exec 命令行纯函数面（目录陷阱锚含——t-0403 共担吸收）。
+  { name: "mimo-posix（mimo 席 POSIX 形态层）", cwd: ".", cmd: "node", args: ["--test", "tools/test-mimo-posix.mjs"] },
+  { name: "mcode-exec（mcode exec 转正纯函数）", cwd: ".", cmd: "node", args: ["--test", "tools/test-mcode-exec.mjs"] },
+  // 导入面冒烟（t-0403 左相 P1 根治）：bus-watch 真 import 不炸＋import 守卫在位——「矩阵全绿但
+  // OSS 导出树残件」盲区的看守（OSS 树内同样可跑）。
+  { name: "import-graph（bus-watch 导入面冒烟）", cwd: ".", cmd: "node", args: ["--test", "tools/test-import-graph.mjs"] },
   // watch-seats（值守圈席位清单加载器，t-0364 外置主体戊案）：安全向三条款（坏清单保留现役）＋ide 白名单
   // ＋双判据 ws 过滤（归一在函数内）＋席位集 diff——先例 test-mimo-exec 纯函数面。
   { name: "watch-seats（值守席位清单）", cwd: ".", cmd: "node", args: ["--test", "tools/test-watch-seats.mjs"] },

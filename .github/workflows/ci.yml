@@ -43,6 +43,10 @@ jobs:
         run: node --test tools/test-canary-wake.mjs
       - name: mimo-exec（MiMo exec 回落纯函数）
         run: node --test tools/test-mimo-exec.mjs
+      - name: mimo-posix／mcode-exec（全排 POSIX 形态层纯函数，t-0403 P2-2 挂行）
+        run: node --test tools/test-mimo-posix.mjs tools/test-mcode-exec.mjs
+      - name: import-graph（bus-watch 导入面冒烟——OSS 树残件盲区看守，t-0403 P1 根治）
+        run: node --test tools/test-import-graph.mjs
       - name: docs-deadlinks（docs 死链扫描）
         run: node tools/scan-deadlinks.mjs --quiet
 
@@ -72,6 +76,10 @@ jobs:
         run: node --test tools/test-canary-wake.mjs
       - name: mimo-exec（MiMo exec 回落纯函数）
         run: node --test tools/test-mimo-exec.mjs
+      - name: mimo-posix／mcode-exec（全排 POSIX 形态层纯函数，t-0403 P2-2 挂行）
+        run: node --test tools/test-mimo-posix.mjs tools/test-mcode-exec.mjs
+      - name: import-graph（bus-watch 导入面冒烟——OSS 树残件盲区看守，t-0403 P1 根治）
+        run: node --test tools/test-import-graph.mjs
       - name: codex-exec（codex exec 备胎纯函数）
         run: node --test tools/test-codex-exec.mjs
       - name: watch-seats（值守席位清单）

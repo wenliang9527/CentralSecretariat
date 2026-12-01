@@ -1,0 +1,47 @@
+# CI 真源在本仓（t-0345 件一）：本文件为 workflow 真源，tools/export-oss.mjs 导出快照时
+# 「本仓有则原样带过、无则不生成」。套件面与 tools/test-all.mjs 八行矩阵对齐：
+# server／wake-core／canary 自测／mimo-exec／docs 死链五套可跨平台；bridge/panel/zcode 面板
+# 为宿主插件套件，core 快照不含 plugins/ 目录——test-all 内建 skip 机制（目录不存在标 skip
+# 可见非 ✘），CI 面不强跑。bus-watch/canary 本体（读真 home）永不上 CI。
+name: ci
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    # windows runner（2026-12-01 二跑实锚：acc 面有 Windows 形态依赖——shim 冷启 cmd start /b、
+    # W-c2 NTFS 大小写不敏感、池 junction、hooks.log 路径形态；ubuntu 跑同一套必红一批。
+    # 与本地真机等价一平台，不拆「跨平台安全子集」防清单漂移。私有仓 Windows 分钟 2× 计费，
+    # 手动 push 触发频率低，额度无虞）
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      # npm ci 必须先于类型门（首跑实锚 2026-12-01：裸 npx tsc 无本地 node_modules 时按包名
+      # 解析，命中同名废弃包 tsc@2.0.4「This is not the tsc command」——两腿全红于此）
+      - name: 安装依赖（npm ci，锁 lockfile）
+        working-directory: server
+        run: npm ci
+      # 类型门（御史 t-0344 意见：先立于拆分前，之后 bus.ts 拆分每步多一道免费闸）
+      - name: 类型门（tsc --noEmit）
+        working-directory: server
+        run: npx tsc --noEmit
+      # npm ci 锁 lockfile（御史 t-0344 修饰一：Actions 首跑少一类依赖漂移红）
+      - name: server tests（含 ../tests/ 验收面）
+        working-directory: server
+        run: npm test
+      - name: wake-core（唤醒单核）
+        working-directory: packages/wake-core
+        run: npm test
+      - name: canary-wake（唤醒链金丝雀自测，非本体）
+        run: node --test tools/test-canary-wake.mjs
+      - name: mimo-exec（MiMo exec 回落纯函数）
+        run: node --test tools/test-mimo-exec.mjs
+      - name: docs-deadlinks（docs 死链扫描）
+        run: node tools/scan-deadlinks.mjs --quiet

@@ -1,0 +1,24 @@
+{
+  "id": "F-A11-1",
+  "title": "台账行数与终态事件数恒等（A11/R-4）：kill 在事件 append 与台账 append 之间 → 重启后自愈至恒等并对账告警",
+  "workspaces": ["ws1"],
+  "principals": [
+    { "id": "A", "ide": "claude-code", "token": "tok-A" },
+    { "id": "B", "ide": "cursor", "token": "tok-B" }
+  ],
+  "ops": [
+    { "op": "register", "as": "A", "workspace": "ws1" },
+    { "op": "register", "as": "B", "workspace": "ws1" },
+    { "op": "writeFile", "workspace": "ws1", "relPath": "out/r3.md", "content": "R3" },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "崩溃窗口任务" } },
+    { "op": "call", "as": "B", "tool": "bus_claim", "args": { "task_id": "t-0001" } },
+    { "op": "crashArm" },
+    { "op": "call", "as": "B", "tool": "bus_complete", "args": { "task_id": "t-0001", "result_ref": "@ws1/out/r3.md", "summary": "完成（崩溃前）" } },
+    { "op": "restart" },
+    { "op": "expectReconcileWarnings", "minCount": 1 },
+    { "op": "expectLedgerIdentity", "workspace": "ws1" },
+    { "op": "call", "as": "A", "tool": "bus_status", "args": {} },
+    { "op": "expect", "from": "$10", "path": "structuredContent.delegated_updates.done.0.task_id", "equals": "t-0001" },
+    { "op": "expect", "from": "$10", "path": "structuredContent.delegated_updates.done.0.result_ref", "matches": "r3\\.md$" }
+  ]
+}

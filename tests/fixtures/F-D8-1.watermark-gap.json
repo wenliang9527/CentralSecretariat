@@ -1,0 +1,29 @@
+{
+  "id": "F-D8-1",
+  "title": "watermark 越界（R-2）：since 低于 watermark 与落在已归档段内部 → bootstrap + watermark_gap + available_from，不静默",
+  "streamOpts": { "segmentSize": 3, "activeSegments": 2 },
+  "workspaces": ["ws1"],
+  "principals": [
+    { "id": "A", "ide": "claude-code", "token": "tok-A" },
+    { "id": "B", "ide": "codex", "token": "tok-B" }
+  ],
+  "ops": [
+    { "op": "register", "as": "A", "workspace": "ws1" },
+    { "op": "register", "as": "B", "workspace": "ws1" },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "i1" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "i2" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "i3" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "i4" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "i5" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "i6" } },
+    { "op": "drain", "ms": 500 },
+    { "op": "restart" },
+    { "op": "call", "as": "A", "tool": "bus_status", "args": { "since": 0 } },
+    { "op": "expect", "from": "$10", "path": "payload.watermark_gap", "equals": true },
+    { "op": "expect", "from": "$10", "path": "payload.available_from", "gte": 1 },
+    { "op": "expect", "from": "$10", "path": "payload.bootstrap", "equals": true },
+    { "op": "call", "as": "A", "tool": "bus_status", "args": { "since": 2 } },
+    { "op": "expect", "from": "$14", "path": "payload.watermark_gap", "equals": true },
+    { "op": "expect", "from": "$14", "path": "payload.bootstrap", "equals": true }
+  ]
+}

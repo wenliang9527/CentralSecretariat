@@ -1,0 +1,22 @@
+{
+  "id": "F-D7-1",
+  "title": "空组省略：SK 无 delegated、无 holding（字段不存在，Object.hasOwn=false）",
+  "workspaces": ["ws1"],
+  "principals": [
+    { "id": "A", "ide": "claude-code", "token": "tok-A" },
+    { "id": "B", "ide": "cursor", "token": "tok-B" }
+  ],
+  "ops": [
+    { "op": "register", "as": "A", "workspace": "ws1" },
+    { "op": "register", "as": "B", "workspace": "ws1" },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "审查 README" } },
+    { "op": "expect", "from": "$2", "path": "structuredContent.holding", "exists": false },
+    { "op": "expect", "from": "$2", "path": "structuredContent.delegated_updates", "exists": false },
+    { "op": "expect", "from": "$2", "path": "structuredContent.task_status", "equals": "available" },
+    { "op": "expect", "from": "$2", "path": "structuredContent.pending", "equals": 1 },
+    { "op": "call", "as": "B", "tool": "bus_status", "args": { "since": 0 } },
+    { "op": "expect", "from": "$7", "path": "structuredContent.holding", "exists": false },
+    { "op": "expect", "from": "$7", "path": "structuredContent.delegated_updates", "exists": false },
+    { "op": "expect", "from": "$7", "path": "structuredContent.task_status", "equals": "available" }
+  ]
+}

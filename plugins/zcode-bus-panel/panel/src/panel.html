@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>总线面板</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, "Segoe UI", sans-serif; margin: 0; padding: 14px; font-size: 13px; line-height: 1.55; }
+    h1 { font-size: 15px; margin: 0 0 4px; }
+    .sub { opacity: .65; margin-bottom: 10px; }
+    .card { border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+    button { font: inherit; padding: 4px 12px; border-radius: 6px; cursor: pointer; }
+    .log { max-height: 260px; overflow-y: auto; font-family: Consolas, monospace; font-size: 12px; }
+    .log div { padding: 1px 0; word-break: break-all; }
+    .t { opacity: .55; margin-right: 6px; }
+    .ok { color: #1a7f37; } .err { color: #cf222e; } .warn { color: #9a6700; }
+    .tag { font-weight: 600; margin-right: 6px; }
+    .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); font-size: 12px; }
+    label { user-select: none; }
+  </style>
+</head>
+<body>
+  <h1>总线面板 <span class="pill" id="gate">…</span></h1>
+  <div class="sub">M4 面板心跳通道 · 零 token 轮询 · 命中定向单自动注入可见 cue（<span id="hint">30s</span>）</div>
+
+  <div class="card">
+    <div class="row">
+      <label><input type="checkbox" id="auto" checked /> 自动投递</label>
+      <button id="check">立即检查</button>
+      <span id="duty" class="sub"></span>
+    </div>
+    <div id="stats" class="sub"></div>
+  </div>
+
+  <div class="card"><div class="log" id="log"></div></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

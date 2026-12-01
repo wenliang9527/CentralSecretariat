@@ -1,0 +1,16 @@
+# 统一编辑器行为。charset 用 utf-8（无 BOM）：package.json 曾因带 UTF-8 BOM
+# 导致宿主静默 inactive 不报错——BOM 三处先例，此处制度性封堵。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{bat,cmd,ps1}]
+end_of_line = crlf
+
+[*.md]
+# Markdown 行尾两空格 = 硬换行，不得裁掉。
+trim_trailing_whitespace = false

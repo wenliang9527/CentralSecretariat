@@ -1,0 +1,24 @@
+{
+  "id": "F-D8-2b",
+  "title": "新工作区不得抬高 watermark（A12）：首事件 seq 很高但从未归档 → 全局 watermark 不变、他人增量不误报",
+  "workspaces": ["ws1", "ws2"],
+  "principals": [
+    { "id": "A", "ide": "claude-code", "token": "tok-A" },
+    { "id": "C", "ide": "minimax", "token": "tok-C" }
+  ],
+  "ops": [
+    { "op": "register", "as": "A", "workspace": "ws1" },
+    { "op": "register", "as": "C", "workspace": "ws1" },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "C", "intent": "老工作区的活" } },
+    { "op": "call", "as": "A", "tool": "bus_status", "args": {} },
+    { "op": "advanceSeq", "delta": 10000 },
+    { "op": "register", "as": "C", "workspace": "ws2" },
+    { "op": "call", "as": "A", "tool": "bus_status", "args": {} },
+    { "op": "expect", "from": "$6", "path": "payload.watermark_gap", "exists": false },
+    { "op": "expect", "from": "$6", "path": "payload.available_from", "exists": false },
+    { "op": "expect", "from": "$6", "path": "structuredContent.seq", "gte": 10000 },
+    { "op": "call", "as": "C", "tool": "bus_status", "args": { "since": "$3.you.cursor" } },
+    { "op": "expect", "from": "$10", "path": "payload.watermark_gap", "exists": false },
+    { "op": "expect", "from": "$10", "path": "structuredContent.ambiguous", "equals": true }
+  ]
+}

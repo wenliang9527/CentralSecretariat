@@ -1,0 +1,99 @@
+// test-all.mjs — 一键测试矩阵（#2）
+//
+// 顺序跑全部五套件，汇总退出码。用法：node tools/test-all.mjs [--skip-sentinel]
+// 退出码：任一套件非 0 即非 0（首败即停可用 --fail-fast）。
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const failFast = process.argv.includes("--fail-fast");
+const skipSentinel = process.argv.includes("--skip-sentinel");
+
+const SUITES = [
+  { name: "server（总线核心＋验收测试）", cwd: "server", cmd: "npm", args: ["test"] },
+  { name: "wake-core（唤醒单核）", cwd: "packages/wake-core", cmd: "npm", args: ["test"] },
+  { name: "dsh-agent-bus-bridge（DSH 桥）", cwd: "plugins/dsh-agent-bus-bridge", cmd: "npm", args: ["test"] },
+  { name: "dsh-agent-bus-panel（DSH 面板）", cwd: "plugins/dsh-agent-bus-panel", cmd: "npm", args: ["test"] },
+  { name: "zcode-bus-panel（zcode 面板）", cwd: "plugins/zcode-bus-panel", cmd: "node", args: ["--test", "test/bundle-fresh.test.mjs", "test/bus-panel.test.mjs"] },
+  // 唤醒链金丝雀**自测**入矩阵（2026-11-23 外审 ②B）：金丝雀报绿时没人会怀疑它，
+  // 一个恒绿的看门狗比没有看门狗更坏——故必须把它自己的负例夹具也纳入红灯面。
+  // 注意入矩阵的是 test-canary-wake.mjs（隔离夹具、确定性强），**不是** canary-wake.mjs
+  // 本体：后者 audit 模式读真 home，属现场值守工具（node tools/canary-wake.mjs 独跑），
+  // 放进矩阵会让 CI/他机因「本机没装面板」随机变红——两件事，别混。
+  { name: "canary-wake（唤醒链金丝雀自测）", cwd: ".", cmd: "node", args: ["--test", "tools/test-canary-wake.mjs"] },
+  // mimo exec 纯函数回归入矩阵（t-0341 左相 P2-1：bus-watch 零测试覆盖收口——抽 buildMimoExecCmdline/
+  // parseMimoExecOut 纯函数，咬住 P1-1 注入面治本锚与终态判定；不起真 CLI）。
+  { name: "mimo-exec（MiMo exec 回落纯函数）", cwd: ".", cmd: "node", args: ["--test", "tools/test-mimo-exec.mjs"] },
+  // judgeSeat 清口回归入矩阵（2026-11-28 t-0344 滞后重复注入治理）：值守判读唯一真相源此前零测试
+  // 覆盖（t-0340 P2-1 结构性缺口同族）——claimed 清口（新）＋终态/水位/首装三口回归＋反向防误扩锚。
+  { name: "wake-judge（值守判读清口回归）", cwd: ".", cmd: "node", args: ["--test", "tools/test-wake-core-judge.mjs"] },
+  // codex exec 备胎纯函数回归入矩阵（t-0354，常政 11-29 御裁「2 准实施」）：buildCodexExecCmdline 两形态
+  // （resume 无 -s/-C 实锚差／新会话 -s workspace-write 收紧）＋parseCodexExecOut 终态判定＋触发判据结构性
+  // 锚＋禁集防回归——先例 test-mimo-exec extract 法，源码单真源。
+  { name: "codex-exec（codex exec 备胎纯函数）", cwd: ".", cmd: "node", args: ["--test", "tools/test-codex-exec.mjs"] },
+  // watch-seats（值守圈席位清单加载器，t-0364 外置主体戊案）：安全向三条款（坏清单保留现役）＋ide 白名单
+  // ＋双判据 ws 过滤（归一在函数内）＋席位集 diff——先例 test-mimo-exec 纯函数面。
+  { name: "watch-seats（值守席位清单）", cwd: ".", cmd: "node", args: ["--test", "tools/test-watch-seats.mjs"] },
+  // 桥近窗投递查重（t-0365 双通道白醒轻量缓解，常政裁 2026-11-30）：kimi 出口投递前只读查 bridge.log
+  // 尾窗同任务号——桥已投即本轮暂避（游标不动，窗过期自动补投，闸只延迟不吞单）。结构锚钉挂闸顺序
+  // （必须在 writeCursor 之前，否则 seq 推进＝吞单）。
+  { name: "bridge-dedup（桥近窗查重）", cwd: ".", cmd: "node", args: ["--test", "tools/test-bridge-dedup.mjs"] },
+  // sidecar 探针纯函数回归（2026-11-29 左相 t-0351 P2-4：「工具测不到自己」第二例收口——探针 78 行
+  // 零覆盖，仿 test-mimo-exec extract 法抽纯函数＋源码面结构性锚三件）。
+  { name: "mcode-probe（sidecar 探针回归）", cwd: ".", cmd: "node", args: ["--test", "tools/test-probe-mcode-sidecar.mjs"] },
+  // 量尺 [J] 三缺陷回归（批 2b，左相 t-0355）：拟案 §3.3 缺陷①②③在现役 [J] 里相互遮蔽——
+  // ②把催办行整条丢弃，③轮不到触发（真账唯一两条 nudge 行恰先被②跳过），只看真账数字无法判断
+  // 修没修对。故用隔离夹具逐条钉住，并加合体用例（真值 3 一次对齐）。
+  { name: "ledger-stats（量尺 [J] 唤醒账回归）", cwd: ".", cmd: "node", args: ["--test", "tools/test-ledger-stats.mjs"] },
+  // 判分器自测（C-1 排批件，t-0368 御批 2026-11-30）：E1 四算子（eval-text judge）＋E2 judge
+  // （＋checkArgs.toPeer）＋crossCheck 事件流对账——固定答卷夹具零 token，不起真模型。
+  // 含 EV-09 教训自洽锚：旧卷（尝试 claim 被拒）在新判据下依然红＋首秀卷绿＋现役 spec 漂移哨
+  // ——评测最危险的状态是恒绿（左相 lessons），判分器自身判定正确从此有看守。
+  { name: "eval-judge（判分器自测·E1＋E2 算子）", cwd: ".", cmd: "node", args: ["--test", "tools/test-eval-judge.mjs"] },
+  // 池席发现与名册的 ws 判据回归（t-0363，左相 2026-11-30）：两处都是**潜伏缺陷**——
+  // 现网同 agent 只在一个 ws 有池 occupancy（KEYuser 池已清空），bug 不显形；须隔离夹具造出
+  // 「同 agent 两 ws 都有池条目」才咬得住。含结构锚防「复刻与真源码漂移」。
+  { name: "pool-ws-scope（池席 ws 判据回归）", cwd: ".", cmd: "node", args: ["--test", "tools/test-pool-ws-scope.mjs"] },
+  // docs 卫生套件（外审二轮 D 件·t-0184）：--quiet 供矩阵（只留汇总行）；exit 非零＝有死链。
+  // 注意：本套件红＝docs 引用面真死链（当前 HEAD 14 处＝归档历史卷互引旧卷名，候裁处置），
+  // 与代码测试红性质不同——见红先辨「死链套件」还是「代码套件」再报（与并行撞车纪律同款）。
+  { name: "docs-deadlinks（docs 死链扫描）", cwd: ".", cmd: "node", args: ["tools/scan-deadlinks.mjs", "--quiet"] },
+];
+
+let failed = 0;
+const rows = [];
+
+for (const s of SUITES) {
+  // t-0145 P2-3：core 快照只含 server/wake-core（无 plugins/）——目录不存在标 skip 可见
+  // 而非 ✘（读者首跑不再 4 红误判坏仓）。与 wake-core 守门④ 条件 skip 同款姿势。
+  if (!fs.existsSync(path.join(ROOT, s.cwd))) {
+    rows.push({ name: s.name, code: "skip", secs: "-" });
+    console.log(`\n◌ SKIP ${s.name}（目录不存在——core 快照不含宿主插件，属预期）`);
+    continue;
+  }
+  if (!skipSentinel) {
+    const sent = spawnSync("node", [path.join(ROOT, "tools", "test-orphan-sentinel.mjs"), "--quiet"], { cwd: ROOT, stdio: "inherit" });
+    if (sent.status !== 0) {
+      console.error(`✘ [哨兵] 185xx 段孤儿清障失败，中止矩阵（防连坐）`);
+      process.exit(1);
+    }
+  }
+  const t0 = Date.now();
+  console.log(`\n▶ ${s.name}`);
+  const r = spawnSync(s.cmd, s.args, { cwd: path.join(ROOT, s.cwd), stdio: "inherit", shell: true });
+  const secs = ((Date.now() - t0) / 1000).toFixed(1);
+  rows.push({ name: s.name, code: r.status ?? -1, secs });
+  if (r.status !== 0) {
+    failed++;
+    if (failFast) break;
+  }
+}
+
+console.log("\n===== 测试矩阵汇总 =====");
+for (const r of rows) {
+  if (r.code === "skip") { console.log(`◌ ${r.name}（skip：目录不存在）`); continue; }
+  console.log(`${r.code === 0 ? "✓" : "✘"} ${r.name}（${r.secs}s${r.code === 0 ? "" : `，exit ${r.code}`}）`);
+}
+process.exit(failed > 0 ? 1 : 0);

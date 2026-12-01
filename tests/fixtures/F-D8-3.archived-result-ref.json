@@ -1,0 +1,28 @@
+{
+  "id": "F-D8-3",
+  "title": "归档后 DT 仍带 result_ref（A11）：终态任务所在整段已归档 → delegated_updates.done[0]={task_id,terminal,result_ref} 非空，且 watermark_gap=true",
+  "streamOpts": { "segmentSize": 4, "activeSegments": 2 },
+  "workspaces": ["ws1"],
+  "principals": [
+    { "id": "A", "ide": "claude-code", "token": "tok-A" },
+    { "id": "B", "ide": "cursor", "token": "tok-B" }
+  ],
+  "ops": [
+    { "op": "register", "as": "A", "workspace": "ws1" },
+    { "op": "register", "as": "B", "workspace": "ws1" },
+    { "op": "writeFile", "workspace": "ws1", "relPath": "out/r.md", "content": "R" },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "产出报告" } },
+    { "op": "call", "as": "B", "tool": "bus_claim", "args": { "task_id": "t-0001" } },
+    { "op": "call", "as": "B", "tool": "bus_complete", "args": { "task_id": "t-0001", "result_ref": "@ws1/out/r.md", "summary": "报告完成" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "垫事件1" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "垫事件2" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "垫事件3" } },
+    { "op": "drain", "ms": 500 },
+    { "op": "restart" },
+    { "op": "call", "as": "A", "tool": "bus_status", "args": { "since": 0 } },
+    { "op": "expect", "from": "$11", "path": "payload.watermark_gap", "equals": true },
+    { "op": "expect", "from": "$11", "path": "structuredContent.delegated_updates.done.0.task_id", "equals": "t-0001" },
+    { "op": "expect", "from": "$11", "path": "structuredContent.delegated_updates.done.0.terminal", "equals": "completed" },
+    { "op": "expect", "from": "$11", "path": "structuredContent.delegated_updates.done.0.result_ref", "matches": "r\\.md$" }
+  ]
+}

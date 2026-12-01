@@ -1,0 +1,14 @@
+# 行尾统一：仓库内一律 LF，检出亦保持 LF（Node 生态标准，跨平台协作一致）。
+# 动机：混合行尾曾引发编辑工具漂移事故（变异锚 \r\n 失配、config.test.mjs 工作副本被翻 LF）。
+* text=auto eol=lf
+
+# Windows 专属脚本必须 CRLF（cmd/PowerShell 解析器要求）。
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制资产不做任何转换。
+*.png binary
+*.ico binary
+*.exe binary
+*.zstd binary

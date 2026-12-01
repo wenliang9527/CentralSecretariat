@@ -1,0 +1,727 @@
+// bin/bus.ts — CLI：up / down / init / doctor / log / check-staged（§2）
+// 启动：node_modules/.bin/tsx bin/bus.ts up ＋ --max-semi-space-size=2（S-b/S-d，见 npm scripts / templates）
+import { parseArgs } from "node:util";
+import process from "node:process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { readJson, loadConfig, loadPrincipals, loadWorkspacesFile, readJsonl, readJsonlGz, releaseBusLock, type BusEvent, type BusLockContent, type LedgerRow } from "../src/store.js";
+import { mintPrincipal, snippetFor, writeMarkedSection } from "../src/deploy.js";
+import { printStaticPaths, checkRuntime, homeOf } from "../src/doctor.js";
+import { normalizeWorkspaceRoot } from "../src/workspace.js";
+import { loadPool, listPools, poolPathOf } from "../src/pool.js";
+
+const VERSION = "0.1.0";
+
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  const cmd = argv[0] ?? "help";
+  const home = process.env["AGENT_BUS_HOME"] ? path.resolve(process.env["AGENT_BUS_HOME"]) : homeOf();
+  fs.mkdirSync(home, { recursive: true });
+
+  switch (cmd) {
+    case "up":
+      await cmdUp(home);
+      break;
+    case "down":
+      await cmdDown(home);
+      break;
+    case "restart":
+      await cmdRestart(home);
+      break;
+    case "init":
+      cmdInit(home, argv);
+      break;
+    case "doctor":
+      if (argv.includes("--full")) {
+        const { runFullDiagnostics, printFullDiagnostics } = await import("../src/doctor.js");
+        printFullDiagnostics(await runFullDiagnostics(home));
+      } else {
+        await cmdDoctor(home, argv);
+      }
+      break;
+    case "log":
+      cmdLog(home, argv);
+      break;
+    case "check-staged":
+      await cmdCheckStaged(home, argv);
+      break;
+    case "forget":
+      await cmdForget(home, argv);
+      break;
+    case "watch-enroll":
+      cmdWatchEnroll(home, argv);
+      break;
+    default:
+      printHelp();
+  }
+}
+
+function printHelp(): void {
+  console.log(`agent-bus v${VERSION} — 多 IDE / 多 Agent 协作总线
+
+用法：
+  bus up                                  前台启动全局单例（bus.lock 互斥 + healthz）
+  bus down                                停止运行中的实例
+  bus restart                             重启全局单例（改过 server/src 后必跑——总线不随 IDE 重启）
+  bus init --ide <claude-code|cursor|codex|minimax|...> [--name n] [--write <file>]
+                                          预注册 principal 并输出配置片段（幂等）
+  bus doctor [--check] [--full]           静态路径表 / 运行时校验 / --full＝只读全诊断（server·桥·面板·hook·台账，三档输出）
+  bus log [--since <seq>] [--all] [--json] [--workspace <root>]
+                                          聚合各工作区事件（--all 含归档段与台账）
+  bus check-staged --files <a,b,c> [--workspace_root <root>]
+                                          pre-commit 冲突检测（warn-only；BUS_STRICT=1 才拒绝）
+  bus forget <workspace-key|路径> [--dry-run] [--force] [--purge-data]
+                                          工作区退出（t-0358 件②）：安全闸（在飞任务/当值占用拒，
+                                          --force 显式放行）→ home 四清（各留 .bak-forget）→
+                                          项目 .agent-bus 默认不删（审计真源；--purge-data 显式才删）
+                                          → 自动 stop/up（workspaces.json 无 mtime 热重载铁课）
+  bus watch-enroll --ws <绝对路径> --agent <id> --ide <kimi|codex|opencode> [--timeoutMs n]
+                                          值守覆盖登记（t-0365 丙）：往 hook-state/watch-seats.json 追加
+                                          席位（幂等查重，同 ws+agent 已在→exit 0）＋原子写＋audit 行；
+                                          ide 白名单只收宿主型席位（池席不入清单——已知限制 #23）
+
+环境：AGENT_BUS_HOME 覆盖 ~/.agent-bus（测试用）`);
+}
+
+async function cmdUp(home: string): Promise<void> {
+  const { startServer } = await import("../src/http.js");
+  try {
+    const res = await startServer({ home });
+    if (res.strangerFallback) {
+      console.log(`[agent-bus] 端口被陌生进程占用 → +1，已持久化 config.json`);
+    }
+    console.log(`[agent-bus] 已启动：pid=${res.pid} port=${res.port} home=${home}`);
+    console.log(`[agent-bus] 端点：http://127.0.0.1:${res.port}/mcp  ·  healthz：/healthz  ·  Ctrl+C 停止`);
+    const shutdown = async (): Promise<void> => {
+      await res.close();
+      console.log(`[agent-bus] 已停止`);
+      process.exit(0);
+    };
+    process.on("SIGINT", () => void shutdown());
+    process.on("SIGTERM", () => void shutdown());
+    // 优雅停机标记（t-0051 P0 修复参议建议③）：Windows 下 process.kill = TerminateProcess，
+    // SIGTERM/SIGINT handler 实测不执行 → close()（含快照落盘）不跑 → 最近 ≤60s 的任务态随进程消失。
+    // 协作式停机：restart/down 先写 <home>/bus.shutdown 标记，本进程 5s 内轮询到 → 走 shutdown() 优雅退出
+    // （快照/锁正常落盘）；CLI 侧轮询进程退出、超时才 kill 兜底。启动时清掉上次未消费的残留标记。
+    const shutdownMarker = path.join(home, "bus.shutdown");
+    try {
+      fs.rmSync(shutdownMarker, { force: true });
+    } catch {
+      /* 清理失败不阻塞启动 */
+    }
+    const gracefulPoll = setInterval(() => {
+      try {
+        if (fs.existsSync(shutdownMarker)) {
+          clearInterval(gracefulPoll);
+          console.log("[agent-bus] 收到优雅停机标记（bus.shutdown）——走 close() 优雅退出（快照落盘）");
+          void shutdown();
+        }
+      } catch {
+        /* 轮询失败不计 */
+      }
+    }, 5_000);
+    if (typeof gracefulPoll.unref === "function") gracefulPoll.unref();
+  } catch (e) {
+    console.error(`[agent-bus] 启动失败：${e instanceof Error ? e.message : String(e)}`);
+    process.exit(2);
+  }
+}
+
+async function cmdDown(home: string): Promise<void> {
+  const lockFile = path.join(home, "bus.lock");
+  const lock = readJson<BusLockContent>(lockFile);
+  if (!lock) {
+    console.log("[agent-bus] 未发现运行中的实例（无 bus.lock）");
+    return;
+  }
+  const alive = await new Promise<boolean>((resolve) => {
+    try {
+      process.kill(lock.pid, 0);
+      resolve(true);
+    } catch {
+      resolve(false);
+    }
+  });
+  if (!alive) {
+    fs.unlinkSync(lockFile); // 陈旧锁清理
+    console.log(`[agent-bus] 锁指向的进程 pid=${lock.pid} 已死，清理陈旧锁`);
+    return;
+  }
+  // 优雅停机优先（t-0051 P0 修复参议建议③）：写标记让 server 自己走 close()（快照/锁落盘），
+  // 轮询 ≤15s（5s 标记轮询 ×3 余量）；超时才 TerminateProcess 兜底（宁可强杀也不 hanging）
+  const shutdownMarker = path.join(home, "bus.shutdown");
+  fs.writeFileSync(shutdownMarker, new Date().toISOString(), "utf8");
+  let graceful = false;
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    try {
+      process.kill(lock.pid, 0);
+    } catch {
+      graceful = true;
+      break;
+    }
+  }
+  try {
+    fs.rmSync(shutdownMarker, { force: true });
+  } catch {
+    /* server 可能已退出并自行清理 */
+  }
+  if (graceful) {
+    console.log(`[agent-bus] 已优雅停止 pid=${lock.pid}（close() 快照落盘完成）`);
+    try {
+      releaseBusLock(lockFile, lock.pid);
+    } catch {
+      try {
+        fs.unlinkSync(lockFile);
+      } catch {
+        /* 进程退出钩子已删 */
+      }
+    }
+    return;
+  }
+  console.log(`[agent-bus] 优雅停机 15s 未退 → TerminateProcess 兜底（最近 ≤60s 任务态将由启动重放重建）`);
+  process.kill(lock.pid); // Windows = TerminateProcess
+  for (let i = 0; i < 50; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    try {
+      process.kill(lock.pid, 0);
+    } catch {
+      break;
+    }
+  }
+  try {
+    releaseBusLock(lockFile, lock.pid);
+  } catch {
+    try {
+      fs.unlinkSync(lockFile);
+    } catch {
+      /* 进程退出钩子已删 */
+    }
+  }
+  console.log(`[agent-bus] 已停止 pid=${lock.pid}`);
+}
+
+/**
+ * bus restart（B1/S1，2026-11-16 御批）：改过 `server/src` 后必跑。
+ *
+ * 为什么需要这个命令：总线守护进程**不随 IDE 重启**（它是独立长命进程），而 tsx 在
+ * 启动时编译——源码改了但进程没重启，上游就还在跑旧代码，表现为新工具/新参数"消失"
+ * （`Tool bus_seats not found`）。2026-11-16 真实踩过一次，排查了很久才发现是上游没重启。
+ *
+ * 实现：down → 拉起 → 等 healthz ready → 打印 code_hash，让人一眼确认跑的是新代码。
+ */
+async function cmdRestart(home: string): Promise<void> {
+  await cmdDown(home);
+  // 前台拉起会阻塞本进程，因此用 detached 子进程（与 shim 的 spawnBusUp 同思路）
+  const busTsPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "bus.ts");
+  const tsxCli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "node_modules", "tsx", "dist", "cli.mjs");
+  if (!fs.existsSync(tsxCli)) {
+    console.error(`[agent-bus] 找不到 tsx（${tsxCli}），无法 restart。请手动 bus down 后 bus up。`);
+    process.exit(2);
+  }
+  const { spawn } = await import("node:child_process");
+  // N2-v2 同款中间人（2026-11-18 真机补）：裸 detached+windowsHide 在「Win11 默认终端=Windows Terminal」
+  // 下会被 tsx 内层 spawn 顶穿成可见 WT 窗（svchost COM -Embedding 实证）；shim 的 spawnBusUp 用
+  // cmd start /b 中间人压窗（决定性臂 tools/n2v2-m1ts.mjs），此处对齐同款。
+  // **不得加 detached**——detached 给 cmd 自开新控制台，照样被 WT 接管（8:38 真机复现）；压窗靠
+  // start /b 的控制台继承链，跨中间父退出存活也是 start 语义自带（shim 同款无 detached）。
+  // 可复验判据（t-0056 §三——「WT 进程数=0」不可作验收判据，机器上其他 WT 窗会污染；二选一）：
+  //   ① 父链：daemon 的 ParentProcessId=tsx node，其 ParentProcessId（cmd 中间人）已退出；
+  //   ② 稳定：restart 返回后等 6s+，healthz 仍 ready 且 pid 未变（daemon 未随调用方退出而死）。
+  const child = spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTsPath, "up"], {
+    stdio: "ignore",
+    windowsHide: true,
+    env: { ...process.env, AGENT_BUS_HOME: home },
+  });
+  child.unref();
+  // 等就绪：轮询 healthz（最多 20s）
+  const cfg = loadConfig(home);
+  const port = cfg.port ?? 17341;
+  for (let i = 0; i < 100; i += 1) {
+    await new Promise((r) => setTimeout(r, 200));
+    const info = await new Promise<Record<string, unknown> | null>((resolve) => {
+      import("node:http").then(({ default: http }) => {
+        const req = http.get({ host: "127.0.0.1", port, path: "/healthz", timeout: 1200 }, (res2) => {
+          let body = "";
+          res2.on("data", (c: Buffer) => (body += c.toString("utf8")));
+          res2.on("end", () => {
+            try {
+              resolve(JSON.parse(body) as Record<string, unknown>);
+            } catch {
+              resolve(null);
+            }
+          });
+        });
+        req.on("error", () => resolve(null));
+        req.on("timeout", () => {
+          req.destroy();
+          resolve(null);
+        });
+      });
+    });
+    if (info !== null && info["status"] === "ready") {
+      console.log(`[agent-bus] 已重启：pid=${String(info["pid"])} port=${String(info["port"])} code_hash=${String(info["code_hash"] ?? "unknown")}`);
+      return;
+    }
+  }
+  console.error(`[agent-bus] 重启后 20s 内未就绪（port=${port}）。请查 bus log 或手动 bus up 观察输出。`);
+  process.exit(2);
+}
+
+function cmdInit(home: string, argv: string[]): void {
+  const { values } = parseArgs({
+    args: argv.slice(1),
+    options: {
+      ide: { type: "string" },
+      name: { type: "string" },
+      write: { type: "string" },
+      port: { type: "string" },
+    },
+  });
+  if (!values.ide) {
+    console.error("用法：bus init --ide <claude-code|cursor|codex|minimax|...> [--name n] [--write <file>]");
+    process.exit(2);
+  }
+  const minted = mintPrincipal({ home, ide: values.ide, name: values.name });
+  const port = values.port ? Number(values.port) : loadConfig(home).port;
+  const name = values.name ?? values.ide;
+  console.log(`[agent-bus] ${minted.created ? "已注册" : "已存在（幂等复用）"}：agent_id=${minted.agent_id} ide=${values.ide}`);
+  if (!minted.token) {
+    // #12 hash-only 复用态：明文只在首次签发打印过，此处无 snippet 可给（Bearer token 缺失）
+    console.log(`[agent-bus] 该条目为 hash-only（新签发不落明文）——Bearer token 只在首次 init 的输出里出现过；\n[agent-bus] 若已遗失：删除 principals.json 中该 issued 条目后重新 init 重铸（agent_id 将更换）。`);
+  } else {
+    const snippet = snippetFor(values.ide, name, minted.token, port);
+    console.log(snippet);
+    if (values.write) {
+      try {
+        const r = writeMarkedSection(values.write, snippet);
+        console.log(`[agent-bus] ${r.written ? `已写入 ${values.write}（标记段幂等）` : "内容无变化，未写入"}${r.rolledBack ? `；已回滚：${r.rolledBack}` : ""}`);
+      } catch (e) {
+        console.error(`[agent-bus] 写入被拒绝：${e instanceof Error ? e.message : String(e)}`);
+        process.exit(3);
+      }
+    }
+  }
+  console.log(`\n[agent-bus] AGENTS.md 强制条（见 templates/AGENTS-fragment.md）与 git hook 片段见 templates/`);
+}
+
+async function cmdDoctor(home: string, argv: string[]): Promise<void> {
+  if (argv.includes("--check")) {
+    const r = await checkRuntime(home);
+    if (r.healthy) {
+      // deadlinks 出口（左相互评 P1-2 实锚：字段算了没出口＝可见面未完成）——healthy 行尾恒显，
+      // -1＝扫描面不可达也如实显（不静默）
+      console.log(`[doctor] ✓ agent-bus v${r.version} @ :${r.port} status=${r.status} tools=${r.tools} bus_status=${r.bus_status_ok ? "ok" : "err"} principals=${r.principals} deadlinks=${r.deadlinks ?? "?"}${(r.deadlinks ?? 0) > 0 ? "（⚠ 有死链——node tools/scan-deadlinks.mjs 看明细）" : ""}`);
+    } else {
+      console.error(`[doctor] ✗ ${r.message}`);
+      process.exit(4);
+    }
+    return;
+  }
+  printStaticPaths();
+}
+
+function cmdLog(home: string, argv: string[]): void {
+  const { values } = parseArgs({
+    args: argv.slice(1),
+    options: {
+      since: { type: "string" },
+      all: { type: "boolean" },
+      json: { type: "boolean" },
+      workspace: { type: "string" },
+    },
+  });
+  const since = values.since ? Number(values.since) : 0;
+  const asJson = values.json === true;
+  const registry = loadWorkspacesFile(home);
+  const filterWs = values.workspace;
+  for (const w of registry.workspaces) {
+    if (filterWs && !w.root.includes(filterWs) && !w.key.includes(filterWs.toLowerCase())) continue;
+    const busDir = path.join(w.root, ".agent-bus");
+    if (!fs.existsSync(busDir)) continue;
+    console.log(`\n=== ${w.root} ===`);
+    const rows: { kind: string; text: string }[] = [];
+    const cur = readJsonl<BusEvent>(path.join(busDir, "events.jsonl"));
+    for (const e of cur.rows) rows.push(asJson ? { kind: e.kind, text: JSON.stringify(e) } : { kind: e.kind, text: formatEvent(e, false) });
+    if (values.all) {
+      for (const f of fs.readdirSync(busDir).filter((f) => /^events-\d+\.jsonl$/.test(f))) {
+        const r = readJsonl<BusEvent>(path.join(busDir, f));
+        for (const e of r.rows) rows.push(...eventLines(e));
+      }
+      const archiveDir = path.join(busDir, "archive");
+      if (fs.existsSync(archiveDir)) {
+        for (const f of fs.readdirSync(archiveDir).filter((f) => f.endsWith(".jsonl.gz"))) {
+          void readJsonlGz<BusEvent>(path.join(archiveDir, f)).then((r) => {
+            for (const e of r.rows) console.log(formatEvent(e, asJson));
+          });
+        }
+      }
+      const ledger: LedgerRow[] = readJsonl<LedgerRow>(path.join(busDir, "ledger.jsonl")).rows;
+      for (const row of ledger) {
+        console.log(`[ledger] seq=${row.seq} ${row.task_id} ${row.terminal}${row.result_ref ? ` result_ref=${row.result_ref}` : ""}${row.reason ? ` reason=${row.reason}` : ""}`);
+      }
+    }
+    rows.sort((a, b) => Number((a.text.match(/seq=(\d+)/)?.[1] ?? 0)) - Number((b.text.match(/seq=(\d+)/)?.[1] ?? 0)));
+    for (const r of rows) console.log(r.text);
+  }
+}
+
+function eventLines(e: BusEvent): { kind: string; text: string }[] {
+  return [{ kind: e.kind, text: formatEvent(e, false) }];
+}
+
+function formatEvent(e: BusEvent, asJson: boolean): string {
+  if (asJson) return JSON.stringify(e);
+  const task = e.task_id ? ` ${e.task_id}` : "";
+  const agent = e.agent_id ? ` by=${e.agent_id}` : "";
+  return `seq=${e.seq} ${e.ts} ${e.kind}${task}${agent}`;
+}
+
+async function cmdCheckStaged(home: string, argv: string[]): Promise<void> {
+  const { values } = parseArgs({
+    args: argv.slice(1),
+    options: {
+      files: { type: "string" },
+      workspace_root: { type: "string" },
+    },
+  });
+  const files = (values.files ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (files.length === 0) {
+    console.error("用法：bus check-staged --files <a.ts,b.ts> [--workspace_root <git root>]");
+    process.exit(2);
+  }
+  // 新鲜度（B20）：server 健康则查 GET /state，不健康回落 state.json（接受 ≤60s 滞后）
+  type TaskState = { task_id: string; status: string; lease_owner: string | null; active_files: string[] };
+  let tasks: TaskState[] | null = null;
+  let source = "";
+  const cfg = loadConfig(home);
+  try {
+    const r = await fetch(`http://127.0.0.1:${cfg.port}/state${values.workspace_root ? `?workspace_root=${encodeURIComponent(values.workspace_root)}` : ""}`, {
+      headers: { Authorization: `Bearer ${loadPrincipals(home).issued[0]?.token ?? ""}` },
+      signal: AbortSignal.timeout(1500),
+    });
+    if (r.ok) {
+      const j = (await r.json()) as { tasks: TaskState[] };
+      tasks = j.tasks;
+      source = `server :${cfg.port}`;
+    }
+  } catch {
+    /* 回落 */
+  }
+  if (!tasks) {
+    const wsRoot = values.workspace_root;
+    if (!wsRoot) {
+      console.error("[check-staged] server 不健康且未传 --workspace_root，无法回落 state.json");
+      process.exit(2);
+    }
+    const stateFile = path.join(wsRoot, ".agent-bus", "state.json");
+    const saved = readJson<{ tasks: TaskState[] }>(stateFile);
+    tasks = saved?.tasks ?? [];
+    source = "state.json（≤60s 滞后）";
+  }
+  const conflicts: { task_id: string; holder: string | null; files: string[] }[] = [];
+  for (const t of tasks) {
+    const hit = files.filter((f) => t.active_files.some((a) => a === f || a.endsWith("/" + f) || f.endsWith("/" + a)));
+    if (hit.length > 0) conflicts.push({ task_id: t.task_id, holder: t.lease_owner, files: hit });
+  }
+  if (conflicts.length > 0) {
+    console.warn(`[check-staged] ⚠ 冲突检测（来源 ${source}）：以下文件正被其他任务持有：`);
+    for (const c of conflicts) {
+      console.warn(`  ${c.task_id}（holder=${c.holder ?? "无"}）：${c.files.join(", ")}`);
+    }
+    if (process.env["BUS_STRICT"] === "1") {
+      console.error("[check-staged] BUS_STRICT=1 → 拒绝提交");
+      process.exit(1);
+    }
+    console.warn("[check-staged] warn-only：不阻止提交（BUS_STRICT=1 可改为拒绝）");
+  } else {
+    console.log(`[check-staged] 无冲突（来源 ${source}，files=${files.length}）`);
+  }
+}
+
+/**
+ * bus forget（t-0358 件②，常政 11-29 批准；方案卷 §件2）：工作区退出命令，收拢手工五步。
+ *
+ * 执行序（方案卷定案）：
+ *   ① 预览（默认 dry-run 语义：无 --force 时只列将执行的动作清单即止）；
+ *   ② 安全校验（任一命中即拒，--force 显式放行）：该区在飞/未终态任务；duty 该区当值条目或池占用；
+ *   ③ home 侧四清：workspaces.json 删注册／principals.json 清 cursor／duty.json 清条目／池文件删——
+ *      各留 .bak-forget 一份（回滚面）；
+ *   ④ 项目 .agent-bus/ 默认不删（审计真源底线）——--purge-data 显式才连目录删除；
+ *   ⑤ 总线生命周期：forget 前自动 stop、清后自动 up（workspaces.json 无 mtime 热重载铁课）。
+ *
+ * 底线（方案卷三件共守）：events/ledger/payload-digests 审计真源不删。
+ */
+async function cmdForget(home: string, argv: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({
+    args: argv.slice(1),
+    options: {
+      "dry-run": { type: "boolean" },
+      force: { type: "boolean" },
+      "purge-data": { type: "boolean" },
+    },
+    allowPositionals: true,
+  });
+  const target = (positionals as string[])[0];
+  if (!target) {
+    console.error("用法：bus forget <workspace-key|路径> [--dry-run] [--force] [--purge-data]");
+    process.exit(2);
+  }
+  const dryRun = values["dry-run"] === true;
+  const force = values.force === true;
+  const purgeData = values["purge-data"] === true;
+  const { key } = normalizeWorkspaceRoot(target);
+  const registry = loadWorkspacesFile(home);
+  const entry = registry.workspaces.find((w) => w.key === key || normalizeWorkspaceRoot(w.root).key === key);
+  if (!entry) {
+    console.error(`[forget] 注册表无此工作区：${key}（bus doctor 看现役清单）`);
+    process.exit(2);
+  }
+  const root = entry.root;
+  const busDir = path.join(root, ".agent-bus");
+  const actions: string[] = [];
+  console.log(`[forget] 目标工作区：key=${entry.key} root=${root}`);
+
+  // ② 安全校验：在飞/未终态任务（state.json tasks 非 terminal）＋ 当值占用（duty 条目/池占用）
+  const stateFile = path.join(busDir, "state.json");
+  const saved = readJson<{ tasks?: { task_id: string; status: string }[] }>(stateFile);
+  const inflight = (saved?.tasks ?? []).filter((t) => !["completed", "failed", "cancelled", "expired"].includes(t.status));
+  if (inflight.length > 0 && !force) {
+    console.error(`[forget] ✘ 拒绝：该区有 ${inflight.length} 张在飞/未终态任务（${inflight.map((t) => `${t.task_id}:${t.status}`).join("、")}）——先办结或 --force`);
+    process.exit(3);
+  }
+  const duty = loadDutyForForget(home);
+  const dutyHits = duty.filter((d) => (d.workspace ?? "").toLowerCase() === entry.key);
+  if (dutyHits.length > 0 && !force) {
+    console.error(`[forget] ✘ 拒绝：duty 有该区当值条目（${dutyHits.map((d) => d.seat).join("、")}）——先挂印（bus_checkout）或 --force`);
+    process.exit(3);
+  }
+  const poolHit = listPools(home).find((p) => p.workspace_key === entry.key && Array.isArray(p.occupancy) && p.occupancy.length > 0);
+  if (poolHit && !force) {
+    console.error(`[forget] ✘ 拒绝：池 ${poolHit.workspace_key} 有占用（${(poolHit.occupancy ?? []).length} 席）——先挂印或 --force`);
+    process.exit(3);
+  }
+  if (force && (inflight.length > 0 || dutyHits.length > 0 || poolHit)) {
+    console.log(`[forget] ⚠ --force 放行安全闸（在飞=${inflight.length} duty=${dutyHits.length} 池占用=${poolHit ? "有" : "无"}）`);
+  }
+
+  // ③ 动作清单（dry-run/预览即止）
+  actions.push(`workspaces.json 删注册条目 ${entry.key}`);
+  actions.push(`principals.json 清该区拉档 cursor`);
+  if (dutyHits.length > 0) actions.push(`duty.json 删该区当值条目 ×${dutyHits.length}`);
+  if (fs.existsSync(poolPathOf(home, entry.key))) actions.push(`identity-pools 池文件删（${path.basename(poolPathOf(home, entry.key))}）`);
+  if (purgeData) actions.push(`⚠ 项目 .agent-bus/ 整目录删除（--purge-data，审计真源随删——含 events/ledger/payload-digests）`);
+  else actions.push(`项目 .agent-bus/ 保留（审计真源；--purge-data 才删）`);
+  actions.push(`总线 stop → 清 → up（workspaces.json 无 mtime 热重载铁课）`);
+
+  if (dryRun || !force) {
+    console.log(`[forget] ${dryRun ? "dry-run 预览" : "预览（未传 --force，只列不动）"}——将执行：`);
+    for (const a of actions) console.log(`  · ${a}`);
+    if (!dryRun) console.log(`[forget] 确认无误后加 --force 执行（或 --dry-run 保持只读）`);
+    return;
+  }
+
+  // ⑤ stop 先行（写面在 server 停机窗进行）
+  console.log(`[forget] [1/4] 总线 stop…`);
+  await cmdDown(home);
+
+  // ③ home 四清（各留 .bak-forget）
+  console.log(`[forget] [2/4] home 四清…`);
+  const bak = (file: string): string => {
+    const bakPath = `${file}.bak-forget`;
+    try { fs.copyFileSync(file, bakPath); } catch { /* 原文件缺则无备份 */ }
+    return bakPath;
+  };
+  // 3a workspaces.json
+  const wsFile = path.join(home, "workspaces.json");
+  bak(wsFile);
+  const kept = registry.workspaces.filter((w) => w.key !== entry.key);
+  saveWorkspacesForget(home, kept);
+  console.log(`  · workspaces.json：${registry.workspaces.length} → ${kept.length} 条（.bak-forget 已留）`);
+  // 3b principals.json cursor
+  const prFile = path.join(home, "principals.json");
+  bak(prFile);
+  const prRaw = readJson<Record<string, unknown>>(prFile);
+  if (prRaw && Array.isArray(prRaw["principals"])) {
+    let cleaned = 0;
+    for (const p of prRaw["principals"] as Record<string, unknown>[]) {
+      if (typeof p["workspace_key"] === "string" && p["workspace_key"].toLowerCase() === entry.key) { delete p["cursor"]; cleaned += 1; }
+    }
+    fs.writeFileSync(prFile, JSON.stringify(prRaw, null, 2), "utf8");
+    console.log(`  · principals.json：清 ${cleaned} 条该区 cursor（.bak-forget 已留）`);
+  }
+  // 3c duty.json 条目
+  const dutyFile = path.join(home, "duty.json");
+  if (dutyHits.length > 0) {
+    bak(dutyFile);
+    const dutyRaw = readJson<Record<string, unknown>>(dutyFile);
+    if (dutyRaw && Array.isArray(dutyRaw["duty"])) {
+      const dutyArr = dutyRaw["duty"] as Record<string, unknown>[];
+      const before = dutyArr.length;
+      dutyArr.filter((d) => String(d["workspace"] ?? "").toLowerCase() !== entry.key);
+      const keptDuty = dutyArr.filter((d) => String(d["workspace"] ?? "").toLowerCase() !== entry.key);
+      dutyRaw["duty"] = keptDuty;
+      fs.writeFileSync(dutyFile, JSON.stringify(dutyRaw, null, 2), "utf8");
+      console.log(`  · duty.json：${before} → ${keptDuty.length} 条（.bak-forget 已留）`);
+    }
+  }
+  // 3d 池文件
+  const poolFile = poolPathOf(home, entry.key);
+  if (fs.existsSync(poolFile)) {
+    bak(poolFile);
+    fs.rmSync(poolFile, { force: true });
+    console.log(`  · 池文件删：${path.basename(poolFile)}（.bak-forget 已留）`);
+  }
+
+  // ④ 项目 .agent-bus（默认保留）
+  if (purgeData) {
+    console.log(`[forget] [3/4] --purge-data：删除项目 ${busDir}（审计真源随删——已二次确认语义）…`);
+    fs.rmSync(busDir, { recursive: true, force: true });
+  } else {
+    console.log(`[forget] [3/4] 项目 .agent-bus/ 保留（审计真源底线）`);
+  }
+
+  // ⑤ up 恢复
+  console.log(`[forget] [4/4] 总线 up…`);
+  const tsxCli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "node_modules", "tsx", "dist", "cli.mjs");
+  const busTsPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "bus.ts");
+  const { spawn } = await import("node:child_process");
+  const child = spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTsPath, "up"], {
+    stdio: "ignore",
+    windowsHide: true,
+    env: { ...process.env, AGENT_BUS_HOME: home },
+  });
+  child.unref();
+  const cfg = loadConfig(home);
+  const port = cfg.port ?? 17341;
+  for (let i = 0; i < 100; i += 1) {
+    await new Promise((r) => setTimeout(r, 200));
+    const ok = await new Promise<boolean>((resolve) => {
+      import("node:http").then(({ default: http }) => {
+        const req = http.get({ host: "127.0.0.1", port, path: "/healthz", timeout: 1200 }, (res2) => {
+          let body = "";
+          res2.on("data", (c: Buffer) => (body += c.toString("utf8")));
+          res2.on("end", () => {
+            try { resolve((JSON.parse(body) as Record<string, unknown>)["status"] === "ready"); } catch { resolve(false); }
+          });
+        });
+        req.on("error", () => resolve(false));
+        req.on("timeout", () => { req.destroy(); resolve(false); });
+      });
+    });
+    if (ok) { console.log(`[forget] ✓ 完成：bus_status 已不再出现 ${entry.key}（port=${port} ready）`); return; }
+  }
+  console.error(`[forget] up 后 20s 未就绪（port=${port}）——手动 bus up 观察输出`);
+  process.exit(2);
+}
+
+/** forget 专用：loadDuty 的轻量版（只取 duty 数组的 workspace/seat，容错七形态照旧）。 */
+function loadDutyForForget(home: string): { seat: string; workspace: string }[] {
+  const saved = readJson<{ duty?: unknown }>(path.join(home, "duty.json"));
+  if (!saved || !Array.isArray(saved["duty"])) return [];
+  const out: { seat: string; workspace: string }[] = [];
+  for (const raw of saved["duty"] as unknown[]) {
+    if (raw !== null && typeof raw === "object" && typeof (raw as Record<string, unknown>)["workspace"] === "string") {
+      out.push({ seat: String((raw as Record<string, unknown>)["seat"] ?? "?"), workspace: String((raw as Record<string, unknown>)["workspace"]) });
+    }
+  }
+  return out;
+}
+
+/** forget 专用：workspaces.json 原位重写（schema_version 保留，temp+rename 同 saveWorkspacesFile 语义）。 */function saveWorkspacesForget(home: string, kept: { key: string; root: string }[]): void {
+  const file = path.join(home, "workspaces.json");
+  const raw = readJson<Record<string, unknown>>(file);
+  const out = { ...(raw ?? {}), schema_version: typeof raw?.["schema_version"] === "number" ? raw["schema_version"] : 1, workspaces: kept };
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
+  fs.renameSync(tmp, file);
+}
+
+/**
+ * bus watch-enroll（t-0365 丙，常政裁「乙＋丙一起」）：值守覆盖登记 CLI 正路。
+ *
+ * 行为：读 hook-state/watch-seats.json（缺＝空清单起步）→ 幂等查重（同 ws+agent 已在 →
+ * 「已在圈」exit 0，零写盘）→ 追加 → 原子写（temp+rename，写失败不动原文件＝#21 安全向）→
+ * audit 行 hook-state/watch-seats-enroll.log（防静默）。ide 白名单 kimi/codex/opencode
+ * （池席不入清单——已知限制 #23）。热加载面（bus-watch 每轮 mtime diff）自动拾取，≤1 轮询周期生效。
+ */
+function cmdWatchEnroll(home: string, argv: string[]): void {
+  const { values } = parseArgs({
+    args: argv.slice(1),
+    options: {
+      ws: { type: "string" },
+      agent: { type: "string" },
+      ide: { type: "string" },
+      timeoutMs: { type: "string" },
+    },
+  });
+  if (!values.ws || !values.agent || !values.ide) {
+    console.error("用法：bus watch-enroll --ws <绝对路径正斜杠> --agent <agent_id> --ide <kimi|codex|opencode> [--timeoutMs n]");
+    process.exit(2);
+  }
+  const IDE_WHITELIST = ["kimi", "codex", "opencode"];
+  if (!IDE_WHITELIST.includes(values.ide)) {
+    console.error(`[watch-enroll] ✘ ide=${values.ide} 不在白名单（${IDE_WHITELIST.join("/")}）——池席不入清单（已知限制 #23：池席走池占用在场门卫语义）`);
+    process.exit(3);
+  }
+  const ws = values.ws.replace(/\\/g, "/").trim().replace(/\/+$/, "").toLowerCase();
+  const agent = values.agent.trim();
+  let timeoutMs: number | undefined;
+  if (values.timeoutMs !== undefined) {
+    const t = Number(values.timeoutMs);
+    if (!Number.isFinite(t) || t <= 0) {
+      console.error(`[watch-enroll] ✘ --timeoutMs 须为正数（got=${values.timeoutMs}）`);
+      process.exit(2);
+    }
+    timeoutMs = t;
+  }
+  const hookState = path.join(home, "hook-state");
+  fs.mkdirSync(hookState, { recursive: true });
+  const manifestFile = path.join(hookState, "watch-seats.json");
+  let seats: { ws: string; agent: string; ide: string; timeoutMs?: number }[] = [];
+  if (fs.existsSync(manifestFile)) {
+    try {
+      let text = fs.readFileSync(manifestFile, "utf8");
+      if (text.charCodeAt(0) === 0xfeff) text = text.slice(1); // BOM 坑照旧三先例
+      const parsed = JSON.parse(text);
+      const rawList = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.seats) ? parsed.seats : null;
+      if (rawList === null) {
+        console.error(`[watch-enroll] ✘ 清单形状不对（须 {"seats":[…]} 或裸数组）——保留原文件不动（#21 安全向），人工修后重跑`);
+        process.exit(3);
+      }
+      seats = rawList;
+    } catch (e) {
+      console.error(`[watch-enroll] ✘ 清单坏 JSON（${String((e as Error)?.message ?? e).slice(0, 80)}）——保留原文件不动（#21 安全向），人工修后重跑`);
+      process.exit(3);
+    }
+  }
+  const norm = (p: string) => p.replace(/\\/g, "/").trim().replace(/\/+$/, "").toLowerCase();
+  if (seats.some((s) => s.agent === agent && norm(s.ws) === ws)) {
+    console.log(`[watch-enroll] 已在圈：${agent}@${ws}（幂等，零写盘）`);
+    process.exit(0);
+  }
+  const newSeat: { ws: string; agent: string; ide: string; timeoutMs?: number } = { ws, agent, ide: values.ide };
+  if (timeoutMs !== undefined) newSeat.timeoutMs = timeoutMs;
+  const next = { schema_version: 1, seats: [...seats, newSeat] };
+  const tmp = `${manifestFile}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), "utf8");
+    fs.renameSync(tmp, manifestFile);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* 半成品清理尽力 */ }
+    console.error(`[watch-enroll] ✘ 原子写失败：${String((e as Error)?.message ?? e).slice(0, 120)}——原文件未动（#21 安全向）`);
+    process.exit(4);
+  }
+  // audit 行（防静默）：登记动作留痕
+  try {
+    fs.appendFileSync(path.join(hookState, "watch-seats-enroll.log"), `${new Date().toISOString()} enroll agent=${agent} ws=${ws} ide=${values.ide}${timeoutMs !== undefined ? ` timeoutMs=${timeoutMs}` : ""}\n`);
+  } catch { /* 留痕失败不回滚登记（主线已落盘） */ }
+  console.log(`[watch-enroll] ✓ 已登记：${agent}@${ws}（ide=${values.ide}${timeoutMs !== undefined ? ` timeoutMs=${timeoutMs}` : ""}）`);
+  console.log(`[watch-enroll] 热加载 ≤1 轮询周期生效（值守器在跑即免重启）；bus_status 显式传 workspace_root 可核 watch_coverage=enrolled`);
+}
+
+main().catch((e) => {
+  console.error(`[agent-bus] ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+  process.exit(1);
+});

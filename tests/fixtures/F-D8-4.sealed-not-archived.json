@@ -1,0 +1,27 @@
+{
+  "id": "F-D8-4",
+  "title": "台账无条件推导（A11-③）：终态事件落在「已封但未 gzip」的非当前段 → delegated_updates 仍列出该任务（证明非扫活跃段实现）",
+  "streamOpts": { "segmentSize": 4, "activeSegments": 4 },
+  "workspaces": ["ws1"],
+  "principals": [
+    { "id": "A", "ide": "claude-code", "token": "tok-A" },
+    { "id": "B", "ide": "cursor", "token": "tok-B" }
+  ],
+  "ops": [
+    { "op": "register", "as": "A", "workspace": "ws1" },
+    { "op": "register", "as": "B", "workspace": "ws1" },
+    { "op": "writeFile", "workspace": "ws1", "relPath": "out/r2.md", "content": "R2" },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "封段任务" } },
+    { "op": "call", "as": "B", "tool": "bus_claim", "args": { "task_id": "t-0001" } },
+    { "op": "call", "as": "B", "tool": "bus_fail", "args": { "task_id": "t-0001", "reason": "依赖缺失" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "垫1" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "垫2" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "垫3" } },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "垫4" } },
+    { "op": "restart" },
+    { "op": "call", "as": "A", "tool": "bus_status", "args": {} },
+    { "op": "expect", "from": "$11", "path": "structuredContent.delegated_updates.failed.0.task_id", "equals": "t-0001" },
+    { "op": "expect", "from": "$11", "path": "structuredContent.delegated_updates.failed.0.reason", "equals": "依赖缺失" },
+    { "op": "expect", "from": "$11", "path": "payload.watermark_gap", "exists": false }
+  ]
+}

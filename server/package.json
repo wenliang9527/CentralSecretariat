@@ -1,0 +1,30 @@
+{
+  "name": "agent-bus",
+  "version": "0.1.0",
+  "description": "CentralSecretariat — 多 IDE / 多 Agent 协作总线（MCP Streamable HTTP, 单机单例）",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "bus": "bin/bus.ts"
+  },
+  "scripts": {
+    "up": "tsx bin/bus.ts up",
+    "init": "tsx bin/bus.ts init",
+    "doctor": "tsx bin/bus.ts doctor",
+    "pretest": "node ../tools/test-orphan-sentinel.mjs --quiet",
+    "test": "tsx --test ../tests/fixtures/*.test.ts ../tests/acceptance/*.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "tsx": "^4.20.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "id": "F-D7-4",
+  "title": "值域冗余一致（M-e）：task_status 与 holding/pending 三值互斥穷尽；DT workspaces 小计与 pending 一致",
+  "workspaces": ["ws1"],
+  "principals": [
+    { "id": "A", "ide": "claude-code", "token": "tok-A" },
+    { "id": "B", "ide": "cursor", "token": "tok-B" }
+  ],
+  "ops": [
+    { "op": "register", "as": "A", "workspace": "ws1" },
+    { "op": "register", "as": "B", "workspace": "ws1" },
+    { "op": "call", "as": "A", "tool": "bus_status", "args": {} },
+    { "op": "expect", "from": "$2", "path": "structuredContent.task_status", "equals": "idle" },
+    { "op": "expect", "from": "$2", "path": "structuredContent.holding", "exists": false },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "i1" } },
+    { "op": "call", "as": "A", "tool": "bus_status", "args": {} },
+    { "op": "expect", "from": "$6", "path": "structuredContent.task_status", "equals": "available" },
+    { "op": "expect", "from": "$6", "path": "structuredContent.holding", "exists": false },
+    { "op": "expect", "from": "$6", "path": "structuredContent.pending", "gte": 1 },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "i2" } },
+    { "op": "call", "as": "A", "tool": "bus_claim", "args": { "task_id": "t-0001" } },
+    { "op": "expect", "from": "$11", "path": "structuredContent.task_status", "equals": "holding" },
+    { "op": "expect", "from": "$11", "path": "structuredContent.holding", "contains": "t-0001" },
+    { "op": "call", "as": "A", "tool": "bus_status", "args": {} },
+    { "op": "expect", "from": "$14", "path": "structuredContent.task_status", "equals": "holding" },
+    { "op": "expect", "from": "$14", "path": "structuredContent.holding.0", "equals": "t-0001" },
+    { "op": "expect", "from": "$14", "path": "structuredContent.pending", "restoresPendingOf": "$14.structuredContent.workspaces" },
+    { "op": "expect", "from": "$14", "path": "structuredContent.new", "restoresNewOf": "$14.structuredContent.workspaces" }
+  ]
+}

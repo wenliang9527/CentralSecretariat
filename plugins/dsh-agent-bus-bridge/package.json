@@ -1,0 +1,42 @@
+{
+  "name": "@wenliang9527/dsh-agent-bus-bridge",
+  "version": "1.1.0",
+  "description": "agent-bus（CentralSecretariat 多 IDE 协作总线）→ DSH 常驻会话的「叫醒桥」：进程外轮询多本台账（零 token），发现派给本机 agent 的 task.created 时 走宿主自有 sessionController.prompt 入口投一句触发词（不手搓消息，避开 format v4 校验拒绝），任务内容一律由会话自己 bus_status 拉。v0.4 支持 busDirs[] 多工作区台账、多台账→单会话（触发词带 workspace_root 指明查哪本账）。v0.9 增 kimi 通道：payload.to 命中 kimiAgentId 的候选直投 kimi desktop 内嵌 server（POST /api/v1/sessions/{sid}/prompts 推启动；session_id 形状 session_* 判别通道；服务不在回落 kimi 侧 hook 环）。",
+  "type": "module",
+  "license": "MIT",
+  "author": "wenliang9527",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test test/config.test.mjs test/scan.test.mjs test/filter.test.mjs test/state.test.mjs test/bridge.test.mjs test/tick.test.mjs test/firstrun.test.mjs test/probehandle.test.mjs test/selftest.test.mjs test/dryrun-flush.test.mjs test/idle.test.mjs test/index.test.mjs test/v11.test.mjs test/v04.test.mjs test/route.test.mjs test/kimi.test.mjs test/zcode.test.mjs",
+    "probe": "node ../../tools/probe-bus-bridge.mjs"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./config": "./src/config.js",
+    "./scan": "./src/scan.js",
+    "./filter": "./src/filter.js",
+    "./state": "./src/state.js",
+    "./bridge": "./src/bridge.js",
+    "./tick": "./src/tick.js",
+    "./route": "./src/route.js",
+    "./kimi": "./src/kimi.js",
+    "./zcode": "./src/zcode.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src/",
+    "cordis.patch.yml",
+    "dsh-plugin.naming.json",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

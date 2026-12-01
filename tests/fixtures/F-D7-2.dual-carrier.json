@@ -1,0 +1,20 @@
+{
+  "id": "F-D7-2",
+  "title": "双发可独立还原（D7-⑤）：structured= digest 本体；content[0].text=紧凑单行可解析回等价字段",
+  "workspaces": ["ws1"],
+  "principals": [
+    { "id": "A", "ide": "claude-code", "token": "tok-A" },
+    { "id": "B", "ide": "codex", "token": "tok-B" }
+  ],
+  "ops": [
+    { "op": "register", "as": "A", "workspace": "ws1" },
+    { "op": "register", "as": "B", "workspace": "ws1" },
+    { "op": "call", "as": "A", "tool": "bus_delegate", "args": { "to": "B", "intent": "重构 parse 模块" } },
+    { "op": "call", "as": "B", "tool": "bus_claim", "args": { "task_id": "t-0001" } },
+    { "op": "expect", "from": "$3", "path": "content.0.text", "matches": "^seq=\\d+ new=\\d+ pending=\\d+ status=holding holding=t-0001 hint=bus_status$" },
+    { "op": "expect", "from": "$3", "path": "content.0.text", "restoresDigestOf": "$3.structuredContent" },
+    { "op": "call", "as": "A", "tool": "bus_status", "args": {} },
+    { "op": "expect", "from": "$6", "path": "content.0.text", "matches": "^seq=\\d+ new=\\d+" },
+    { "op": "expect", "from": "$6", "path": "content.0.text", "restoresDigestOf": "$6.structuredContent" }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "name": "bus-panel",
+  "version": "0.8.0",
+  "userConfigDummyNote": "v0.7.1：哑弹会话直投形态（ZCODE_DUMMY_SESSION_ID=CLI 自建会话 id＋ZCODE_DUMMY_PROVIDER_CONFIG_FILE=GLM2 置首专用 config——两 env 由宿主 env 段注入，userConfig 不设（值含会话 id 属实例态非配置态）。0.7.5 起仅 busInjectMode=cli 回落形态消费",
+  "description": "总线唤醒·面板心跳通道（M4）：常驻侧栏面板零 token 轮询总线账本，命中定向单自动注入会话。0.7.5 起 widget＝主通道（面板前端 app.sendMessage 宿主内直投——信任域内无 CLI/哑弹会话/信任墙，#2 治本定案）；cli＝回落哑弹门铃（ZCODE_DUMMY_SESSION_ID＋ZCODE_DUMMY_PROVIDER_CONFIG_FILE 齐备走直投，未配回落 CronCreate 门铃）。判据四态承 0.7.0。规格《docs/总线唤醒-面板心跳通道-需求单-v1.md》＋《docs/总线唤醒-哑弹轮起轮修复-需求单-v1.md》。",
+  "keywords": [
+    "agent-bus",
+    "wake",
+    "panel",
+    "mcp-app"
+  ],
+  "userConfig": {
+    "busInjectMode": {
+      "type": "string",
+      "default": "widget",
+      "description": "注入通道：widget＝面板前端宿主内直投（主通道，0.7.5 起——信任域内，需面板开着）；cli＝spawn CLI 哑弹门铃（回落，需 zcodeCliPath/zcodeEnv 三件套）"
+    },
+    "zcodeCliPath": {
+      "type": "string",
+      "default": "<Zcode 安装目录>\\resources\\glm\\zcode.cjs",
+      "description": "zcode CLI 入口（bundled node 脚本；Z2 勘定：ZCode.exe 直参是纯 GUI 非 CLI）"
+    },
+    "zcodeNodePath": {
+      "type": "string",
+      "default": "node",
+      "description": "node 可执行（CLI 由 bundled node 脚本拉起）"
+    },
+    "zcodeEnvBuiltin": {
+      "type": "string",
+      "default": "<Zcode 安装目录>\\resources\\config\\provider\\zcode-builtin.json",
+      "description": "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE（Z2 勘定：缺它 CLI --prompt 必败假绿）"
+    },
+    "zcodeEnvPersonal": {
+      "type": "string",
+      "default": "D:\\Zdata\\.zcode\\v2\\provider_config.json",
+      "description": "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE（两枚都必须注入）"
+    },
+    "zcodeGraceMs": {
+      "type": "string",
+      "default": "5000",
+      "description": "推启动宽限窗 ms（坏 sid 实测 3.6-3.8s；机器慢可调大）"
+    }
+  },
+  "mcpServers": {
+    "bus-panel": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${ZCODE_PLUGIN_ROOT}/panel/dist/server.bundle.mjs"
+      ],
+      "env": {
+        "NODE_ENV": "production",
+        "BUS_INJECT_MODE": "${user_config.busInjectMode}",
+        "ZCODE_CLI_PATH": "${user_config.zcodeCliPath}",
+        "ZCODE_NODE_PATH": "${user_config.zcodeNodePath}",
+        "ZCODE_ENV_BUILTIN": "${user_config.zcodeEnvBuiltin}",
+        "ZCODE_ENV_PERSONAL": "${user_config.zcodeEnvPersonal}",
+        "ZCODE_GRACE_MS": "${user_config.zcodeGraceMs}"
+      }
+    }
+  },
+  "ui": {
+    "surfaces": [
+      {
+        "id": "bus-panel",
+        "title": {
+          "zh-CN": "总线面板",
+          "en": "Bus Panel"
+        },
+        "server": "bus-panel",
+        "resourceUri": "ui://bus-panel/panel.html",
+        "availability": "session"
+      }
+    ]
+  }
+}

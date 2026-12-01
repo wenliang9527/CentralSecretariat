@@ -1,0 +1,310 @@
+// shim.mjs — stdio 自启代理（P0-M2，无状态，走 serveStdio；§7.1-9 不手写 stdio↔HTTP 管道）
+// D3：stdio 握手立即完成（绝不等待总线），首次工具调用非阻塞；
+// 验收 11：总线未运行 → 工具调用返回可读错误，同时后台拉起 bus up（bus.lock 互斥保证双 IDE 冷启不双实例），
+// 之后无需人工干预自动恢复。
+// 用法：node <server>/src/shim.mjs [--agent <name>] [--port <port>]
+// （批 S 2026-11-24 御批：直启 node——本文件纯 JS 零 TS import；旧 tsx 外层写法仍兼容但纯浪费一进程）
+// token 从 ~/.agent-bus/{tokens.json,principals.json} 按 name 解析——token 不进任何 IDE 配置文件（验收 6 M2 条款）。
+// #12 v2（2026-12-01）：明文真源在 tokens.json（专用密钥文件，principals.json 只落 hash）；
+// 旧 home 未迁移时 issued[].token 退回兼容（双读）。
+import { parseArgs } from "node:util";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+import { McpServer } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { z } from "zod";
+
+const { values } = parseArgs({ args: process.argv.slice(2), options: { agent: { type: "string" }, port: { type: "string" } } });
+
+/**
+ * import 安全守卫（P2 双 schema 一致性断言依赖动态 import 本文件，提案 §5.2 复审 §2.2 定案 A）：
+ * 置 AGENT_BUS_SHIM_NO_SERVE=1 时只装载 schema 表供断言/探测，不查 token、不进 stdio 服务。
+ * 正常 shim 启动（bus init 部署的命令行）不受影响。
+ */
+const importOnly = process.env["AGENT_BUS_SHIM_NO_SERVE"] === "1";
+
+const serverDir = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."); // server/
+const serverSrcDir = path.join(serverDir, "src"); // 指纹口径目录（与 codefingerprint.ts 同）
+const serverBinDir = path.join(serverDir, "bin"); // bin 亦入指纹（t-0056 §五.1；与 codefingerprint.ts 同口径）
+const home = process.env["AGENT_BUS_HOME"] ?? path.join(os.homedir(), ".agent-bus");
+
+// ---- token / 端口解析（全部本机文件，不依赖 IDE 配置携带任何密钥） ----
+function loadJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(home, file), "utf8"));
+  } catch {
+    return null;
+  }
+}
+const issued = (loadJson("principals.json") ?? { issued: [] }).issued ?? [];
+const tokens = (loadJson("tokens.json") ?? { tokens: {} }).tokens ?? {};
+// #12 v2 双读：tokens.json（`<ide>:<name>` 键）优先 → 旧形态 issued[].token 退回（未迁移 home）
+const entry = (() => {
+  const base = values.agent ? issued.find((i) => i.name === values.agent || i.agent_id === values.agent) : issued[0];
+  if (!base) return null;
+  const t = tokens[`${base.ide}:${base.name}`]?.token;
+  return { ...base, token: typeof t === "string" && t !== "" ? t : base.token };
+})();
+if (!importOnly && !entry) {
+  console.error(`[shim] 未找到 token：先运行 bus init --ide <ide> --name ${values.agent ?? "<name>"}`);
+  process.exit(2);
+}
+if (!importOnly && entry && typeof entry.token !== "string") {
+  console.error(`[shim] 该身份无明文 token（tokens.json 缺失且 principals.json 为 hash-only）——重新 bus init 重铸`);
+  process.exit(2);
+}
+
+/** 每次探测前重读 config.json（bus 可能因陌生端口占用而 +1 并持久化） */
+function currentPort() {
+  if (values.port) return Number(values.port);
+  try {
+    return Number(JSON.parse(fs.readFileSync(path.join(home, "config.json"), "utf8")).port ?? 17341);
+  } catch {
+    return 17341;
+  }
+}
+
+// ---- 源码指纹（B1/S1，2026-11-16 御批）----
+// 目的：上游总线是独立长命进程，可能跑着旧代码。shim 与上游指纹不一致时明确报
+// 「上游是旧代码，请 bus restart」，而不是让工具调用莫名报 `Tool xxx not found`。
+//
+// ⚠️ 双份同步纪律：本函数与 server/src/codefingerprint.ts 的 codeFingerprint() 必须
+// 口径完全一致（同为「src＋bin 目录 .ts/.mjs 直接成员，按名排序，逐文件喂 前缀+名+NUL 与
+// 文件内容，sha256 前 12 位」——bin 入口径系 t-0056 §五.1：bin 改动原不被指纹反映）。
+// 2026-11-25 御批改内容哈希（原 mtime+size）：旧口径把「内容不变 mtime 变」判成旧码，
+// 变异还原/checkout/重存全假红。漂移由 acc-17 B1-b 一致性断言钉死。
+const { createHash } = await import("node:crypto");
+
+function codeFingerprintLocal() {
+  try {
+    const h = createHash("sha256");
+    for (const [dir, prefix] of [
+      [serverSrcDir, ""],
+      [serverBinDir, "bin/"],
+    ]) {
+      const names = fs
+        .readdirSync(dir)
+        .filter((n) => n.endsWith(".ts") || n.endsWith(".mjs"))
+        .sort();
+      for (const n of names) {
+        h.update(`${prefix}${n}\0`, "utf8");
+        h.update(fs.readFileSync(path.join(dir, n)));
+        h.update("\0", "utf8");
+      }
+    }
+    return h.digest("hex").slice(0, 12);
+  } catch {
+    return "unknown";
+  }
+}
+
+/** 上游 /healthz 的完整响应（含 code_hash）；失败/未就绪返回 null */
+function healthzInfo(port) {
+  return fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(1500) })
+    .then((r) => r.json())
+    .then((j) => (j?.name === "agent-bus" ? j : null))
+    .catch(() => null);
+}
+
+function healthz(port) {
+  // 1.5s 超时的裸 healthz 探测（非 MCP 请求；S-a 的「不手搓」仅约束 MCP 探测/验收，healthz 是纯运维端点）
+  return new Promise((resolve) => {
+    const req = healthzInfo(port).then((j) => resolve(j !== null && j.status === "ready"));
+    void req;
+  });
+}
+
+// ---- 后台拉起 bus up（一次性；真互斥由 bus.lock/A7 保证——双 shim 同时代码也只可能产出一个实例） ----
+const busTs = process.env["AGENT_BUS_ENTRY"] ?? path.join(serverDir, "bin", "bus.ts");
+const tsxCli = path.join(serverDir, "node_modules", "tsx", "dist", "cli.mjs");
+let spawning = false;
+let lastSpawnAt = 0;
+
+function spawnBusUp() {
+  if (spawning || !fs.existsSync(busTs) || !fs.existsSync(tsxCli)) return;
+  if (Date.now() - lastSpawnAt < 8000) return; // 冷却：避免错误配置下反复 spawn
+  spawning = true;
+  lastSpawnAt = Date.now();
+  console.error(`[shim] 总线未运行 → 后台拉起 bus up（home=${home}）`);
+  // N2-v2（御批 2026-11-14，附录 F）：经 cmd start /b 中间人脱钩。开窗者＝tsx 内层 spawn（非外层 detached——
+  // S-B 单层 detached 0 窗实证，tools/n2v2-experiment.mjs）；start /b 在 tsx 真实链上压窗且目标跨中间父退出存活
+  // （tools/n2v2-m1ts.mjs 决定性臂）。非 detached 直连会随父死（L1 实证），不可用。
+  const child = spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTs, "up"], {
+    stdio: "ignore",
+    windowsHide: true,
+    env: { ...process.env, AGENT_BUS_HOME: home },
+  });
+  child.on("error", (e) => {
+    console.error(`[shim] bus up 拉起失败：${e.message}`);
+    spawning = false;
+  });
+  child.unref();
+  // detached 子进程成功与否由 healthz 轮询判定；spawning 标志在就绪后解除
+  const timer = setInterval(() => {
+    void healthz(currentPort()).then((ok) => {
+      if (ok) {
+        spawning = false;
+        clearInterval(timer);
+      }
+    });
+  }, 500);
+  setTimeout(() => {
+    clearInterval(timer);
+    spawning = false;
+  }, 15000);
+}
+
+// ---- 上游 MCP 连接：懒建立 + 失效重建 ----
+let upstream = null;
+async function getUpstream(port) {
+  if (upstream) return upstream;
+  const transport = new StreamableHTTPClientTransport(`http://127.0.0.1:${port}/mcp`, {
+    requestInit: { headers: { Authorization: `Bearer ${entry.token}` } },
+  });
+  const client = new Client({ name: "agent-bus-shim", version: "0.1.0" });
+  await client.connect(transport);
+  upstream = client;
+  return client;
+}
+function dropUpstream() {
+  try {
+    upstream?.close();
+  } catch {
+    /* 已断 */
+  }
+  upstream = null;
+}
+
+function errResult(message) {
+  return { content: [{ type: "text", text: `总线启动中/未运行，请重试或运行 bus up：${message}` }], isError: true };
+}
+
+/** 等总线就绪（bounded；握手不等待，只有工具调用内最多等 6s——Codex tool_timeout_sec=60s 预算内） */
+async function waitReady(timeoutMs = 6000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const port = currentPort();
+    if (await healthz(port)) return port;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return null;
+}
+
+// ⚠️ 双份同步（硬约束 4，提案 §5.2）：本表与 tools.ts 的 inputSchema 必须工具名与参数键集合完全相同——
+// zod 对未知键静默剥除，漏改＝该参数（如 as_tag）经 shim 时被静默丢弃。
+// 一致性由 tests/acceptance 的双 schema 一致性断言钉住（断言失败必须真红）。
+const schemas = {
+  bus_status: z.object({ since: z.number().int().nonnegative().optional(), presence: z.boolean().optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
+  bus_delegate: z.object({ to: z.string(), intent: z.string(), context_ref: z.string().optional(), ttl: z.number().optional(), parent_id: z.string().optional(), workspace_root: z.string().optional(), as_tag: z.string().optional(), cross_project: z.boolean().optional(), review_tier: z.enum(["L0-self", "L1-lead", "L2-second"]).optional(), verdict_required: z.boolean().optional(), auto_next: z.boolean().optional(), reviewer: z.object({ to: z.string(), tier: z.enum(["L0-self", "L1-lead", "L2-second"]).optional() }).optional(), acceptance: z.array(z.string()).optional() }),
+  bus_claim: z.object({ task_id: z.string(), lease_ms: z.number().int().positive().max(3_600_000).optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
+  bus_progress: z.object({ task_id: z.string(), summary: z.string().optional(), artifact_ref: z.string().optional(), files_touched: z.array(z.string()).optional(), status: z.enum(["blocked"]).optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
+  bus_complete: z.object({ task_id: z.string(), result_ref: z.string(), summary: z.string().optional(), verdict: z.enum(["pass", "revise", "reject"]).optional(), findings: z.array(z.object({ level: z.enum(["P0", "P1", "P2"]), text: z.string(), ref: z.string().optional() })).optional(), next: z.union([z.object({ kind: z.literal("review") }), z.object({ kind: z.literal("rework"), intent: z.string().optional() })]).optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
+  bus_fail: z.object({ task_id: z.string(), reason: z.string(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
+  bus_cancel: z.object({ task_id: z.string(), reason: z.string().optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
+  // 点卯制 P2 当值三工具（提案 §5.1）——与 tools.ts 同步
+  bus_seats: z.object({}),
+  bus_checkin: z.object({ seat: z.string(), tag: z.string().optional(), takeover: z.boolean().optional(), workspace: z.string().optional(), acting: z.boolean().optional(), session_id: z.string().optional() }),
+  bus_checkout: z.object({ tag: z.string() }),
+  // 在飞租约诊断视图（E2 EV-09 御批落地面 2026-11-25）——与 tools.ts 同步
+  bus_lease_table: z.object({ task_id: z.string().optional(), all_workspaces: z.boolean().optional() }),
+};
+
+// 解析层拟案 v2（t-0122 堂议甲案）：全部工具 schema 附 client_cwd——callTool 时自动附带
+// process.cwd() 作归属解析提示（args 显式传入可覆盖）。server 只读作提示非凭证；
+// 双 schema 一致性断言（P2-a）对 tools.ts wsParam 同款字段（acc 解析层批钉死）。
+const withClientCwd = (s) => z.object({ ...s.shape, client_cwd: z.string().optional() });
+for (const [name, s] of Object.entries(schemas)) schemas[name] = withClientCwd(s);
+
+// ---- 上游代码一致性校验（B1/S1）----
+// shim 随 IDE 重启（新代码），总线是独立长命进程（可能仍是旧代码）。两者指纹不一致时，
+// 上游缺的正是新工具/新参数，直接转发只会得到 `Tool xxx not found` 或参数被静默丢弃，
+// 排查方向全错（看起来像工具没注册）。这里提前拦下并说清原因。
+//
+// 指纹**每次调用现算**（2026-11-18 连环事故根治）：启动时烙死一份的话，每次部署新码
+// 都会废掉所有活会话的 shim（「本 shim=旧 hash」连环撞，当日四次），要人逐 IDE 树杀重拉。
+// 现算成本＝~20 文件 stat，亚毫秒级；现算后 shim 恒等于盘上源码，「shim 旧」方向消失，
+// 只剩「server 旧」一个真危险方向——报错文案的处置（bus restart）在该方向上永远正确。
+let lastMismatchNotice = ""; // 只报一次，避免刷屏（同一上游持续不符时）
+
+/**
+ * @returns {Promise<string|null>} null＝一致可转发；否则返回给模型的可读错误文案
+ */
+async function checkUpstreamCode(port) {
+  const info = await healthzInfo(port);
+  if (info === null) return null; // 探不到（未就绪/正在起）——交给原流程的错误处理
+  const upHash = typeof info.code_hash === "string" ? info.code_hash : null;
+  if (upHash === null) {
+    // 旧上游没有该字段：它一定早于本次改动，即确凿的旧代码。
+    return (
+      `上游总线是旧代码（/healthz 无 code_hash，说明该进程启动早于 2026-11-16 的代码指纹支持）。\n` +
+      `它缺少新工具/新参数（如 bus_seats），所以本调用会失败。\n` +
+      `处置：在终端运行 bus restart（或 bus down 后 bus up）重启总线，再重试。`
+    );
+  }
+  const myHash = codeFingerprintLocal(); // 每次现算：shim 永远反映盘上源码，不随进程寿命烙死
+  if (upHash === myHash) return null;
+  if (lastMismatchNotice === upHash) return null; // 已提示过同一上游，不重复阻断（避免死循环）
+  lastMismatchNotice = upHash;
+  return (
+    `上游总线代码与磁盘源码不一致（上游 code_hash=${upHash}，磁盘=${myHash}）。\n` +
+    `总线是独立长命进程，大概率跑着旧代码：新工具/新参数会失效。\n` +
+    `处置：先在终端运行 bus restart 重启总线再重试；若 restart 后仍报（上游已与盘上一致），\n` +
+    `则是本侧 shim 陈旧——重开当前 IDE 会话（或杀该 shim 进程）即愈。`
+  );
+}
+
+function makeFactory() {
+  return () => {
+    const mcp = new McpServer({ name: "agent-bus-shim", version: "0.1.0" });
+    for (const [name, schema] of Object.entries(schemas)) {
+      mcp.registerTool(name, { inputSchema: schema }, async (args) => {
+        // ① 总线已就绪？先验代码一致性，再转发
+        let port = currentPort();
+        if (await healthz(port)) {
+          const mismatch = await checkUpstreamCode(port);
+          if (mismatch !== null) return errResult(mismatch);
+          try {
+            const client = await getUpstream(port);
+            return await client.callTool({ name, arguments: { client_cwd: process.cwd(), ...args } });
+          } catch (e) {
+            dropUpstream(); // 连接失效：下一轮重建
+            return errResult(`转发失败：${e?.message ?? e}`);
+          }
+        }
+        // ② 未运行 → 后台拉起（非阻塞），并在本调用内等一小段（恢复无需人工干预）
+        spawnBusUp();
+        port = await waitReady(6000);
+        if (port === null) {
+          return errResult("后台拉起中，模型可稍后重试同一次动作；或由用户运行 bus up");
+        }
+        const mismatch2 = await checkUpstreamCode(port);
+        if (mismatch2 !== null) return errResult(mismatch2);
+        try {
+          const client = await getUpstream(port);
+          return await client.callTool({ name, arguments: { client_cwd: process.cwd(), ...args } });
+        } catch (e) {
+          dropUpstream();
+          return errResult(`拉起后转发失败：${e?.message ?? e}`);
+        }
+      });
+    }
+    return mcp;
+  };
+}
+
+const factory = makeFactory();
+if (!importOnly) {
+  try {
+    await serveStdio(factory);
+  } catch (e) {
+    console.error(`[shim] serveStdio 失败：${e?.message ?? e}`);
+    process.exit(1);
+  }
+}
+
+// P2（复审 §2.2 定案 A）：导出 schema 表供双 schema 一致性断言动态 import（此前零 export＝断言不可执行）
+export { schemas };

@@ -32,12 +32,27 @@ function tmpHome(tag: string): { root: string; home: string } {
   return { root, home };
 }
 
+/** fetch 竞态护栏（九跑 ubuntu＋Win22 双腿实锚 2026-12-01）：undici 连接池可能把请求交给
+ *  上一测试 srv.close() 刚销毁的 keep-alive socket（UND_ERR_SOCKET other side closed）——
+ *  重试即愈，语义无涉。锚类测试共享端口号段，此护栏是 runner IO 适配不是判据放宽。 */
+async function fetchRetry(url: string, init: RequestInit = {}, tries = 3): Promise<Response> {
+  let lastErr: unknown;
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fetch(url, { ...init, signal: AbortSignal.timeout(5000) });
+    } catch (e) {
+      lastErr = e;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  throw lastErr;
+}
+
 async function bootstrap(port: number, body: unknown): Promise<{ status: number; json: { agent_id?: string; token?: string; created?: boolean; error?: string } }> {
-  const r = await fetch(`http://127.0.0.1:${port}/bootstrap`, {
+  const r = await fetchRetry(`http://127.0.0.1:${port}/bootstrap`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(5000),
   });
   return { status: r.status, json: (await r.json()) as { agent_id?: string; token?: string; created?: boolean; error?: string } };
 }
@@ -131,14 +146,12 @@ test("锚④ 验证面即时性：bootstrap 铸出的 token 当轮即可过 bear
     saveConfig(home, PORT_BASE + 30);
     srv = await startServer({ home, port: PORT_BASE + 30 }); // 启动时 principals 为空
     const r = await bootstrap(PORT_BASE + 30, { ide: "zcode", name: "bus-zcode" });
-    const st = await fetch(`http://127.0.0.1:${PORT_BASE + 30}/state?workspace_root=D:/nowhere`, {
+    const st = await fetchRetry(`http://127.0.0.1:${PORT_BASE + 30}/state?workspace_root=D:/nowhere`, {
       headers: { authorization: `Bearer ${r.json.token}` },
-      signal: AbortSignal.timeout(3000),
     });
     assert.equal(st.status, 200, "常驻期新铸身份立即可认证（findPrincipal mtime 重载）");
-    const bad = await fetch(`http://127.0.0.1:${PORT_BASE + 30}/state`, {
+    const bad = await fetchRetry(`http://127.0.0.1:${PORT_BASE + 30}/state`, {
       headers: { authorization: "Bearer deadbeef" },
-      signal: AbortSignal.timeout(3000),
     });
     assert.equal(bad.status, 401, "其他 token 仍 401（铸造面没有放宽认证面）");
   } finally {
@@ -157,7 +170,7 @@ test("锚⑤ 门面：缺 name → 400；GET → 405；只铸身份不开台账�
     assert.equal(noName.status, 400);
     const empty = await bootstrap(PORT_BASE + 30, {});
     assert.equal(empty.status, 400);
-    const get = await fetch(`http://127.0.0.1:${PORT_BASE + 30}/bootstrap`, { signal: AbortSignal.timeout(3000) });
+    const get = await fetchRetry(`http://127.0.0.1:${PORT_BASE + 30}/bootstrap`);
     assert.equal(get.status, 405);
     assert.equal(loadPrincipals(home).issued.length, 0, "被拒请求不铸身份");
   } finally {
@@ -215,7 +228,7 @@ test("锚⑦ shim hash-only 遗失态自愈：tokens.json 被删 → 首调自�
 test(`收尾：无 ${PORT_BASE + 30}/${PORT_BASE + 40} 段孤儿总线`, async () => {
   await new Promise((r) => setTimeout(r, 500));
   for (const port of [PORT_BASE + 30, PORT_BASE + 40]) {
-    const alive = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(600) })
+    const alive = await fetchRetry(`http://127.0.0.1:${port}/healthz`)
       .then((r) => r.json())
       .then((j) => j?.name === "agent-bus")
       .catch(() => false);

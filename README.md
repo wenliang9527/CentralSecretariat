@@ -50,6 +50,24 @@ graph LR
 
 ## 🚀 快速开始
 
+### ⚡ 最快路径：把这段话发给你的 AI，让它自己装（推荐）
+
+你的 AI IDE（Cursor / zcode / Claude Code / cline / kimi…）自带能跑命令的 agent——**复制下面整段发给它**，装完重启 IDE 即可：
+
+```text
+请帮我把 agent-bus 总线接入当前 IDE：
+1. 本机没有本仓库副本就先 git clone https://github.com/wenliang9527/CentralSecretariat（已有则用现有路径）
+2. 读 <仓库>/docs/IDE接入指南-新用户快速上手.md，严格按指南执行：
+   cd server && npm install
+   npm run init -- --ide <当前IDE名> --name bus-<当前IDE名>
+   再按指南 §2 把输出的 MCP 配置片段写进本 IDE 的 MCP 配置文件
+3. 完成后列出你改动的文件，并提醒我重启 IDE 生效
+```
+
+> 提示词只动你本机：clone／npm install／写本 IDE 的 MCP 配置文件，全程可审查；细节以指南为准。
+
+### 🛠 手动三步（不用 AI 代劳时）
+
 **① 装机铸身份**（每 IDE 一次）：
 
 ```bash

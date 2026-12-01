@@ -59,6 +59,21 @@ export function mintPrincipal(input: InitInput): InitOutput {
   return { agent_id, token, created: true };
 }
 
+/** 零 init 自铸（2026-12-01 常政令，MCP 接入面减负）：POST /bootstrap 与 shim 无身份时调用——
+ *  给本机回环进程一个能用的身份，人不在场。幂等复用与 mintPrincipal 一致；tokens.json 明文遗失态
+ *  （issued 在、明文没了）自动重铸——人工 init 路径的「删条目重铸」指引在无人值守场景没有意义，
+ *  语义同款（agent_id 换新、旧 principal 条目保留成孤儿，与手工重铸今日行为一致）。
+ *  安全形态：server 只绑 127.0.0.1＋host/origin 守卫先行——铸造面信任本机进程（SECURITY §2）。 */
+export function bootstrapPrincipal(input: InitInput): InitOutput {
+  const m = mintPrincipal(input);
+  if (m.token !== "") return m;
+  const name = input.name ?? input.ide;
+  const data = loadPrincipals(input.home);
+  data.issued = data.issued.filter((i) => !(i.ide === input.ide && i.name === name));
+  savePrincipals(input.home, data);
+  return mintPrincipal(input);
+}
+
 function upsertPrincipal(data: PrincipalsFile, minted: { agent_id: string; token_hash: string; ide: string; capabilities?: Record<string, unknown> }): void {
   const found = data.principals.find((p) => p.agent_id === minted.agent_id);
   if (found) return;

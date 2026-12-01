@@ -45,3 +45,36 @@ jobs:
         run: node --test tools/test-mimo-exec.mjs
       - name: docs-deadlinks（docs 死链扫描）
         run: node tools/scan-deadlinks.mjs --quiet
+
+  crossplatform:
+    # Linux 行（2026-12-01 小排落地，常政令；考据卷 26b2cf7 §三：ubuntu runner＝免费 Linux 实机）。
+    # 只跑跨平台安全子集——acc 全量有 Windows 形态依赖（二跑实锚），不搬全套防清单漂移；
+    # POSIX 专属验证面＝shim 冷启 detached 拉起（f1de839）＋零 init 自铸全链（acc-58 锚⑥⑦）。
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 安装依赖（npm ci，锁 lockfile）
+        working-directory: server
+        run: npm ci
+      - name: 类型门（tsc --noEmit）
+        working-directory: server
+        run: npx tsc --noEmit
+      - name: 契约 fixtures＋shim E2E（acc-11 冷启自愈/双实例/即时转发＋acc-58 零 init 自铸）
+        working-directory: server
+        run: npx tsx --test ../tests/fixtures/*.test.ts ../tests/acceptance/acc-11.shim.test.ts ../tests/acceptance/acc-58.bootstrap-selfmint.test.ts
+      - name: wake-core（唤醒单核）
+        working-directory: packages/wake-core
+        run: npm test
+      - name: canary-wake（唤醒链金丝雀自测，非本体）
+        run: node --test tools/test-canary-wake.mjs
+      - name: mimo-exec（MiMo exec 回落纯函数）
+        run: node --test tools/test-mimo-exec.mjs
+      - name: codex-exec（codex exec 备胎纯函数）
+        run: node --test tools/test-codex-exec.mjs
+      - name: watch-seats（值守席位清单）
+        run: node --test tools/test-watch-seats.mjs
+      - name: docs-deadlinks（docs 死链扫描）
+        run: node tools/scan-deadlinks.mjs --quiet

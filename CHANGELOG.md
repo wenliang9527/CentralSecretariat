@@ -14,6 +14,8 @@
 
 ### Added
 
+- **零 init 自铸通道（2026-12-01 常政令，MCP 接入面减负）**：`POST /bootstrap`（本机回环无 Bearer 唯一开口，deploy.bootstrapPrincipal——幂等复用同 mint；tokens.json 明文遗失自动重铸换 agent_id，同人工重铸语义）＋ shim 惰性身份（带 `--agent` 启动而无身份不再 exit(2)，首调自铸再连；`bus-<ide>` 惯例推导 ide）——**stdio shim 通道「写好 MCP 配置即接入」，bus init 降级为 HTTP 直连专用**。SECURITY §3 如实登记铸造面信任本机（与 tokens.json 可读同信任级）；锚：acc-58 七锚（端点四＋shim 端到端两＋收尾）＋变异 M1/M2 红绿。
+- **宿主 Linux 适配小排（2026-12-01 常政令；考据卷 26b2cf7）**：bus-watch codex CLI 实体解析 platform 化（win=%APPDATA%/npm 实锚；POSIX=`npm root -g` 动态探测＋系统位兜底，10min 缓存——CLI-only Linux 装机走 exec 备胎）＋非 win32 内置席集门（kimi/codex 两席平台无关通道；opencode/mcode/mimo 仍 Windows 形态，显式清单不在门内）＋CI ubuntu 行（跨平台安全子集：tsc＋fixtures＋acc-11 shim 冷启 E2E＋acc-58 自铸 E2E＋wake-core/canary/mimo-exec/codex-exec/watch-seats＋死链——ubuntu runner 当免费 Linux 实机）。
 - **#2 断租当场通知单＋#20 GC 删前固化对账摘要（御史研读卷批二，bb2c662＋d906b0e）**：断租（lease_expired）时系统向原 holder 定向投通知单（nudge 单同构零新机制，TTL 15min，与 ①c 链催办分账配额）；GC 删外置载荷前固化终态对账摘要（digest_type=terminal，truncateUtf8 800 字节口径）——ledger-stats hydrate 降级分支消费，统计衰减真止血。锚：acc-45㉕c 反转＋acc-56 两锚。
 - **值守 cue 附 intent 摘要（21f7e74）**：intent 全文认领后才可见（结构性互斥，t-0389/0392/0394 三轮实弹实证）——值守器 cue 定向单行附 intent 头（≤100 字×前 3 单防洪水，三级取头含 GC 摘要复用），执行席认领前即见要求。
 - **#12 token 哈希化 v2（3d2cdcf，开源轮前置）**：明文 token 从 principals.json 搬家到专用凭据文件 tokens.json（key=`<ide>:<name>`）＝元数据与凭据分家（误分享 principals.json 不再泄漏凭据）；issued[] 只落 token_hash；migratePlainTokens 幂等迁移（bus init＋server up 双触发，搬家非重铸席位零感知）；四层消费面双读（mint 复用/shim/doctor 探针/bin init）。锚：acc-57 六锚＋acc-11 shim 三景＋变异 M1/M2。

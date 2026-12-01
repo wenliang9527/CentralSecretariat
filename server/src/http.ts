@@ -24,6 +24,7 @@ import {
 } from "./bus.js";
 import { normalizeWorkspaceRoot as wsNormalize } from "./workspace.js";
 import { registerBusTools } from "./tools.js";
+import { bootstrapPrincipal } from "./deploy.js";
 import { codeFingerprint } from "./codefingerprint.js";
 
 // 源码指纹（B1/S1）：进程启动时算一次并固定——它标识"这份进程跑的是哪份源码"，
@@ -245,6 +246,38 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
       }
       json(res, 200, { schema_version: SCHEMA_VERSION, generated_at: new Date(rtRef.now()).toISOString(), tasks });
       void principal;
+      return;
+    }
+    // POST /bootstrap：零 init 自铸（2026-12-01 常政令，MCP 接入面减负）——本机回环进程（shim 等）
+    // 无身份时换一个能用的身份，人不在场。host/origin 守卫已先行（只回环可达）＋ server 只绑
+    // 127.0.0.1；语义＝deploy.bootstrapPrincipal（幂等复用／明文遗失自动重铸）。只铸身份，
+    // 不读不写台账——认证面的唯一无 Bearer 开口（SECURITY §2 叙事同批改写）。
+    if (url === "/bootstrap") {
+      if (req.method !== "POST") {
+        json(res, 405, { error: "METHOD_NOT_ALLOWED", message: "bootstrap 只收 POST" });
+        return;
+      }
+      let body = "";
+      req.on("data", (c: string) => {
+        body += c;
+        if (body.length > 4096) req.destroy(); // 体积护栏：自铸请求只有 ide/name 两个字段
+      });
+      req.on("end", () => {
+        try {
+          const j = JSON.parse(body || "{}") as { ide?: unknown; name?: unknown };
+          const name = typeof j.name === "string" && j.name.trim() !== "" ? j.name.trim() : null;
+          if (!name) {
+            json(res, 400, { error: "INVALID", message: "name 必填（--agent 名，惯例 bus-<ide>）" });
+            return;
+          }
+          const ide = typeof j.ide === "string" && j.ide.trim() !== "" ? j.ide.trim() : name;
+          const m = bootstrapPrincipal({ home, ide, name });
+          console.error(`[bootstrap] 自铸 ide=${ide} name=${name} agent_id=${m.agent_id} created=${m.created}`); // 审计留痕（server stdout）
+          json(res, 200, { agent_id: m.agent_id, token: m.token, created: m.created });
+        } catch (e) {
+          json(res, 500, { error: "BOOTSTRAP_FAILED", message: e instanceof Error ? e.message : String(e) });
+        }
+      });
       return;
     }
     if (url !== "/mcp" && !url.startsWith("/mcp/")) {

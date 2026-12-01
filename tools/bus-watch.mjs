@@ -78,8 +78,13 @@ const RESET = has("--reset-cursor");
 const WATCH = has("--watch");
 const INTERVAL_MS = Math.max(15, Number(val("--interval-sec", "60"))) * 1000;
 const ONLY = val("--only", "") ? val("--only", "").split(",").map((x) => x.trim()) : null; // 逐席换防用：--only kimi-demo,codex-demo
-const seats = ONLY ? SEATS.filter((s) => ONLY.includes(s.agent)) : SEATS;
-if (seats.length === 0) { console.error(`✘ --only 无匹配席位：${val("--only", "")}（可选：${SEATS.map((s) => s.agent).join(",")}）`); process.exit(1); }
+// 席位集平台门（2026-12-01 Linux 小排，常政令；考据卷 26b2cf7 ①③）：非 win32 内置默认只收平台
+// 无关通道——kimi 纯 HTTP（wakeKimi）＋codex（npm root -g 已 platform 化，Linux 走 exec 备胎）；
+// opencode/mcode/mimo 三席通道仍耦合 Windows 形态（桌面端 cli 目录/拍窗/.cmd），POSIX 上每轮
+// 必败徒增噪音。显式清单（watch-seats.json）不在门内——用户明选照单全收，bindSeats 原型表仍查全量。
+const PLATFORM_SEATS = process.platform === "win32" ? SEATS : SEATS.filter((s) => s.kind === "kimi" || s.kind === "codex");
+const seats = ONLY ? PLATFORM_SEATS.filter((s) => ONLY.includes(s.agent)) : PLATFORM_SEATS;
+if (seats.length === 0) { console.error(`✘ --only 无匹配席位：${val("--only", "")}（可选：${PLATFORM_SEATS.map((s) => s.agent).join(",")}）`); process.exit(1); }
 
 const HOME = process.env.AGENT_BUS_HOME || path.join(os.homedir(), ".agent-bus");
 const HOOK_STATE = path.join(HOME, "hook-state");
@@ -273,7 +278,8 @@ async function deliverCodex(seat, threadId, cue) {
   const queued = await codexQueueAlreadyQueued(threadId, cue);
   if (queued > 0) return `thread=${threadId}（queue 防重：同 seq 已在队列 ${queued} 份未消费，本轮跳过入队——t-0359 洪水治理）`;
   // Windows spawnSync("codex") ENOENT（npm shim 是 .cmd）——直调 node+codex.js 实体；async spawn（甲 P2：防事件循环僵死）
-  const codexJs = path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), "npm", "node_modules", "@openai", "codex", "bin", "codex.js");
+  // codexJs 平台解析（win=%APPDATA%/npm；POSIX=npm root -g 动态探测——2026-12-01 Linux 小排，考据卷①）
+  const codexJs = codexJsPath();
   const args = fs.existsSync(codexJs) ? [codexJs, "queue", "--thread", threadId, "--message", cue, "--resume"] : ["queue", "--thread", threadId, "--message", cue, "--resume"];
   const out = await new Promise((resolve, reject) => {
     const cmd = fs.existsSync(codexJs) ? NODE_BIN : "codex";
@@ -784,7 +790,30 @@ async function deliverByTapWindow(seat, sid, cue, { deepLink, toastTitle, fallba
 }
 
 const NODE_BIN = process.execPath;
-const codexJsPath = () => path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), "npm", "node_modules", "@openai", "codex", "bin", "codex.js");
+// codex CLI 实体解析（2026-12-01 Linux 小排 platform 化，考据卷①）：
+//  Windows＝%APPDATA%/npm/node_modules（npm 全局 prefix 实锚，旧形态保留）；
+//  POSIX＝`npm root -g` 动态解析（Linux 全局 prefix 随装法漂移：/usr、/usr/local、nvm 家目录——
+//  硬编码必空）＋两个常见系统位兜底。全空回落首候选（deliver 层 fs.existsSync 判定转 PATH "codex"）。
+//  10 分钟缓存（同 codexExecHelpCache 惯例）；test-codex-exec 的抽函数锚不涉本函数。
+const codexJsCache = { p: undefined, at: 0 };
+function codexJsPath() {
+  if (codexJsCache.p !== undefined && Date.now() - codexJsCache.at < 600_000) return codexJsCache.p;
+  const candidates = [];
+  if (process.platform === "win32") {
+    candidates.push(path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), "npm", "node_modules", "@openai", "codex", "bin", "codex.js"));
+  } else {
+    try {
+      const root = spawnSync("npm", ["root", "-g"], { encoding: "utf8", timeout: 10_000, windowsHide: true }).stdout?.trim();
+      if (root) candidates.push(path.join(root, "@openai", "codex", "bin", "codex.js"));
+    } catch { /* 探测失败走系统位候选 */ }
+    candidates.push("/usr/local/lib/node_modules/@openai/codex/bin/codex.js");
+    candidates.push("/usr/lib/node_modules/@openai/codex/bin/codex.js");
+  }
+  const found = candidates.find((c) => fs.existsSync(c)) ?? candidates[0];
+  codexJsCache.p = found;
+  codexJsCache.at = Date.now();
+  return found;
+}
 for (const s of SEATS) s.discover = s.discover.bind(null, s), s.deliver = s.deliver.bind(null, s);
 
 // ---------- ws 归一与游标分域（值守二期 v2，拟案 §九 P0/C4 修定） ----------

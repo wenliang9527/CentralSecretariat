@@ -7,6 +7,9 @@
 // token 从 ~/.agent-bus/{tokens.json,principals.json} 按 name 解析——token 不进任何 IDE 配置文件（验收 6 M2 条款）。
 // #12 v2（2026-12-01）：明文真源在 tokens.json（专用密钥文件，principals.json 只落 hash）；
 // 旧 home 未迁移时 issued[].token 退回兼容（双读）。
+// 零 init 自铸（2026-12-01 常政令）：带 --agent 启动而无身份 → 不再 exit(2)，首次工具调用时
+// 向本机总线 POST /bootstrap 自铸（服务端幂等复用／明文遗失自动重铸），token 不落 IDE 配置。
+// 唯一保留的启动期硬错＝未传 --agent 且 home 里没有任何身份（无从推导 name）。
 import { parseArgs } from "node:util";
 import fs from "node:fs";
 import path from "node:path";
@@ -42,19 +45,21 @@ function loadJson(file) {
 }
 const issued = (loadJson("principals.json") ?? { issued: [] }).issued ?? [];
 const tokens = (loadJson("tokens.json") ?? { tokens: {} }).tokens ?? {};
-// #12 v2 双读：tokens.json（`<ide>:<name>` 键）优先 → 旧形态 issued[].token 退回（未迁移 home）
+// #12 v2 双读：tokens.json（`<ide>:<name>` 键）优先 → 旧形态 issued[].token 退回（未迁移 home）。
+// 零 init 自铸：有 --agent 而无身份 → 占位 entry（token=null），首次工具调用时 /bootstrap 自铸。
 const entry = (() => {
   const base = values.agent ? issued.find((i) => i.name === values.agent || i.agent_id === values.agent) : issued[0];
-  if (!base) return null;
+  if (!base) {
+    if (!values.agent) return null; // 无 --agent 又无任何身份 → 无从自铸，启动期硬错（下方）
+    // bus-<ide> 惯例推导 ide（bus-cursor→cursor；非惯例名 ide=name——agent_id 前缀取前 4 字符，deploy 同款）
+    return { name: values.agent, ide: (/^bus-(.+)$/.exec(values.agent) || [])[1] ?? values.agent, agent_id: null, token: null };
+  }
   const t = tokens[`${base.ide}:${base.name}`]?.token;
-  return { ...base, token: typeof t === "string" && t !== "" ? t : base.token };
+  const token = typeof t === "string" && t !== "" ? t : typeof base.token === "string" && base.token !== "" ? base.token : null;
+  return { name: base.name, ide: base.ide, agent_id: base.agent_id, token };
 })();
 if (!importOnly && !entry) {
-  console.error(`[shim] 未找到 token：先运行 bus init --ide <ide> --name ${values.agent ?? "<name>"}`);
-  process.exit(2);
-}
-if (!importOnly && entry && typeof entry.token !== "string") {
-  console.error(`[shim] 该身份无明文 token（tokens.json 缺失且 principals.json 为 hash-only）——重新 bus init 重铸`);
+  console.error(`[shim] 未找到 token 且未传 --agent：先运行 bus init --ide <ide> --name <name>（或部署配置里带上 --agent）`);
   process.exit(2);
 }
 
@@ -130,14 +135,24 @@ function spawnBusUp() {
   spawning = true;
   lastSpawnAt = Date.now();
   console.error(`[shim] 总线未运行 → 后台拉起 bus up（home=${home}）`);
-  // N2-v2（御批 2026-11-14，附录 F）：经 cmd start /b 中间人脱钩。开窗者＝tsx 内层 spawn（非外层 detached——
-  // S-B 单层 detached 0 窗实证，tools/n2v2-experiment.mjs）；start /b 在 tsx 真实链上压窗且目标跨中间父退出存活
-  // （tools/n2v2-m1ts.mjs 决定性臂）。非 detached 直连会随父死（L1 实证），不可用。
-  const child = spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTs, "up"], {
-    stdio: "ignore",
-    windowsHide: true,
-    env: { ...process.env, AGENT_BUS_HOME: home },
-  });
+  // 平台分叉（2026-12-01 跨平台适配，常政令）：
+  //  Windows：N2-v2（御批 2026-11-14，附录 F）经 cmd start /b 中间人脱钩。开窗者＝tsx 内层 spawn
+  //    （非外层 detached——S-B 单层 detached 0 窗实证，tools/n2v2-experiment.mjs）；start /b 在 tsx
+  //    真实链上压窗且目标跨中间父退出存活（tools/n2v2-m1ts.mjs 决定性臂）。非 detached 直连会随父死。
+  //  POSIX（Linux/macOS）：detached:true（setsid 语义）＋unref 即脱离父会话——cmd start /b 是
+  //    Windows 专属（POSIX 上 spawn cmd.exe 必 ENOENT，此即已知限制 #4「shim 冷启失效」真因）。
+  const isWin = process.platform === "win32";
+  const child = isWin
+    ? spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTs, "up"], {
+        stdio: "ignore",
+        windowsHide: true,
+        env: { ...process.env, AGENT_BUS_HOME: home },
+      })
+    : spawn(process.execPath, [tsxCli, busTs, "up"], {
+        stdio: "ignore",
+        detached: true, // POSIX：新会话组，父（shim）退出不连带
+        env: { ...process.env, AGENT_BUS_HOME: home },
+      });
   child.on("error", (e) => {
     console.error(`[shim] bus up 拉起失败：${e.message}`);
     spawning = false;
@@ -158,10 +173,44 @@ function spawnBusUp() {
   }, 15000);
 }
 
-// ---- 上游 MCP 连接：懒建立 + 失效重建 ----
+// ---- 上游 MCP 连接：懒建立 + 失效重建 + 零 init 自铸 ----
 let upstream = null;
+let bootstrapTried = false; // 一次 shim 会话只试一次自铸（失败不刷屏；下轮调用可重试是进程级——stdio shim 每会话一进程）
+
+/** 无身份 → POST /bootstrap 自铸（服务端幂等复用／明文遗失自动重铸）。成功置 entry.token。 */
+async function ensureToken(port) {
+  if (entry.token) return;
+  if (!bootstrapTried) {
+    bootstrapTried = true;
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/bootstrap`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ide: entry.ide, name: entry.name }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        if (typeof j.token === "string" && j.token !== "") {
+          entry.token = j.token;
+          entry.agent_id = typeof j.agent_id === "string" ? j.agent_id : entry.agent_id;
+          console.error(`[shim] 零 init 自铸成功（/bootstrap → agent_id=${entry.agent_id}）——身份已落盘，后续会话直接复用`);
+        }
+      } else {
+        console.error(`[shim] /bootstrap 自铸被拒（HTTP ${r.status}）`);
+      }
+    } catch {
+      /* 网络面失败 → 落到下方可读错误 */
+    }
+  }
+  if (!entry.token) {
+    throw new Error(`身份自铸失败（/bootstrap 未换回 token）——检查总线日志，或运行 bus init --ide <ide> --name ${entry.name}`);
+  }
+}
+
 async function getUpstream(port) {
   if (upstream) return upstream;
+  await ensureToken(port); // 首连前保证有 token（有身份时零开销直过）
   const transport = new StreamableHTTPClientTransport(`http://127.0.0.1:${port}/mcp`, {
     requestInit: { headers: { Authorization: `Bearer ${entry.token}` } },
   });
@@ -182,6 +231,9 @@ function dropUpstream() {
 function errResult(message) {
   return { content: [{ type: "text", text: `总线启动中/未运行，请重试或运行 bus up：${message}` }], isError: true };
 }
+// 身份自铸失败 ≠ 总线没起（前缀「总线启动中」会误导排查方向）——原样可读透传
+const identityErr = (message) => ({ content: [{ type: "text", text: message }], isError: true });
+const isIdentityErr = (e) => String(e?.message ?? e).startsWith("身份自铸失败");
 
 /** 等总线就绪（bounded；握手不等待，只有工具调用内最多等 6s——Codex tool_timeout_sec=60s 预算内） */
 async function waitReady(timeoutMs = 6000) {
@@ -272,6 +324,7 @@ function makeFactory() {
             return await client.callTool({ name, arguments: { client_cwd: process.cwd(), ...args } });
           } catch (e) {
             dropUpstream(); // 连接失效：下一轮重建
+            if (isIdentityErr(e)) return identityErr(String(e?.message ?? e));
             return errResult(`转发失败：${e?.message ?? e}`);
           }
         }
@@ -288,6 +341,7 @@ function makeFactory() {
           return await client.callTool({ name, arguments: { client_cwd: process.cwd(), ...args } });
         } catch (e) {
           dropUpstream();
+          if (isIdentityErr(e)) return identityErr(String(e?.message ?? e));
           return errResult(`拉起后转发失败：${e?.message ?? e}`);
         }
       });

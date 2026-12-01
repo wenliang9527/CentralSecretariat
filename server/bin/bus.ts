@@ -229,11 +229,22 @@ async function cmdRestart(home: string): Promise<void> {
   // 可复验判据（t-0056 §三——「WT 进程数=0」不可作验收判据，机器上其他 WT 窗会污染；二选一）：
   //   ① 父链：daemon 的 ParentProcessId=tsx node，其 ParentProcessId（cmd 中间人）已退出；
   //   ② 稳定：restart 返回后等 6s+，healthz 仍 ready 且 pid 未变（daemon 未随调用方退出而死）。
-  const child = spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTsPath, "up"], {
-    stdio: "ignore",
-    windowsHide: true,
-    env: { ...process.env, AGENT_BUS_HOME: home },
-  });
+  // 平台分叉（2026-12-01 跨平台适配，同 shim spawnBusUp）：Windows＝N2-v2 cmd start /b 中间人
+  // （压窗＋跨中间父退出存活）；POSIX＝detached（setsid 语义）脱离调用方——cmd.exe 在 POSIX 无
+  // 存在，裸 spawn detached 即可（无 WT 压窗诉求）。**Windows 分支不得加 detached**（detached 给
+  // cmd 自开新控制台照样被 WT 接管，8:38 真机复现）。
+  const isWin = process.platform === "win32";
+  const child = isWin
+    ? spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTsPath, "up"], {
+        stdio: "ignore",
+        windowsHide: true,
+        env: { ...process.env, AGENT_BUS_HOME: home },
+      })
+    : spawn(process.execPath, [tsxCli, busTsPath, "up"], {
+        stdio: "ignore",
+        detached: true,
+        env: { ...process.env, AGENT_BUS_HOME: home },
+      });
   child.unref();
   // 等就绪：轮询 healthz（最多 20s）
   const cfg = loadConfig(home);
@@ -587,11 +598,22 @@ async function cmdForget(home: string, argv: string[]): Promise<void> {
   const tsxCli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "node_modules", "tsx", "dist", "cli.mjs");
   const busTsPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "bus.ts");
   const { spawn } = await import("node:child_process");
-  const child = spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTsPath, "up"], {
-    stdio: "ignore",
-    windowsHide: true,
-    env: { ...process.env, AGENT_BUS_HOME: home },
-  });
+  // 平台分叉（2026-12-01 跨平台适配，同 shim spawnBusUp）：Windows＝N2-v2 cmd start /b 中间人
+  // （压窗＋跨中间父退出存活）；POSIX＝detached（setsid 语义）脱离调用方——cmd.exe 在 POSIX 无
+  // 存在，裸 spawn detached 即可（无 WT 压窗诉求）。**Windows 分支不得加 detached**（detached 给
+  // cmd 自开新控制台照样被 WT 接管，8:38 真机复现）。
+  const isWin = process.platform === "win32";
+  const child = isWin
+    ? spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTsPath, "up"], {
+        stdio: "ignore",
+        windowsHide: true,
+        env: { ...process.env, AGENT_BUS_HOME: home },
+      })
+    : spawn(process.execPath, [tsxCli, busTsPath, "up"], {
+        stdio: "ignore",
+        detached: true,
+        env: { ...process.env, AGENT_BUS_HOME: home },
+      });
   child.unref();
   const cfg = loadConfig(home);
   const port = cfg.port ?? 17341;

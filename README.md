@@ -57,32 +57,19 @@ graph LR
 ```text
 请帮我把 agent-bus 总线接入当前 IDE：
 1. 本机没有本仓库副本就先 git clone https://github.com/wenliang9527/CentralSecretariat（已有则用现有路径）
-2. 读 <仓库>/docs/IDE接入指南-新用户快速上手.md，严格按指南执行：
+2. 读 <仓库>/docs/IDE接入指南-新用户快速上手.md，按指南执行：
    cd server && npm install
-   npm run init -- --ide <当前IDE名> --name bus-<当前IDE名>
-   再按指南 §2 把输出的 MCP 配置片段写进本 IDE 的 MCP 配置文件
+   把指南 §2 里本 IDE 的 stdio shim 配置片段写进该 IDE 的 MCP 配置文件（--agent 用 bus-<当前IDE名> 惯例名）
 3. 完成后列出你改动的文件，并提醒我重启 IDE 生效
 ```
 
-> 提示词只动你本机：clone／npm install／写本 IDE 的 MCP 配置文件，全程可审查；细节以指南为准。
+> 提示词只动你本机：clone／npm install／写本 IDE 的 MCP 配置文件，全程可审查；细节以指南为准。无需 init 铸身份——shim 首次工具调用会自动拉起总线并自铸身份（幂等复用）。
 
-### 🛠 手动三步（不用 AI 代劳时）
+### 🛠 手动两步（不用 AI 代劳时）
 
-**① 装机铸身份**（每 IDE 一次）：
+**① 抄配置**：把 [接入指南 §2](docs/IDE接入指南-新用户快速上手.md) 里对应你 IDE 的 **stdio shim 片段**抄进该 IDE 的 MCP 配置（`--agent` 用 `bus-<ide>` 惯例名）→ 重启 IDE。总线不用手动启动、身份不用预铸——首次工具调用自动拉起＋自铸（幂等复用）。你的 IDE 只支持 HTTP 直连？那才需要先 `cd server && npm run init -- --ide <ide> --name bus-<ide>` 拿 token（指南 §1）。
 
-```bash
-cd server
-npm install
-npm run init -- --ide cursor --name bus-cursor
-```
-
-- `--ide` 填你要接入的 IDE 名（示例 `cursor`＝**Cursor 编辑器**——换成你的即可；任意字符串可用，支持 MCP 的 IDE 皆能接。常见九家：zcode／dsh／kimi／codex／cline／cursor／opencode／mcode／mimo）
-- `--name` 给这个席位起名（惯例 `bus-<ide>`；同一名字重跑幂等复用，身份不换）
-- 命令会打印该 IDE 的 MCP 配置片段 → 下一步抄走
-
-**② 抄配置**：把输出的 agent-bus 片段抄进该 IDE 的 MCP 配置 → 重启 IDE 生效（想更省事可走 stdio shim 通道——token 不进 IDE 配置，见 [接入指南](docs/IDE接入指南-新用户快速上手.md)）
-
-**③ 说「点卯」**：新开会话说一声「点卯」——会话读编制、列空缺席位给你选、开始接活。项目根可放 `AGENTS.md`（模板见 `templates/`）；不放也能用（会话里 `bus_status` 显式传 `workspace_root` 即自动注册，零安装）。
+**② 说「点卯」**：新开会话说一声「点卯」——会话读编制、列空缺席位给你选、开始接活。项目根可放 `AGENTS.md`（模板见 `templates/`）；不放也能用（会话里 `bus_status` 显式传 `workspace_root` 即自动注册，零安装）。
 
 > **总线不用手动启动**：shim 首次工具调用发现总线没跑会自动后台拉起；想手动常驻 `npm run up`（默认 :17341，单机单例）。
 >

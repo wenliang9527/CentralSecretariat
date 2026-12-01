@@ -50,28 +50,34 @@ graph LR
 
 ## 🚀 快速开始
 
-```bash
-node tools/smoke-fresh-install.mjs   # 一键冒烟（隔离端口；record 全过＝环境就绪）
-node tools/test-all.mjs              # 全量测试矩阵（约 2~4 分钟；16 行全绿＝环境就绪）
+**① 装机铸身份**（每 IDE 一次；`--ide` 换成你的）：
 
+```bash
 cd server
 npm install
-npm test          # 验收全套（套件 349 用例），绿了再接宿主
-npm run init -- --ide cursor --name bus-cursor   # 装机铸身份（--ide 必填；幂等）
-npm run up        # 起总线（默认 :17341，单机单例）
+npm run init -- --ide cursor --name bus-cursor   # 输出该 IDE 的 MCP 配置片段（幂等）
 ```
 
-**跑起来之后**（三步上手）：
+**② 抄配置**：把输出的 agent-bus 片段抄进该 IDE 的 MCP 配置 → 重启 IDE 生效（想更省事可走 stdio shim 通道——token 不进 IDE 配置，见 [接入指南](docs/IDE接入指南-新用户快速上手.md)）
 
-1. **装机**：上面的 `init` 铸身份＋输出该 IDE 的 MCP 配置片段 → 抄进 IDE 配置 → 重启该 IDE
-2. **进项目**：项目根放 `AGENTS.md`（模板见 `templates/`）；不放也能用——会话里 `bus_status` 显式传 `workspace_root` 即自动注册（零安装）
-3. **开新会话说「点卯」**：会话读编制＋当值表 → 列空缺席位给你选 → 开始接活
+**③ 说「点卯」**：新开会话说一声「点卯」——会话读编制、列空缺席位给你选、开始接活。项目根可放 `AGENTS.md`（模板见 `templates/`）；不放也能用（会话里 `bus_status` 显式传 `workspace_root` 即自动注册，零安装）。
 
-> **三个词**：**点卯**＝单会话认席（入场）· **上朝**＝项目级激活 · **挂印**＝离场释放（会话关闭/心跳超时也会自动挂印）
+> **总线不用手动启动**：shim 首次工具调用发现总线没跑会自动后台拉起；想手动常驻 `npm run up`（默认 :17341，单机单例）。
+>
+> **三个词**：**点卯**＝认席入场 · **上朝**＝项目级激活 · **挂印**＝离场释放（会话关闭/心跳超时也会自动挂印）
 
-完整上手/新项目接入/唤醒链/红线速记见 [docs/总线使用指南-框架与流程图-v1.md](docs/总线使用指南-框架与流程图-v1.md)。
+深入：完整上手/新项目接入/唤醒链/红线速记见 [docs/总线使用指南-框架与流程图-v1.md](docs/总线使用指南-框架与流程图-v1.md)。本快照**已含三件宿主插件**（`plugins/`：DSH 桥／DSH 面板／zcode 面板），测试矩阵真跑非 skip。
 
-本快照**已含三件宿主插件**（`plugins/`：DSH 桥／DSH 面板／zcode 面板），测试矩阵真跑非 skip。
+<details>
+<summary><b>🧪 验证环境</b>（贡献者向，点开）</summary>
+
+```bash
+node tools/smoke-fresh-install.mjs   # 一键冒烟（隔离端口 18691；record 全过＝环境就绪）
+node tools/test-all.mjs              # 全量测试矩阵 16 行（约 2~4 分钟）
+cd server && npm test                # 验收全套（349 用例）
+```
+
+</details>
 
 ## 📂 仓库布局
 

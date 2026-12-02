@@ -1,9 +1,10 @@
 // test-doc-anchors.mjs — 条文在场锚（2026-12-02 拆分纪律 v1.12 堂议落地件，常政御批「批准，按推荐方法来」）。
 //
-// 咬住什么：文档型纪律的变异面——章程与 SKILL 双载体的「收单先估」条文在场。文档条文此前零机器
-// 可检面（「改章程没同步 SKILL」同型的坑，章程附录 A 已有先例警示）；本件让「条文被删/被改名」
-// 变红。两载体都随 OSS 导出（章程在 INCLUDE_DOCS、skill-body 随 server/），主仓与快照树都可跑。
-// 变异：删任一载体的收单先估条文 → 对应锚红。
+// 咬住什么：文档型纪律的变异面。v1（关键词版）判别力不足——左相 t-0406 P2-2 五发弱变异实证：
+// 单删章程 §2 bullet 或单删 SKILL ②′ 步骤都绿（版本史行/工具行同词兜住，「悄悄弱化一句话」挡不住）。
+// v2（本版）改**按行断言**：章程 §2 拆分纪律 bullet 行内四语义齐＋版本史 v1.12 行在场；
+// SKILL 接手方 B ②′ 行内收单先估＋两拍＋报毕自领齐——单删任一载体正文行即红。
+// 两载体都随 OSS 导出（章程在 INCLUDE_DOCS、skill-body 随 server/），主仓与快照树都可跑。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -13,16 +14,22 @@ import path from "node:path";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..");
 
-test("章程在场锚：收单先估条文在 docs/政事堂-日常章程-v1.md（v1.12 拆分纪律四语义齐）", () => {
+test("章程在场锚：§2 拆分纪律 bullet 行内四语义齐（按行断言——单删该行即红）", () => {
   const src = readFileSync(path.join(REPO, "docs", "政事堂-日常章程-v1.md"), "utf8");
-  assert.match(src, /收单先估/, "条文主标记在场（被删即红）");
-  assert.match(src, /报毕自领/, "blocked 通道＋报毕自领语义在场");
-  assert.match(src, /沉默即继续/, "默认不裁语义在场（凡要派单方多走一步的不进流程）");
-  assert.match(src, /无人可接不必报/, "有人可接前置限闸在场（堂议分歧#4 采左相 §五）");
+  const line = src.split("\n").find((l) => l.startsWith("- **拆分纪律（收单先估"));
+  assert.ok(line, "§2 拆分纪律 bullet 行在场（整行被删即红）");
+  for (const kw of ["收单先估", "两拍报", "报毕自领", "沉默即继续", "无人可接"]) {
+    assert.ok(line.includes(kw), `条款行语义「${kw}」在场（行内弱化即红）`);
+  }
+  assert.match(src, /^v1\.12（2026-12-02，右相执笔/m, "版本史 v1.12 行在场（含时长阈值舍弃留痕）");
 });
 
-test("SKILL 在场锚：收单先估条文在 server/templates/skill-body.md（投影载体）", () => {
+test("SKILL 在场锚：接手方 B ②′ 收单先估行内两拍语义齐＋版本标记 v3.5.0（投影载体）", () => {
   const src = readFileSync(path.join(REPO, "server", "templates", "skill-body.md"), "utf8");
-  assert.match(src, /收单先估/, "SKILL 投影载体条文在场（章程改了 SKILL 没同步＝同型坑）");
-  assert.match(src, /skill-body-v3\.4\.0/, "版本标记 v3.4.0（条款变更须 bump 让 stub 下发新正文）");
+  const line = src.split("\n").find((l) => l.includes("**接手方 B**"));
+  assert.ok(line, "接手方 B 流程行在场");
+  for (const kw of ["收单先估", "两拍", "报毕自领", "无人可接"]) {
+    assert.ok(line.includes(kw), `B②′ 行语义「${kw}」在场（投影行弱化即红）`);
+  }
+  assert.match(src, /skill-body-v3\.5\.0/, "版本标记 v3.5.0（条款变更须 bump 让 stub 下发新正文）");
 });

@@ -6,6 +6,8 @@
 // 基建坑同 acc-14/15 头注：seed 直改内存态，勿「写盘＋restart」（close() 内存态回写抹盘）。
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { setupAccEnv, cleanupAccEnv, type AccEnv } from "./helpers.js";
 
 let env: AccEnv;
@@ -55,7 +57,7 @@ test("锚② 不带 acceptance 的普通单无该键（宁缺毋错，旧行逐�
   assert.equal("acceptance" in (c.task as object), false, "无键而非空数组");
 });
 
-test("锚③ 链单回归：chain.acceptance 照旧落链配置，task 顶层同步落面（受方投影两处可见）", () => {
+test("锚③ 链单首单回归：chain.acceptance 照旧落链配置，首单 task 顶层同步落面（t-0406 P2-3 标题收窄：本锚只咬 opDelegate 建的首单）", () => {
   joinAll("ws1");
   const A = env.principal("A");
   const B = env.principal("B");
@@ -69,5 +71,30 @@ test("锚③ 链单回归：chain.acceptance 照旧落链配置，task 顶层同
   const c = env.rt.opClaim(B, { task_id: d.task_id });
   const t = c.task as { acceptance?: string[]; chain?: { acceptance?: string[] } };
   assert.deepEqual(t.chain?.acceptance, ["链判据"], "chain 配置照旧（spawnChainLink 继承源不动）");
-  assert.deepEqual(t.acceptance, ["链判据"], "task 顶层同步落面（修复前链单受方投影看不见）");
+  assert.deepEqual(t.acceptance, ["链判据"], "首单 task 顶层同步落面（修复前链单首单受方投影看不见）");
+});
+
+test("锚④ 链单接续单：spawnChainLink 代建单 acceptance 落 task 顶层＋chain 双面（t-0406 P2-3 修复面）", () => {
+  joinAll("ws1");
+  const A = env.principal("A");
+  const B = env.principal("B");
+  const C = env.principal("C");
+  const d = env.rt.opDelegate(A, {
+    to: "B",
+    intent: "接续单 acceptance 落面锚",
+    auto_next: true,
+    reviewer: { to: "C" },
+    acceptance: ["链判据"],
+  });
+  env.rt.opClaim(B, { task_id: d.task_id });
+  const art = path.join(env.ws("ws1"), "art-acc59-chain.md");
+  fs.writeFileSync(art, "chain artifact", "utf8");
+  const done = env.rt.opComplete(B, { task_id: d.task_id, result_ref: art, next: { kind: "review", to: "C" } }) as {
+    next_task?: { task_id: string };
+  };
+  assert.ok(done.next_task?.task_id, "完成返回体带接续单号");
+  const c2 = env.rt.opClaim(C, { task_id: done.next_task!.task_id });
+  const t2 = c2.task as { acceptance?: string[]; chain?: { acceptance?: string[] } };
+  assert.deepEqual(t2.chain?.acceptance, ["链判据"], "接续单 chain.acceptance 继承照旧");
+  assert.deepEqual(t2.acceptance, ["链判据"], "接续单 task 顶层落面（修复前键不存在——t-0406 P2-3 实锚）");
 });

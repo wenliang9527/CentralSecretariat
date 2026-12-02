@@ -176,3 +176,5 @@ hash，池文件无该字段）。终局＝**双闸分工**：discover 只当「
 - **bus_delegate VALIDATION_ERROR ≠ 未建单**（t-0368/0369 双单课）：校验报错后先对账（bus_status 看有没有半途建出的单）再重发——连发会重复建单；acceptance 上限 3 条、报错先读字段名（field 提示直指超限项）。
 - **NTFS ADS 雷**：文件名/标识串带盘符冒号（如 `D:path` slug）在 Windows 落盘成 NTFS 备用数据流——目录看着存在、内容不可见（值守席位 slug 实弹）。任何「路径段拼进文件名」先替换冒号。
 - **中文提交信息经文件承载**：`git commit -F <file>`（message 写临时文件）避开命令行内联中文的转义/编码层；`git add -A` 会把无关未跟踪卷一起带上（御史候旨卷两次险些入库）——提交前 `git status --short` 逐文件点名 add。
+- **「emit payload＋重放 handler＋live 字面量」三面同字段的恒绿通例**（t-0406 左相提炼）：凡事件溯源架构下 live 字面量被 emit 同步触发的重放重建整体覆盖，live 那处对单测**天然不可观测**（变异恒绿）——承载面永远在 payload＋重放两处。变异记录须固定标注「恒绿＝架构遮蔽，承载面在下两处」，防复检者把恒绿误读成测试无能（右相 M1 记录先例，2026-12-02）。
+- **blocked 单拍报建议＝空操作**（t-0406 P1 实锚）：`bus_progress(status:"blocked")` 分支不读 summary，`task.blocked` payload 只有 lease_owner_before——正文零残留、还释放租约。凡「报内容」的动作走 progress 普通拍落台账，「发信号」才走 blocked——**两拍**（章程 §2 拆分纪律现行文）。

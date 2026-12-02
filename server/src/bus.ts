@@ -1775,6 +1775,10 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       status: "ready",
       intent,
       ...(source.context_ref !== undefined ? { context_ref: source.context_ref } : {}),
+      // 验收判据接续单落 task 面（v1.12 复审 t-0406 P2-3 吸收）：链判据继承自链配置——此前仅
+      // 机器编入 intent（chain.ts），Task 顶层无键＝受方投影看不见；与 opDelegate「两处同批落」
+      // 同纪律（Task 字面量＋emit payload＋重放恢复三面，重放面已由 t-0406 前修复覆盖）。
+      ...(chain0.acceptance !== undefined && chain0.acceptance.length > 0 ? { acceptance: chain0.acceptance.slice() } : {}),
       delegator: chain0.owner_agent,
       delegatee: targetAgent,
       ...(targetSid !== undefined ? { to_sid: targetSid } : {}),
@@ -1827,6 +1831,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       chain,
       payload: {
         intent,
+        ...(chain0.acceptance !== undefined && chain0.acceptance.length > 0 ? { acceptance: chain0.acceptance.slice() } : {}),
         to: targetAgent,
         ...(targetSid !== undefined ? { to_sid: targetSid } : {}),
         ttl_ms: DEFAULTS.taskIdleTtlMs,

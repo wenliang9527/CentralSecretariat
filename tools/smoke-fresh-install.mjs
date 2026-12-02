@@ -1,11 +1,18 @@
 // smoke-fresh-install.mjs — 全新机冒烟脚本（E1）
 //
-// 模拟「别人拿到这个项目」的第一小时：装依赖 → 起总线 → 健康检查 → MCP 握手 →
-// bus_status 显式 workspace_root 闭环 → 清场。全程隔离（AGENT_BUS_HOME=临时目录＋
+// 模拟「别人拿到这个项目」的第一小时：装依赖 → 起总线 → 铸身份 → doctor 实质体检 → MCP 握手 →
+// bus_status 显式 workspace_root 闭环 → 清场还原。全程隔离（AGENT_BUS_HOME=临时目录＋
 // 独立端口），不碰真总线（17341 不在冒烟端口段）。
 //
 // 用法：node tools/smoke-fresh-install.mjs [--skip-install]
 // 退出码：0=全绿；1=任一环节失败（打印到哪一步断的）。
+//
+// 2026-12-02 乙批三修（堂议 t-0409/t-0411 双席实锚）：①统一出口返回码制——失败不再中途
+// process.exit（try 内 exit 连 finally 都跳过，左相探针实证），记 fatal 走 restore→汇总退出，
+// 防半截 prune 树；②npm 与 node 子进程一律 process.execPath 直调去 shell:true（Windows 无
+// shell 起 npm 必 EINVAL——spawnSync("npm") ENOENT／npm.cmd EINVAL，npm-cli.js OK 11.19.1）；
+// ③doctor 挪到铸身份后并断言实质（ready＋tools=11＋bus_status ok）——空 home 下 doctor
+// 「空洞绿」（exit 0 但 tools=undefined/bus_status=err，外部审查 P3-10）不再算过。
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -14,6 +21,9 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVER = path.join(ROOT, "server");
+// npm 不能无 shell 直调（Windows：npm 是 .cmd shim）——走 Node 发行版自带的 npm-cli.js。
+const npmCli = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+let installAttempted = false; // restore 前置条件：install 实际跑过才需要还原
 // 端口必须落在孤儿哨兵击杀段（18500-18599）之外——t-0145 P2-4：曾用 18591，与哨兵并行即被误杀。
 const PORT = 18691;
 const skipInstall = process.argv.includes("--skip-install");
@@ -25,22 +35,26 @@ function record(step, ok, note = "") {
 }
 
 async function main() {
+  let fatal = false; // 统一出口返回码制：失败记 fatal，走 restore→汇总退出（无中途 exit）
   console.log(`# 全新机冒烟 · root=${ROOT}`);
 
-  // 0. Node 版本（engines: >=20）
-  const nodeMajor = Number(process.versions.node.split(".")[0]);
-  record("Node >= 20", nodeMajor >= 20, `v${process.versions.node}`);
-  if (nodeMajor < 20) process.exit(1);
+  // 0. Node 版本（engines: >=22.5——22.0~22.4 会让 codex queue 幂等闸静默失效，见已知限制）
+  const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
+  const nodeOk = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 5);
+  record("Node >= 22.5", nodeOk, `v${process.versions.node}`);
+  if (!nodeOk) fatal = true;
 
   // 1. 依赖安装（fresh-user 视角：--omit=dev 也必须可用，tsx 已在 dependencies）
-  if (!skipInstall) {
+  if (!skipInstall && !fatal) {
     console.log("# npm install --omit=dev（冒烟用生产依赖树）…");
-    const r = spawnSync("npm", ["install", "--omit=dev", "--no-audit", "--no-fund"], { cwd: SERVER, stdio: "inherit", shell: true });
+    installAttempted = true;
+    const r = spawnSync(process.execPath, [npmCli, "install", "--omit=dev", "--no-audit", "--no-fund"], { cwd: SERVER, stdio: "inherit" });
     record("npm install --omit=dev", r.status === 0, r.status === 0 ? "" : `exit ${r.status}`);
-    if (r.status !== 0) process.exit(1);
+    if (r.status !== 0) fatal = true;
   } else {
-    record("npm install（跳过）", true);
+    record(skipInstall ? "npm install（跳过）" : "npm install（Node 版本不达，跳过）", true);
   }
+  if (fatal) { restore(); summarizeExit(); return; }
 
   // 2. 临时 home ＋ 独立端口
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "smoke-bus-home-"));
@@ -52,7 +66,7 @@ async function main() {
   // 故一律直引 tsx 的 JS 入口 dist/cli.mjs——跨平台稳定。
   const tsxCli = path.join(SERVER, "node_modules", "tsx", "dist", "cli.mjs");
   const busTs = path.join(SERVER, "bin", "bus.ts");
-  const up = spawn("node", [tsxCli, busTs, "up"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const up = spawn(process.execPath, [tsxCli, busTs, "up"], { env, stdio: ["ignore", "pipe", "pipe"] });
   up.stdout.on("data", (d) => process.stdout.write(`  [bus] ${d}`));
   up.stderr.on("data", (d) => process.stderr.write(`  [bus!] ${d}`));
   let upOk = false, lastErr = "";
@@ -65,14 +79,17 @@ async function main() {
   }
   record("bus up → healthz", upOk, upOk ? `port=${PORT}` : lastErr);
 
-  // 4. bus doctor（运行时校验档）
-  const doc = spawnSync("node", [tsxCli, busTs, "doctor", "--check"], { env, encoding: "utf8", shell: true });
-  record("bus doctor --check", doc.status === 0, (doc.stdout ?? "").trim().split("\n").slice(0, 3).join(" / "));
-
-  // 5. bus init 铸身份拿 token（fresh-user 真实路径：先 init 后调用；token 只在 stdout 出现一次）
-  const initOut = spawnSync("node", [tsxCli, busTs, "init", "--ide", "zcode", "--name", "smoke"], { env, encoding: "utf8", shell: true });
+  // 4. bus init 铸身份拿 token（fresh-user 真实路径：先 init 后 doctor/调用；token 只在 stdout 出现一次）
+  const initOut = spawnSync(process.execPath, [tsxCli, busTs, "init", "--ide", "zcode", "--name", "smoke"], { env, encoding: "utf8" });
   const token = (initOut.stdout ?? "").match(/Bearer\s+([0-9a-f]{64})/)?.[1] ?? "";
   record("bus init（铸身份）", initOut.status === 0 && token !== "", initOut.status === 0 ? `token=${token ? "已取得（64hex）" : "stdout 未捕获 token"}` : `exit ${initOut.status}`);
+
+  // 5. bus doctor（挪到铸身份后＋断言实质：空 home 下 exit 0 是「空洞绿」——曾出
+  //    tools=undefined/bus_status=err 却打 ✓（外部审查 P3-10）；真信号=status=ready＋tools=11＋bus_status=ok）
+  const doc = spawnSync(process.execPath, [tsxCli, busTs, "doctor", "--check"], { env, encoding: "utf8" });
+  const docOut = (doc.stdout ?? "").trim();
+  const docGood = doc.status === 0 && /status=ready/.test(docOut) && /tools=11/.test(docOut) && /bus_status=ok/.test(docOut);
+  record("bus doctor --check（ready＋11 工具＋bus_status ok）", docGood, docOut.split("\n").slice(0, 2).join(" / "));
 
   // 6. MCP 握手：initialize → tools/list → tools/call bus_status（全部带 Bearer 认证）
   const rpc = async (body) => {
@@ -112,17 +129,25 @@ async function main() {
 
   // 6. 清场：杀进程 + down 保险 + 删 tmp
   up.kill();
-  spawnSync("node", [tsxCli, busTs, "down"], { env, stdio: "ignore", shell: true });
+  spawnSync(process.execPath, [tsxCli, busTs, "down"], { env, stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 300));
   try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* Windows 句柄延迟，留 tmp 不碍事 */ }
   record("清场", true, `home=${home}`);
 
-  // 7. 还原开发依赖（步骤 1 的 --omit=dev 会 prune devDependencies；还原后仓内 node_modules 与开发态一致）
-  if (!skipInstall) {
-    const r2 = spawnSync("npm", ["install", "--no-audit", "--no-fund"], { cwd: SERVER, stdio: "ignore", shell: true });
-    record("还原开发依赖", r2.status === 0, r2.status === 0 ? "" : `exit ${r2.status}——请手工 npm install`);
-  }
+  restore();
+  summarizeExit();
+}
 
+// 还原开发依赖（步骤 1 的 --omit=dev 会 prune devDependencies；还原后仓内 node_modules 与开发态一致）。
+// 统一出口的一环：任何失败路径都先经此再退出——中途 process.exit 会连 finally 一起跳过
+// （左相 t-0409 探针实证），故本脚本无中途 exit，只有 restore→summarizeExit。
+function restore() {
+  if (skipInstall || !installAttempted) return;
+  const r = spawnSync(process.execPath, [npmCli, "install", "--no-audit", "--no-fund"], { cwd: SERVER, stdio: "ignore" });
+  record("还原开发依赖", r.status === 0, r.status === 0 ? "" : `exit ${r.status}——请手工 npm install`);
+}
+
+function summarizeExit() {
   const bad = results.filter((r) => !r.ok);
   console.log(`\n===== 冒烟汇总：${results.length - bad.length}/${results.length} 过 =====`);
   process.exit(bad.length > 0 ? 1 : 0);

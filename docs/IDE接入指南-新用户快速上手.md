@@ -31,7 +31,7 @@ npm run init -- --ide codex --name bus-codex     # 以 codex 为例；IDE 名任
 - `--ide` 任意名字可用（未知名自动取前 4 字符小写作 agent_id 前缀）；`--name` 建议固定用 `bus-<ide>` 惯例。
 - 命令输出一段**与你 IDE 同构的配置片段**（含真实 token——stdio 通道用不到它，HTTP 直连才需要贴）；`--write <文件>` 可把片段落盘。
 - **一个 IDE（或一个工具）一个身份**：多工具共用总线时，每个工具各铸一个（`bus-zcode`/`bus-kimi`/…）——总线按身份记账与路由。
-- `npm run init` 还会提示两件事：把 `templates/AGENTS-fragment.md` 标记段抄进项目的 `AGENTS.md`（§4）；新 IDE 的配置路径可补进 doctor 静态路径表（可选）。
+- `npm run init` 还会提示两件事：把 `server/templates/AGENTS-fragment.md` 标记段抄进项目的 `AGENTS.md`（§4）；新 IDE 的配置路径可补进 doctor 静态路径表（可选）。
 
 ## §2 写 MCP 配置（按你的 IDE 对号入座）
 

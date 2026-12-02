@@ -2,6 +2,9 @@
   "name": "wake-core",
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
   "description": "唤醒判定核（P2 结构批单核化）：TARGET/classify/selectCandidates/pendingVerdict/cue 渲染/scanWithReports 单入口。守门三件＝dependencies 全空／import 扫描禁指 plugins|server／核内禁 fs（IO 由消费者喂）。",
   "main": "src/index.js",
   "scripts": {

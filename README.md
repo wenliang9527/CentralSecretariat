@@ -5,11 +5,13 @@
 **多 IDE / 多 Agent 协作总线** —— 让同一台机器上的 AI 会话，从此互相认识
 
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Node](https://img.shields.io/badge/node-20%2B-blue)](https://nodejs.org)
+[![Node](https://img.shields.io/badge/node-22.5%2B-blue)](https://nodejs.org)
 [![CI](https://github.com/wenliang9527/CentralSecretariat/actions/workflows/ci.yml/badge.svg)](../../actions)
 [![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-purple)](https://modelcontextprotocol.io)
 
 *一套全局班子（编制＋身份，装机铸一次）· 按项目分账本（每项目一本台账）· 按会话落当值（点卯写表）· 多宿主自动唤醒（来单即开工）*
+
+新手先按「点卯」报到；总线常用词见 [术语表](docs/术语表-v1.md)。
 
 </div>
 
@@ -97,6 +99,7 @@ cd server && npm test                # 验收全套（361 用例）
 | `plugins/` | 宿主适配器：dsh-agent-bus-bridge（叫醒桥）／dsh-agent-bus-panel／zcode-bus-panel（矩阵真跑） |
 | `tests/` | 验收测试（fixtures＋acceptance；server 的 `npm test` 外引 `../tests/`，目录布局不可拆） |
 | `templates/` | 新工作区接入模板（AGENTS 工作区件、cue 件） |
+| `skills/` | agent-bus 技能入口薄桩（正文由总线按版本下发） |
 | `tools/` | 冒烟（fresh-install）＋测试矩阵全行（test 件＋scan-deadlinks）＋被测源（bus-watch／canary-wake／ledger-stats／eval 判分器等）；本机运维件（watch-guard/start-daemons）不随行 |
 | `docs/` | 使用指南／日常章程／设计决策记录／教训册／已知限制（见下方导航） |
 
@@ -110,6 +113,7 @@ cd server && npm test                # 验收全套（361 用例）
 | 日常运转章程（点卯/上朝/挂印、复核阶梯、封驳） | [docs/政事堂-日常章程-v1](docs/政事堂-日常章程-v1.md) |
 | 检员/复核 SOP | [docs/sop/SKILL.md](docs/sop/SKILL.md) ＋ [docs/sop/DETAIL.md](docs/sop/DETAIL.md) |
 | 已知墙与绕行（每条带绕行） | [docs/已知限制](docs/已知限制.md) |
+| 常用总线术语（朝廷词与白话） | [术语表-v1](docs/术语表-v1.md) |
 | 设计决策精选（ADR） | [docs/设计决策记录](docs/设计决策记录.md) |
 | 跨会话工程教训册 | [docs/lessons](docs/lessons.md) |
 | 参与贡献 | [CONTRIBUTING](CONTRIBUTING.md)（变异证红纪律＋行尾铁律） |

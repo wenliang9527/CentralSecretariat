@@ -4,7 +4,7 @@
   "description": "CentralSecretariat — 多 IDE / 多 Agent 协作总线（MCP Streamable HTTP, 单机单例）",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.5"
   },
   "bin": {
     "bus": "bin/bus.ts"

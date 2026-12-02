@@ -7,6 +7,9 @@
     "start": "node server/server.mjs"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.0.3",
     "@modelcontextprotocol/server": "^2.3.1",

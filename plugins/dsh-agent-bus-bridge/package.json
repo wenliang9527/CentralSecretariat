@@ -7,7 +7,7 @@
   "author": "wenliang9527",
   "private": true,
   "engines": {
-    "node": ">=20"
+    "node": ">=22.5"
   },
   "main": "src/index.js",
   "scripts": {

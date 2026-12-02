@@ -10,7 +10,7 @@
 0.x 阶段节奏：小功能 +0.1、修 +0.0.x，1.0 候 API 冻结。server 版本与 zcode 插件（bus-panel 等）
 版本轨道相互独立，不对齐。
 
-## [Unreleased]（2026-11-29 ~ 12-01 收账，待随首个发布版本归节）
+## [Unreleased]（2026-11-29 ~ 12-02 收账，待随首个发布版本归节）
 
 ### Added
 
@@ -166,7 +166,7 @@
 
 ### Changed（2026-11-24 批 S：stdio shim 去 tsx 外层）
 
-- **shim 直启 node**（御批排产）：`node <SERVER>/src/shim.mjs` 直启即可——shim.mjs 纯 JS 零 TS import，旧 `node tsx/dist/cli.mjs shim.mjs` 外层写法纯浪费一进程（实测直启单进程 RSS 76.6MB vs tsx 双进程约 107MB，每挂载会话省约 30MB＋0.4s 冷启动）。`templates/ide-configs.md` 三宿主命令行同步改直启写法；已部署的旧命令不受影响（tsx 仍兼容）；shim 内部「后台拉起 bus up」保留 tsx（bus.ts 是 TS 必须经 tsx，且那是总线本体单实例非每会话一份）。双验证：`AGENT_BUS_SHIM_NO_SERVE=1` 装载 OK＋stdio initialize 握手正常回包。
+- **shim 直启 node**（御批排产）：`node <SERVER>/src/shim.mjs` 直启即可——shim.mjs 纯 JS 零 TS import，旧 `node tsx/dist/cli.mjs shim.mjs` 外层写法纯浪费一进程（实测直启单进程 RSS 76.6MB vs tsx 双进程约 107MB，每挂载会话省约 30MB＋0.4s 冷启动）。`server/templates/ide-configs.md` 三宿主命令行同步改直启写法；已部署的旧命令不受影响（tsx 仍兼容）；shim 内部「后台拉起 bus up」保留 tsx（bus.ts 是 TS 必须经 tsx，且那是总线本体单实例非每会话一份）。双验证：`AGENT_BUS_SHIM_NO_SERVE=1` 装载 OK＋stdio initialize 握手正常回包。
 
 ### Added（2026-11-24 自主链批 0：裁决字段＋回执机检化，t-0195）
 

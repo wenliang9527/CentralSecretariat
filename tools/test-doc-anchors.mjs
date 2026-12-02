@@ -4,7 +4,7 @@
 // 单删章程 §2 bullet 或单删 SKILL ②′ 步骤都绿（版本史行/工具行同词兜住，「悄悄弱化一句话」挡不住）。
 // v2（本版）改**按行断言**：章程 §2 拆分纪律 bullet 行内四语义齐＋版本史 v1.12 行在场；
 // SKILL 接手方 B ②′ 行内收单先估＋两拍＋报毕自领齐——单删任一载体正文行即红。
-// 两载体都随 OSS 导出（章程在 INCLUDE_DOCS、skill-body 随 server/），主仓与快照树都可跑。
+// 章程、skill-body 和 skills stub 都随 OSS 导出（分别由 INCLUDE_DOCS、server/、skills/ 携带），主仓与快照树都可跑。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -36,4 +36,17 @@ test("SKILL 在场锚：接手方 B ②′ 收单先估行内两拍语义齐＋�
   assert.ok(toolRow, "bus_progress 工具行在场");
   assert.ok(toolRow.includes("两拍"), "工具行两拍语义在场（回退单拍即红——t-0408 P2-3）");
   assert.match(src, /skill-body-v3\.5\.0/, "版本标记 v3.5.0（条款变更须 bump 让 stub 下发新正文）");
+});
+
+test("skills stub 锚：触发头、两拍工具行和真源版本标记一致", () => {
+  const stub = readFileSync(path.join(REPO, "skills", "agent-bus", "SKILL.md"), "utf8");
+  const src = readFileSync(path.join(REPO, "server", "templates", "skill-body.md"), "utf8");
+  assert.ok(stub.startsWith("---\nname: agent-bus\ndescription: "), "技能触发头在场");
+  assert.ok(stub.includes("点卯") && stub.includes("bus_status"), "触发说明含总线入口词");
+  const toolRow = stub.split("\n").find((l) => l.startsWith("| `bus_progress"));
+  assert.ok(toolRow, "stub 的 bus_progress 工具行在场");
+  assert.ok(toolRow.includes("两拍"), "stub 工具行保留两拍提醒");
+  const marker = (text) => text.split("\n").find((l) => l.startsWith("<!-- agent-bus skill-body-v"));
+  assert.ok(marker(stub), "stub 版本标记在场");
+  assert.equal(marker(stub), marker(src), "stub 版本标记与 skill-body 真源一致");
 });

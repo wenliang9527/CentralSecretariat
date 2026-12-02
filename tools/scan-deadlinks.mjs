@@ -9,9 +9,12 @@
 //   · 引用名先查 docs/ 根再查 docs/archive/（「留根活链」——拟案引用证红记录、目标在根，
 //     历史卷挪进 archive——两处任一命中即活）；
 //   · 同名双位（根与 archive 同名并存）＝活（单引即中）。
-// exit 0＝零死链；exit 1＝有死链（--quiet 供矩阵：只打汇总行不逐条；--report＝首跑清点模式；
-// --snapshot＝快照树预演模式——快照树是主仓子集，反引号仓路径面在子集里天然不可比
-// （lessons/CHANGELOG 引用的 tools/ 脚本不随快照），此模式跳过仓路径面、docs 面照跑）。
+// exit 0＝零死链；exit 1＝有死链（--quiet 供矩阵：只打汇总行不逐条；--report＝首跑清点模式）。
+// 快照树自动适配（左相 t-0413 P1 修法）：树根有 .agent-bus-snapshot 标记（export-oss 生成）
+// 即自动跳过仓路径面——快照是主仓子集，反引号仓路径面在子集里天然不可比（lessons/CHANGELOG
+// 引用的 tools/ 脚本不随快照）；--snapshot 旗标保留为手动强制。docs 面两模式照跑。
+// 已知限界（t-0413 P2-6）：首段实存判据使插件内相对路径等 ~213 处不入强面（--report 可清点；
+// 随快照面 0 条，非本轮缺陷）。
 // 已知限界：.ts/.mjs 源码内字符串引用不在扫描面（外审 ②D 条款原文限定 md 面引用完整性）。
 //
 // 乙批扩面（2026-12-02 t-0412 单B·乙1，外部审查 P1-2 根因根治）：反引号内**仓相对路径**
@@ -93,7 +96,7 @@ const isRepoPathCandidate = (s) => {
   const head = s.split(/[\/\\]/)[0];
   return head.length > 0 && fs.existsSync(path.join(ROOT, head));
 };
-// 强面豁免白名单（「文件→token」粒度，登记须带缘由注；首跑清点 2026-12-02，20→14 条豁免＋1 修文＋判定增强活化 3＋单A 修 1＋省略号排除 1）
+// 强面豁免白名单（「文件→token」粒度，登记须带缘由注；首跑清点 2026-12-02，20→15 条豁免＋1 修文＋判定增强活化 3＋单A 修 1＋省略号排除 1）
 const EXEMPT_REPO = new Set([
   "docs/ZCode-dsh宿主推送面考据-御史-20261129.md→tools/list", // MCP 方法名（tools/list），非路径
   "docs/堂议意见-下一阶段优化方向-左相-20261130.md→tools/list", // 同上
@@ -113,7 +116,8 @@ const EXEMPT_REPO = new Set([
 ]);
 
 const reportMode = process.argv.includes("--report");
-const snapshotMode = process.argv.includes("--snapshot");
+const snapshotMode =
+  process.argv.includes("--snapshot") || fs.existsSync(path.join(ROOT, ".agent-bus-snapshot"));
 for (const file of allMd) {
   let text = "";
   try {

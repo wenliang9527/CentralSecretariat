@@ -47,6 +47,8 @@ jobs:
         run: node --test tools/test-mimo-posix.mjs tools/test-mcode-exec.mjs
       - name: import-graph（bus-watch 导入面冒烟——OSS 树残件盲区看守，t-0403 P1 根治）
         run: node --test tools/test-import-graph.mjs
+      - name: doc-anchors（章程/SKILL 条文在场锚——文档纪律变异面看守，v1.12 拆分纪律）
+        run: node --test tools/test-doc-anchors.mjs
       - name: docs-deadlinks（docs 死链扫描）
         run: node tools/scan-deadlinks.mjs --quiet
 
@@ -80,6 +82,8 @@ jobs:
         run: node --test tools/test-mimo-posix.mjs tools/test-mcode-exec.mjs
       - name: import-graph（bus-watch 导入面冒烟——OSS 树残件盲区看守，t-0403 P1 根治）
         run: node --test tools/test-import-graph.mjs
+      - name: doc-anchors（章程/SKILL 条文在场锚——文档纪律变异面看守，v1.12 拆分纪律）
+        run: node --test tools/test-doc-anchors.mjs
       - name: codex-exec（codex exec 备胎纯函数）
         run: node --test tools/test-codex-exec.mjs
       - name: watch-seats（值守席位清单）

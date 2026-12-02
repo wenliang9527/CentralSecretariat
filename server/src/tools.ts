@@ -188,7 +188,7 @@ export function registerBusTools(mcp: McpServer, getRt: () => Runtime): void {
         verdict_required: z.boolean().optional().describe("声明本单完成须交裁决（默认 false）。带此标记的单，bus_complete 缺 verdict 会被拒——裁决触发面用显式声明而非意图正则（自主链拟案 v4 §3.5 写法一，无历史断点）"),
         auto_next: z.boolean().optional().describe("开自主链（批 1，默认 false）：只能设在首单（不带 parent_id），后续接续单由总线代建继承链配置。开链须同时给 reviewer"),
         reviewer: z.object({ to: z.string(), tier: z.enum(["L0-self", "L1-lead", "L2-second"]).optional() }).optional().describe("链的复核方（链主一次声明、全链继承，含复检同检方）：{to: agent_id, tier?}。auto_next:true 时必填——完成方只声明 next.kind，不得自填复核方"),
-        acceptance: z.array(z.string()).optional().describe("验收判据（≤3 条、条条可检）：原文随单贯穿到每张接续单意图，并声明「裁决只对这几条负责」"),
+        acceptance: z.array(z.string()).optional().describe("验收判据（≤3 条、条条可检）：随单落 task 面（认领即见），链单并贯穿到每张接续单意图；声明「裁决只对这几条负责」"),
         ...wsParam,
         ...asTagParam,
       }),

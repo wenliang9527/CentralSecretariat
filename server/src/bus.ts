@@ -2000,6 +2000,9 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       status: "ready",
       intent: args.intent,
       ...(args.context_ref !== undefined ? { context_ref: args.context_ref } : {}),
+      // 验收判据落 task 面（v1.12 堂议 t-0404 左相挖出修复）：此前仅 chainCfg 一处——普通单静默
+      // 丢弃、链单受方投影也看不见。现两形态都落顶层；链单 chain.acceptance 照旧（继承源不动）。
+      ...(args.acceptance !== undefined && args.acceptance.length > 0 ? { acceptance: args.acceptance.slice() } : {}),
       delegator: p.agent_id,
       delegatee: target.agent_id,
       ...(targetSid !== undefined ? { to_sid: targetSid } : {}), // P-s3-c2 补账：目标会话真据落账（t-0172 实弹缺口）
@@ -2033,7 +2036,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       ...(sessionTag !== undefined ? { session_tag: sessionTag } : {}),
       ...(sessionId !== undefined && sessionId !== null ? { session_id: sessionId } : {}),
       ...(chainCfg !== null ? { chain: chainCfg } : {}),
-      payload: { intent: args.intent, ...(args.context_ref !== undefined ? { context_ref: args.context_ref } : {}), to: target.agent_id, ...(targetSid !== undefined ? { to_sid: targetSid } : {}), ttl_ms: ttlMs, depth, ...(parentId !== undefined ? { parent_id: parentId } : {}), ...(args.cross_project === true ? { cross_project: true } : {}), ...(args.review_tier !== undefined ? { review_tier: args.review_tier } : {}), ...(args.verdict_required === true ? { verdict_required: true } : {}), ...(chainCfg !== null ? { chain: chainCfg } : {}) },
+      payload: { intent: args.intent, ...(args.context_ref !== undefined ? { context_ref: args.context_ref } : {}), ...(args.acceptance !== undefined && args.acceptance.length > 0 ? { acceptance: args.acceptance.slice() } : {}), to: target.agent_id, ...(targetSid !== undefined ? { to_sid: targetSid } : {}), ttl_ms: ttlMs, depth, ...(parentId !== undefined ? { parent_id: parentId } : {}), ...(args.cross_project === true ? { cross_project: true } : {}), ...(args.review_tier !== undefined ? { review_tier: args.review_tier } : {}), ...(args.verdict_required === true ? { verdict_required: true } : {}), ...(chainCfg !== null ? { chain: chainCfg } : {}) },
     });
     return { ok: true, task_id: taskId, state_digest: buildSK(p, [ctx.key]) };
   }
@@ -3259,6 +3262,9 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
           status: "ready",
           intent: (payload.intent as string) ?? "",
           ...(payload.context_ref !== undefined ? { context_ref: payload.context_ref as string } : {}),
+          // 验收判据重放恢复（v1.12 acc-59）：emit 同步触发本函数——live 字面量落了 acceptance 也会被
+          // 此处的无字段版当场覆盖（to_sid/verdict_required 同款纪律），两处必须同批落。
+          ...(payload.acceptance !== undefined ? { acceptance: payload.acceptance as string[] } : {}),
           delegator: ev.agent_id,
           delegatee: (payload.to as string) ?? "",
           // P-s3-c2 补账（2026-11-23，t-0172 缺口）：目标会话真据随重建恢复——与 opDelegate 字面量

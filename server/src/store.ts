@@ -366,6 +366,12 @@ export interface Task {
   status: TaskStatus;
   intent: string;
   context_ref?: string;
+  /** 验收判据原文（§3.2「≤3 条、条条可检」）：2026-12-02 堂议 t-0404 左相挖出修复——此前仅在
+   *  auto_next 链单落 chain.acceptance（opDelegate chainCfg 一处），Task 顶层无赋值＝普通单静默
+   *  丢弃（不报错不落账）且链单受方公开投影（toPublicTask＝Omit<Task,…>）也看不见。现落 task 面：
+   *  普通单与链单都在认领投影即见，链单 chain.acceptance 照旧（spawnChainLink 继承源不动）。
+   *  纯加字段不升 SCHEMA_VERSION（参议 §4 定案先例）。 */
+  acceptance?: string[];
   delegator: string;
   delegatee: string;
   /** P-s3-c2 补账（2026-11-23）：to=session_id 直达委派时的目标会话 id（真据落账）——

@@ -82,8 +82,8 @@ graph LR
 
 ```bash
 node tools/smoke-fresh-install.mjs   # 一键冒烟（隔离端口 18691；record 全过＝环境就绪）
-node tools/test-all.mjs              # 全量测试矩阵 19 行（约 2~4 分钟）
-cd server && npm test                # 验收全套（357 用例）
+node tools/test-all.mjs              # 全量测试矩阵 20 行（约 2~4 分钟）
+cd server && npm test                # 验收全套（360 用例）
 ```
 
 </details>

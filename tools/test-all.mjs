@@ -67,6 +67,9 @@ const SUITES = [
   // 注意：本套件红＝docs 引用面真死链（当前 HEAD 14 处＝归档历史卷互引旧卷名，候裁处置），
   // 与代码测试红性质不同——见红先辨「死链套件」还是「代码套件」再报（与并行撞车纪律同款）。
   { name: "docs-deadlinks（docs 死链扫描）", cwd: ".", cmd: "node", args: ["tools/scan-deadlinks.mjs", "--quiet"] },
+  // 条文在场锚（2026-12-02 拆分纪律 v1.12 堂议落地件）：章程＋SKILL 双载体的「收单先估」条文
+  // 在场——文档纪律的变异面看守（「改章程没同步 SKILL」同型坑），两载体都随 OSS 导出，快照树可跑。
+  { name: "doc-anchors（章程/SKILL 条文在场锚）", cwd: ".", cmd: "node", args: ["--test", "tools/test-doc-anchors.mjs"] },
 ];
 
 let failed = 0;

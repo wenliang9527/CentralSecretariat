@@ -804,6 +804,11 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       ...(partial.payload !== undefined ? { payload: partial.payload } : {}),
       schema_version: SCHEMA_VERSION,
     };
+    // 失位闸个体源（2026-12-03，键语义见 store.ts Principal.last_active_ms 注）：业务事件落行
+    // 即刷新 actor 的个体活动时刻——system 合成事件（催办/断租通报）册上查无此人，天然跳过。
+    // 只刷内存，落盘随既有 savePrincipals 节奏（opStatus/gc），不在事件热路径上加写盘。
+    const actor = rt.principals.principals.find((x) => x.agent_id === partial.agent_id);
+    if (actor) actor.last_active_ms = nowFn();
     ctx.stream.append(ev);
     ctx.snapshot.markEvent();
     applyEventToTasks(ctx, ev);

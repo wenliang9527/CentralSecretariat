@@ -5,10 +5,20 @@
 //
 // ── 判据矩阵（t-0040 P0 定案，取参议建议 B：死会话探活 + 桥自造心跳 双判据）────
 //   ① `session_id` 缺失/null → 挂印（今天 KEYuser 红点正主）；
-//   ② `sess_*`（zcode 格式）或其他不可探活形状 → **整条豁免心跳判据**，只报警不挂印
-//      （t-0025「无法验证 ≠ 验证失败」：心跳是唯一证据时用它判死＝推翻该原则——t-0044 须改 2）；
-//   ③ `session-*`（DSH 格式，可探活）→ `bridge_seen_at` 心跳超阈值（默认 6h）→ 挂印——
-//      「不活跃自动拔下」御意的直接落实；心跳未超时才探活（probeSessionHandle）：
+//   ② `sess_*`（zcode 格式）或其他不可探活形状 → 心跳判据豁免，只报警不挂印
+//      （t-0025「无法验证 ≠ 验证失败」：账级心跳是唯一证据时用它判死＝推翻该原则——t-0044 须改 2）。
+//      2026-12-03 失位闸个体化后细分化：个体源（last_active_ms）可用时 ③-a 先行定判（形状无关），
+//      个体超时同样挂印（第二证据补齐了「唯一证据」缺口）；个体源不可用才维持整条豁免原语义；
+//   ③ `session-*`（DSH 格式，可探活）→ 失位心跳**双源定判**（失位闸个体化修向，2026-12-03）——
+//      ③-a 个体源优先：principals.json 里该条目 agent_id 的 `last_active_ms`（server 权威，
+//      业务事件 emit 落行才刷——bus_status 读操作与 canary 探针续不了命）超阈值 → 挂。修的病＝
+//      账级心跳被「同账他人活性」架空（御史实证 2026-12-02：kimi-demo 台账最后活动 22h+ 而条目
+//      不清——bridge_seen_at 按**账**刷新（本工作区任何人产生 task.*/agent.* 事件就全员续命），
+//      高活性工作区里桥扫描批/值守器自己就在产事件 → 五席同值 → 个体失位永不超时。个体活动
+//      时刻是失位的本征信号：失位会话不再干总线活，last_active 停止前进、年龄自然累积）；
+//      ③-b 账级源回落：principals 册查无此人/无业务活动记录/册不可读 → 用旧 `bridge_seen_at`
+//      心跳判据（行为＝个体化之前，向后兼容）；册可读但查无此人＝异常态，alarm 留痕一次
+//      （指纹去重防噪）。心跳未超时才探活（probeSessionHandle）：
 //      conclusive 死亡码（*not*found* 系）→ 挂印；探活成功 → 不挂；其他失败码
 //      （no-session-controller / resolve-threw / bad-handle…）＝无法验证 → 只报警不挂印；
 //   ④ **不在本桥盯防面（`inWatched === false`）的条目整条不参与判定**（t-0044 须改 1，
@@ -20,7 +30,7 @@
 //      变更须常政单独明旨」同构）。名单不可读 → 本轮阻断一切挂印（「看不懂的名单不挂印」，
 //      t-0025 家法同源），聚合报警一条。
 //
-//   判定顺序＝④盯防面外整条跳过（最前，见 sweep）→ ①缺失 → ②形状豁免 → ③心跳/探活
+//   判定顺序＝④盯防面外整条跳过（最前，见 sweep）→ ①缺失 → ②形状豁免 → ③个体/账级心跳→探活
 //   （仅 DSH 形状）→ ⓪编制映射（终判降级：retire→keep＋报警，包装在 judgeDutyEntry）。
 //   心跳维护：桥见到该条目对应工作区有新业务事件（task.*／agent.*，bus.* 不算）即刷新
 //   `bridge_seen_at`；首见条目补初值（桥见到你＝你在朝）→ 部署首轮零误挂（6h 宽限）。
@@ -81,15 +91,53 @@ export function isConclusiveDeath(code) {
 }
 
 /**
+ * 读 server 身份册的个体活动时刻：principals.json principals[] → Map<agent_id, last_active_ms>。
+ *
+ * 失位闸个体化的数据源（2026-12-03）：**last_active_ms＝最后一次业务事件（emit 落行）时刻**，
+ * server 权威、桥只读投影——与 loadGlobalSeats 同款「清单为唯一真相源，桥不私藏」架构姿势。
+ * 刻意不吃 last_seen_ms：它刷在每次总线调用含读操作，canary --live 用他席 token 连 MCP 就会
+ * 把死会话刷活（每日值守巡检＝架空换宿主复发）；业务事件只有真会话干活动作才产生（bus_status
+ * 读操作不进事件流）。读不到册 → null（调用方回落账级心跳判据，行为＝个体化之前）；在册但无
+ * last_active_ms（部署后从未产业务事件）→ 不入 Map（判定层按「缺席」回落留痕）。
+ *
+ * @param {string} busHome 总线 home（principals.json 所在，与 duty.json 同层）
+ * @returns {Map<string,number>|null} null＝册不可读（缺失/损坏）——**静默回落**账级判据
+ *   （行为不变，不添噪音）；Map＝个体源可用（查无此人由判定层 alarm 留痕）。
+ */
+export function loadAgentSeen(busHome) {
+  let text;
+  try {
+    text = fs.readFileSync(path.join(busHome, "principals.json"), "utf8");
+  } catch {
+    return null;
+  }
+  try {
+    const doc = JSON.parse(text.replace(/^\uFEFF/, ""));
+    const list = Array.isArray(doc?.principals) ? doc.principals : [];
+    const out = new Map();
+    for (const p of list) {
+      if (p !== null && typeof p === "object" && typeof p.agent_id === "string" && p.agent_id !== "" && Number.isFinite(p.last_active_ms)) {
+        out.set(p.agent_id, p.last_active_ms);
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 判一个当值条目该不该挂印——核心判定（**纯函数**——探活结果由调用方喂进来，便于单测）。
  * 不知编制名单；全局编制豁免的终判降级见 judgeDutyEntry 包装层。
  *
  * @param {object} entry on-duty.json duty[] 里的一条（原样对象）
- * @param {{now:number, idleThresholdMs:number, probeResult?:{ok:boolean, code?:string, detail?:string}}} ctx
+ * @param {{now:number, idleThresholdMs:number, probeResult?:{ok:boolean, code?:string, detail?:string},
+ *           agentSeen?:Map<string,number>|null}} ctx agentSeen＝loadAgentSeen 投影（null＝册不可读，
+ *   静默回落账级）；undefined＝未提供（同 null，向后兼容旧调用方/单测）
  * @returns {{verdict:"keep"|"retire", reason?:string, alarm?:string}}
  *   alarm＝「不挂但要人看见」的条目（形状不认识／探活不可验证），由调用方按指纹去重后落日志。
  */
-function judgeDutyEntryCore(entry, { now, idleThresholdMs, probeResult }) {
+function judgeDutyEntryCore(entry, { now, idleThresholdMs, probeResult, agentSeen }) {
   const seat = typeof entry?.seat === "string" && entry.seat !== "" ? entry.seat : typeof entry?.seal === "string" ? entry.seal : "（无席位名）";
   const rawSession = typeof entry?.session_id === "string" ? entry.session_id.trim() : "";
 
@@ -98,9 +146,36 @@ function judgeDutyEntryCore(entry, { now, idleThresholdMs, probeResult }) {
     return { verdict: "retire", reason: `${seat}：session_id 缺失（会话失位）——桥自动挂印` };
   }
 
-  // ② 不可探活形状（zcode 的 sess_* 等）→ 整条豁免心跳判据，只报警（t-0025／t-0044 须改 2）。
-  //    心跳是桥自造的正向活跃度证据，但对「天生无法探活」的形状它是唯一证据——
-  //    用唯一证据判死＝「无法验证当验证失败」，正是不许发生的那件事。
+  // ③-a 个体源判据（失位闸个体化修向 2026-12-03）——**形状无关**，放在形状豁免（②）之前：
+  //     server 权威的业务事件时刻（last_active_ms，emit 落行才刷——bus_status 读操作与 canary
+  //     探针续不了命）是独立于宿主探活的第二证据，把判据②「整条豁免心跳判据」的前提（桥自造
+  //     账级心跳是唯一证据）补齐了——个体源可用时 kimi/zcode 形状条目同样适用（御史原景
+  //     session_dbfd 形状 43h 失位由此可达）；个体源不可用时②维持原语义（t-0025：
+  //     无法验证≠验证失败）。病理全述见文件头判据矩阵。
+  const agentKey = typeof entry?.agent_id === "string" && entry.agent_id !== "" ? entry.agent_id : null;
+  const seenMs = agentKey !== null && agentSeen instanceof Map ? agentSeen.get(agentKey) : undefined;
+  const hours = Math.round(idleThresholdMs / 3600000);
+  let fallbackAlarm;
+  if (Number.isFinite(seenMs)) {
+    if (now - seenMs > idleThresholdMs) {
+      return {
+        verdict: "retire",
+        reason: `${seat}：休眠超时自动失位（台账个体活动超 ${hours}h，agent=${agentKey}）——桥自动挂印（上朝/点卯唤醒）`,
+      };
+    }
+    // 个体活跃：账级嫌疑解除（同账他人活性续不了个体的命）。形状豁免条目由下方② return
+    // keep＋形状 alarm（探活本就不做）；DSH 形状直落探活（④）。
+  } else if (agentKey !== null && agentSeen instanceof Map) {
+    // ③-b 个体源缺席（册可读但查无此人/无业务活动记录）＝异常态：留痕随 DSH 判定带出；
+    //     形状豁免条目维持②原语义（kimi/zcode 只报形状 alarm——探活豁免语义优先，且判据
+    //     行为＝现行为，无决策影响）。
+    fallbackAlarm = `${seat}：个体活动源缺席（principals 册查无 agent=${agentKey} 或其无业务活动记录）——回落账级心跳判据`;
+  }
+  // agentSeen 非 Map（册不可读/未提供）→ 静默回落账级：行为＝个体化之前，不添噪音
+
+  // ② 不可探活形状（zcode 的 sess_* 等）→ 心跳判据豁免（账级源不可作唯一证据判死，
+  //    t-0025／t-0044 须改 2）。个体源可用时上方 ③-a 已先行定判——到这里还 keep 的形状豁免
+  //    条目＝个体活跃（或源缺席），探活本就不做，只报警。
   if (!isRoutableSessionId(rawSession)) {
     return {
       verdict: "keep",
@@ -108,28 +183,34 @@ function judgeDutyEntryCore(entry, { now, idleThresholdMs, probeResult }) {
     };
   }
 
-  // ③ DSH 形状：心跳超时 → 挂（不需要探活——心跳是活跃度证据，超时即「不活跃」成立，
-  //    与 t-0040 否决的 claimed_at 不同：它是事件时刻不是活跃度）
-  const seenAt = Date.parse(typeof entry?.bridge_seen_at === "string" ? entry.bridge_seen_at : "");
-  if (Number.isFinite(seenAt) && now - seenAt > idleThresholdMs) {
-    const hours = Math.round(idleThresholdMs / 3600000);
-    return {
-      verdict: "retire",
-      reason: `${seat}：休眠超时自动失位（bridge_seen_at 心跳超 ${hours}h）——桥自动挂印（上朝/点卯唤醒）`,
-    };
+  // ③-b' DSH 形状：账级源回落判据（bridge_seen_at）——个体源不可用时的数据源；
+  //    个体源可用但未超时的条目已解除账级嫌疑，不再重复判账级（避免「个体活跃却被
+  //    被人续命的旧账级心跳误挂」的倒挂）。
+  if (!Number.isFinite(seenMs)) {
+    const seenAt = Date.parse(typeof entry?.bridge_seen_at === "string" ? entry.bridge_seen_at : "");
+    if (Number.isFinite(seenAt) && now - seenAt > idleThresholdMs) {
+      const absent = agentKey !== null && agentSeen instanceof Map ? `，个体源缺席（册查无 agent=${agentKey}）` : "";
+      return {
+        verdict: "retire",
+        reason: `${seat}：休眠超时自动失位（bridge_seen_at 心跳超 ${hours}h${absent}）——桥自动挂印（上朝/点卯唤醒）`,
+      };
+    }
   }
 
-  // ④ 探活判死（心跳未超时才走到这；NotFound 一锤定音，其余失败码＝无法验证）
+  // ④ 探活判死（个体/账级心跳均未超时才走到这；NotFound 一锤定音，其余失败码＝无法验证）
   if (probeResult === undefined) {
     // 调用方没喂探活结果（单测或探活被跳过）——不猜，视为「无法验证」
-    return { verdict: "keep", alarm: `${seat}：未探活（无探活结果）——不挂印` };
+    return { verdict: "keep", alarm: fallbackAlarm ?? `${seat}：未探活（无探活结果）——不挂印` };
   }
-  if (probeResult.ok === true) return { verdict: "keep" };
+  if (probeResult.ok === true) {
+    return fallbackAlarm !== undefined ? { verdict: "keep", alarm: fallbackAlarm } : { verdict: "keep" };
+  }
   if (isConclusiveDeath(probeResult.code)) {
     return { verdict: "retire", reason: `${seat}：会话探活 ${probeResult.code}（session=${rawSession}）——桥自动挂印` };
   }
   return {
     verdict: "keep",
+    // 探活失败码文本优先（更具体——说明本轮为何不挂）；fallbackAlarm 只在探活成功/未探活时带出
     alarm: `${seat}：探活不可验证（${probeResult.code ?? "unknown"}: ${probeResult.detail ?? ""}）——无法验证≠验证失败，不挂印`,
   };
 }
@@ -142,7 +223,7 @@ function judgeDutyEntryCore(entry, { now, idleThresholdMs, probeResult }) {
  *
  * @param {object} entry on-duty.json duty[] 里的一条（原样对象）
  * @param {{now:number, idleThresholdMs:number, probeResult?:{ok:boolean, code?:string, detail?:string},
- *           globalSeat?:boolean}} opts globalSeat＝该席在全局编制名单（seats.json resident:true）里
+ *           agentSeen?:Map<string,number>|null, globalSeat?:boolean}} opts globalSeat＝该席在全局编制名单（seats.json resident:true）里
  * @returns {{verdict:"keep"|"retire", reason?:string, alarm?:string}}
  */
 export function judgeDutyEntry(entry, opts = {}) {
@@ -205,6 +286,9 @@ export function loadGlobalSeats(busHome) {
  * @param {Set<string>} params.businessLedgerKeys 本轮出现过 task.*／agent.* 事件的账 key
  * @param {Set<string>} [params.globalSeats] 全局编制席名单（显式入参优先，测试/未来接线用）；
  *   缺省时现读 duty 同目录 seats.json（loadGlobalSeats）——读不到 → 本轮阻断一切挂印
+ * @param {Map<string,number>} [params.agentSeen] 个体活动时刻投影（loadAgentSeen 形态，失位闸
+ *   个体化 2026-12-03；显式入参优先，测试/未来接线用）。缺省时现读 duty 同目录 principals.json
+ *   ——读不到 → null＝静默回落账级心跳判据（行为＝个体化之前）
  * @param {number} params.idleThresholdMs
  * @param {number} params.now 本轮起始时刻（Date.now() 口径）
  * @param {(host:object, sessionId:string)=>Promise<object>} [params.probe] 默认 probeSessionHandle
@@ -220,6 +304,7 @@ export async function sweepOnDuty({
   ledgers,
   businessLedgerKeys,
   globalSeats,
+  agentSeen,
   idleThresholdMs = DEFAULT_IDLE_THRESHOLD_MS,
   now,
   probe = probeSessionHandle,
@@ -243,6 +328,9 @@ export async function sweepOnDuty({
   const roster = globalSeats instanceof Set ? globalSeats : loadGlobalSeats(path.dirname(onDutyPath));
   const rosterUnknown = roster === null;
   const isGlobalSeat = (seatName) => !rosterUnknown && roster.has(seatName);
+  // 个体活动时刻投影（失位闸个体化 2026-12-03）：显式入参优先，缺省现读同层 principals.json；
+  // 册不可读 → null → 判定层静默回落账级心跳（行为＝个体化之前）
+  const seenMap = agentSeen instanceof Map ? agentSeen : loadAgentSeen(path.dirname(onDutyPath));
   let blockedRetires = 0;
 
   // 条目带的是 workspace（工作区根），账本键是 busDir——两把钥匙都得收，
@@ -291,16 +379,20 @@ export async function sweepOnDuty({
       refreshed += 1;
     }
 
-    // 探活只对「形状合法且心跳未超时」的条目做（便宜的判据先走，见文件头判定顺序）
+    // 探活只对「形状合法且心跳未超时」的条目做（便宜的判据先走，见文件头判定顺序）；
+    // 个体源超时同样跳过探活（判据已定挂——同「心跳是活跃度证据，探活不必做」语义）
     const rawSession = typeof entry.session_id === "string" ? entry.session_id.trim() : "";
     let probeResult;
     if (rawSession !== "" && isRoutableSessionId(rawSession)) {
       const seenAt = Date.parse(typeof entry.bridge_seen_at === "string" ? entry.bridge_seen_at : "");
-      const stale = Number.isFinite(seenAt) && now - seenAt > idleThresholdMs;
-      if (!stale) probeResult = await probe(host, rawSession).catch((error) => ({ ok: false, code: "probe-threw", detail: String(error) }));
+      const entryAgentKey = typeof entry.agent_id === "string" && entry.agent_id !== "" ? entry.agent_id : null;
+      const entrySeenMs = entryAgentKey !== null && seenMap instanceof Map ? seenMap.get(entryAgentKey) : undefined;
+      const staleLedger = Number.isFinite(seenAt) && now - seenAt > idleThresholdMs;
+      const staleAgent = Number.isFinite(entrySeenMs) && now - entrySeenMs > idleThresholdMs;
+      if (!staleLedger && !staleAgent) probeResult = await probe(host, rawSession).catch((error) => ({ ok: false, code: "probe-threw", detail: String(error) }));
     }
 
-    const judged = judgeDutyEntry(entry, { now, idleThresholdMs, probeResult, globalSeat: isGlobalSeat(seat) });
+    const judged = judgeDutyEntry(entry, { now, idleThresholdMs, probeResult, agentSeen: seenMap, globalSeat: isGlobalSeat(seat) });
     if (judged.alarm !== undefined) alarms.push({ seat, text: judged.alarm });
     if (judged.verdict === "retire") {
       if (rosterUnknown) {

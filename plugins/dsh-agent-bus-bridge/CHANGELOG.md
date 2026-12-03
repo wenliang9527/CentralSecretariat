@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 1.2.0 — 2026-12-03
+
+**失位闸个体化**（挂账立件：门面外部审查汇总卷 §七「失位闸架空」，御史实证 2026-12-02）。
+一句话：**失位心跳双源定判——server 权威的个体业务事件时刻（principals.json `last_active_ms`）优先，旧账级 `bridge_seen_at` 回落**——修「账级心跳被同账他人活性架空」的粒度错位病。
+
+- **病理**：`bridge_seen_at` 按**账**刷新（本工作区任何人产生 task.*/agent.* 事件就全员续命，tick.js businessLedgerKeys 账级判定）——高活性工作区里桥扫描批/值守器自己就在产事件 → 全席条目心跳同值 → 个体失位（御史实证：kimi-demo 台账最后活动 22h+ 而条目不清）永不超时＝判据架空。
+- **数据源选择课**：刻意不吃 `last_seen_ms`（它刷在每次总线调用**含读操作**——canary `--live` 用他席 token 连 MCP 就把死会话刷活，每日值守巡检＝架空换宿主复发）。新键 `last_active_ms` 只随 **emit 落行**刷新（server bus.ts emit 挂点；bus_status 读操作不进事件流续不了命）＝御史修向「台账个体活动时间」的 server 权威投影。
+- `src/idle.js`：`loadAgentSeen`（读 duty 同层 principals.json，BOM 剥除同款；缺失/损坏 → null **静默回落**账级判据＝行为不变）；`judgeDutyEntryCore` 判据③-a 个体源定判（**形状无关**，提前到形状豁免之前——判据②「整条豁免」的前提「账级心跳是唯一证据」被第二证据补齐，kimi/zcode 形状条目个体超时同样可达挂印；个体源不可用才维持②原语义 t-0025「无法验证≠验证失败」）；③-b' 账级回落（个体活跃时不再重复判账级，防「个体活跃却被他人续命的旧账级心跳误挂」倒挂）；册可读但查无此人/无业务活动记录＝异常态 alarm 留痕（指纹去重防噪）。探活 gate 同步：个体超时同样跳过探活（判据已定挂）。
+- server 侧（主仓）：`store.ts` Principal＋`last_active_ms`（键语义注释：与 last_seen 分工——在场 vs 个体活动）；`bus.ts` emit 挂刷（actor 内存刷、落盘随既有 savePrincipals 节奏；system 合成事件册上查无此人天然跳过）。
+- `test/idle.test.mjs` ＋11 例：③-a 主锚（账级心跳新鲜救不了）/反向（个体活跃推翻账级嫌疑）/边界/③-b 回落＋alarm/静默回落（册不可读＝旧行为）/②-a kimi 形状穿透（御史原景）＋反向/全局席降级（43h 原景）/loadAgentSeen（BOM/损坏/last_seen 不认——探针免疫锚）/sweep 级缺省自读端到端（探活零调用）。全套 **280/280**。
+- **变异三发**：M1 去个体分支 → 个体三锚红；M2 账级优先抢挂 → 「个体活跃推翻账级」红；M3（server）去 emit 挂刷 → acc-54④ 红。server 369/369（acc-54④ 个体源锚新补）。
+- 部署：server 改动经 `bus restart` 归一生效（code_hash 指纹闸）；桥码随 DSH 重启载新生效。存量 principals.json 无 last_active_ms 键＝渐进填充（各席首个业务事件后入册），填充前该席行为＝个体化之前。
+
 ## 1.1.0 — 2026-11-20
 
 **全局编制席挂印豁免**（2026-11-20 御批「全局身份不需要自动挂印」）。

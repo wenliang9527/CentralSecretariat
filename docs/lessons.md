@@ -200,3 +200,7 @@ acc-58（README:143 漏改）→smoke shell:true 四处（实五处）→.tmp �
 - **emit 顶层键课（acc-61③ 钓出的既有潜伏 bug）**：`emit()` 签名收 `lease_notice` 但 ev 构造体漏 spread——盘上行顶层键恒缺（t-0391 P2 注释所载「顶层恒在」不变量自落地即坏），重放恢复靠 payload 兜底（:applyEventToTasks 先读顶层再读 payload）才没炸。**教训：凡「签名接受某键」的函数，加键时 grep 构造体是否真 spread；注释所载不变量要有锚测试咬（acc-45 当年只断言 payload 侧，顶层侧三年无人验）。**
 - **queue 积压是「投了没人接」的直证库**：queue_1.sqlite 躺 61 条未消费 cue（seq 2154×42／2694×16，最老 7 天）无人当信号——乙' backlogBySeq/judgeConsumptionStall 把它变成 presence 信号；清账＝备份后按行龄 >24h 删（任务侧 A10=1h，24h 前的批必终态）。
 - **Stop hook 零触发定谳（P2-3 考据续课，2026-12-03）**：`[[hooks.stop]]` 小写＝serde 未知键**静默丢弃**（HookEventsToml rename 精确驼峰 `"Stop"`，events 层无 deny）——「配置挂了没生效」先拿官方 schema 逐字对枚举键大小写；这类病零报错零日志，唯一证据面是行为缺失本身（桌面日志 grep 脚本名 0 命中才钉死「从未评估」）。信任闸＝第二道门（managed 系统层 `%ProgramData%\OpenAI\Codex\hooks.json` 免审绕开）；钩子命令写**绝对 node 路径**（宿主进程环境 PATH≠用户 shell PATH）。考据卷：考据卷-codex-Stop-hook零触发-右相-20261203.md（内部过程卷，不随开源快照）。
+
+## 28. 失位判据的数据源必须是业务事件时刻，读操作心跳会被探针续命（2026-12-03 失位闸个体化批）
+
+判「个体失位」时，任何「每次调用都刷」的心跳字段都是错层证据——canary `--live` 用**他席 token** 连 MCP（tools.ts requirePrincipal 刷该席 last_seen），每日值守巡检就能把死会话天天刷活：账级 `bridge_seen_at` 架空（同账他人活性续命）修掉后，若个体源选 `last_seen_ms`＝**架空换宿主复发**。正解＝新键 `last_active_ms` 只随 **emit 落行**刷新（bus_status 读操作不进事件流续不了命）。同构课：御史实证「台账个体活动时间」逐字对上的就是它；判据选数据源先问「谁会写这个字段、探针写不写」。

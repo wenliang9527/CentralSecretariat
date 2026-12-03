@@ -1153,6 +1153,13 @@ export interface Principal {
   ide: string;
   capabilities?: Record<string, unknown>; // v1 仅展示（B22）
   last_seen_ms?: number;
+  /** 失位闸个体源（2026-12-03）：最后一次**业务事件**（emit 落行）时刻——与 last_seen_ms 分工：
+   *  last_seen 刷在每次总线调用含读操作（bus_status/CLI 探针），适合「在场」语义（presence.state）；
+   *  last_active 只随 emit 落行刷新——canary 用他席 token 连 MCP 只产生读调用，续不了命，
+   *  桥失位判据（duty 个体活动超时挂印）吃这个键（idle.js loadAgentSeen），吃 last_seen 会被
+   *  每日值守探针架空（御史实证「台账个体活动时间」的 server 权威投影）。落盘随既有
+   *  savePrincipals 节奏（opStatus/gc 时全表落，阈值 6h 粒度足够）。 */
+  last_active_ms?: number;
   cursor: number; // A9：增量游标（仅 bus_status 推进）
   workspace_roots: string[]; // 规范化 key
   joined: boolean; // 首请求后才发 agent.joined（B23）

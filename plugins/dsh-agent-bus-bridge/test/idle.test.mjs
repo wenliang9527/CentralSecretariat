@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { judgeDutyEntry, sweepOnDuty, loadGlobalSeats, isConclusiveDeath, RETIRED_BY, sweepPoolHeartbeats, dedupeAlarms } from "../src/idle.js";
+import { judgeDutyEntry, sweepOnDuty, loadGlobalSeats, loadAgentSeen, isConclusiveDeath, RETIRED_BY, sweepPoolHeartbeats, dedupeAlarms } from "../src/idle.js";
 import { runTick } from "../src/tick.js";
 import { emptyState } from "../src/state.js";
 import { makeBusDir, appendRows, createdEvent } from "./helpers.mjs";
@@ -95,6 +95,24 @@ test("判据③：心跳 29h 超阈值 → 挂，探活成功救不了（B 案�
   assert.equal(fresh.verdict, "keep");
 });
 
+test("判据②-a：kimi 形状 + 个体 43h 超时 → 挂（御史原景 session_dbfd 形状——个体源穿透形状豁免）", () => {
+  const r = judgeDutyEntry(
+    dutyEntry({ seat: "御史", agent_id: "kimi-demo", session_id: "session_dbfd3239", bridge_seen_at: new Date(NOW - 5 * 60_000).toISOString() }),
+    { now: NOW, idleThresholdMs: 6 * H, agentSeen: new Map([["kimi-demo", NOW - 43 * H]]) },
+  );
+  assert.equal(r.verdict, "retire", "个体源可用时形状豁免不再吞掉失位判定");
+  assert.match(r.reason, /台账个体活动超 6h/);
+});
+
+test("判据②-a 反向：kimi 形状 + 个体活跃 → keep＋形状 alarm（原文本，探活豁免语义保留）", () => {
+  const r = judgeDutyEntry(
+    dutyEntry({ seat: "右相", agent_id: "zc-demo", session_id: "sess-de-00003", bridge_seen_at: new Date(NOW - 29 * H).toISOString() }),
+    { now: NOW, idleThresholdMs: 6 * H, agentSeen: new Map([["zc-demo", NOW - 1 * H]]) },
+  );
+  assert.equal(r.verdict, "keep");
+  assert.match(r.alarm, /形状不认识/);
+});
+
 test("t-0044 须改 2 钉死：sess_ 形状 + 心跳超阈值 → **仍只报警不挂印**（形状豁免先于心跳）", () => {
   // 原实现心跳判在形状之前，sess_ 条目心跳一超时就被挂——把 §2.2 判据③「只报警不挂印」架空。
   // 本用例钉死修正后的顺序：不可探活形状整条豁免心跳判据（t-0025：无法验证≠验证失败）。
@@ -112,6 +130,135 @@ test("判据③：zcode sess_ 形状 → 只报警不挂印（形状不认识≠
   });
   assert.equal(r.verdict, "keep");
   assert.match(r.alarm, /形状不认识/);
+});
+
+// ── 判据③ 双源定判（失位闸个体化修向，2026-12-03）──────────────────────────
+// 病理锚（御史实证 2026-12-02）：kimi-demo 台账最后活动 22h+ 而 duty 条目不清——
+// bridge_seen_at 按**账**刷新（同工作区任何人产生 task.*/agent.* 就全员续命），高活性
+// 工作区里桥扫描批/值守器自己就在产事件 → 五席同值 → 个体失位永不超时＝判据架空。
+
+test("判据③-a：台账个体活动超阈值 → 挂，**账级心跳新鲜救不了**（架空修复主锚）", () => {
+  // 账级 bridge_seen_at 刚被同账他人活性续命（几分钟前），但该条目 agent 个体 29h 无总线活动
+  const entry = dutyEntry({ agent_id: "kimi-demo", bridge_seen_at: new Date(NOW - 5 * 60_000).toISOString() });
+  const r = judgeDutyEntry(entry, {
+    now: NOW, idleThresholdMs: 6 * H,
+    agentSeen: new Map([["kimi-demo", NOW - 29 * H]]),
+    probeResult: { ok: true }, // 探活成功也救不了：个体活动是失位本征证据（活着但占编制不干活）
+  });
+  assert.equal(r.verdict, "retire");
+  assert.match(r.reason, /台账个体活动超 6h/);
+  assert.match(r.reason, /agent=kimi-demo/);
+});
+
+test("判据③-a 反向：个体活跃推翻账级嫌疑 → 不挂（账级超时但个体 1h 前有活动）", () => {
+  // 账级心跳 29h 前的旧值（桥没在跑），但个体 1h 前还在调总线——个体是准信号，不误挂
+  const entry = dutyEntry({ agent_id: "dsh-demo", bridge_seen_at: new Date(NOW - 29 * H).toISOString() });
+  const r = judgeDutyEntry(entry, {
+    now: NOW, idleThresholdMs: 6 * H,
+    agentSeen: new Map([["dsh-demo", NOW - 1 * H]]),
+    probeResult: { ok: true },
+  });
+  assert.equal(r.verdict, "keep", "个体活跃不得因账级旧心跳误挂");
+});
+
+test("判据③-a 边界：个体恰好 5h（阈值内）→ 不挂，探活照做", () => {
+  const r = judgeDutyEntry(dutyEntry({ agent_id: "dsh-demo" }), {
+    now: NOW, idleThresholdMs: 6 * H,
+    agentSeen: new Map([["dsh-demo", NOW - 5 * H]]),
+    probeResult: { ok: true },
+  });
+  assert.equal(r.verdict, "keep");
+});
+
+test("判据③-b 回落：册可读但查无此人 → 账级判据照挂，reason 注明个体源缺席", () => {
+  const entry = dutyEntry({ agent_id: "ghost-x", bridge_seen_at: new Date(NOW - 29 * H).toISOString() });
+  const r = judgeDutyEntry(entry, {
+    now: NOW, idleThresholdMs: 6 * H,
+    agentSeen: new Map([["kimi-demo", NOW - 1 * H]]), // 册上有别人、没有 ghost-x
+  });
+  assert.equal(r.verdict, "retire", "个体源缺席回落账级，账级超时照挂");
+  assert.match(r.reason, /个体源缺席（册查无 agent=ghost-x）/);
+});
+
+test("判据③-b alarm：册查无此人＋账级未超时 → keep＋alarm 留痕一次（指纹去重防噪）", () => {
+  const r = judgeDutyEntry(dutyEntry({ agent_id: "ghost-x", bridge_seen_at: new Date(NOW - 1 * H).toISOString() }), {
+    now: NOW, idleThresholdMs: 6 * H,
+    agentSeen: new Map([["kimi-demo", NOW - 1 * H]]),
+    probeResult: { ok: true },
+  });
+  assert.equal(r.verdict, "keep");
+  assert.match(r.alarm, /个体活动源缺席/);
+  assert.match(r.alarm, /agent=ghost-x/);
+});
+
+test("判据③-b 静默回落：agentSeen=null（册不可读）→ 行为＝个体化之前（旧文案，无新 alarm）", () => {
+  const entry = dutyEntry({ agent_id: "dsh-demo", bridge_seen_at: new Date(NOW - 29 * H).toISOString() });
+  const r = judgeDutyEntry(entry, { now: NOW, idleThresholdMs: 6 * H, agentSeen: null, probeResult: undefined });
+  assert.equal(r.verdict, "retire", "册不可读回落账级判据");
+  assert.match(r.reason, /bridge_seen_at 心跳超 6h/);
+  assert.equal(r.alarm, undefined, "静默回落不添噪音");
+});
+
+test("判据③-a×⓪ 全局席：御史个体 43h 超时（实证原景）→ 判挂降 keep＋报警含原判（机器不代行人事）", () => {
+  const r = judgeDutyEntry(
+    dutyEntry({ seat: "御史", agent_id: "kimi-demo", bridge_seen_at: new Date(NOW - 5 * 60_000).toISOString() }),
+    { now: NOW, idleThresholdMs: 6 * H, agentSeen: new Map([["kimi-demo", NOW - 43 * H]]), globalSeat: true },
+  );
+  assert.equal(r.verdict, "keep", "全局席降 keep——失位出口＝本人 checkout／常政明旨");
+  assert.match(r.alarm, /台账个体活动超 6h/, "原判可观测——报警浮出，人再决断");
+  assert.match(r.alarm, /不自动挂印/);
+});
+
+test("loadAgentSeen：principals.json → Map（键=last_active_ms，业务事件时刻）；缺文件/损坏 → null；BOM 剥除", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "idle-agents-"));
+  const file = path.join(dir, "principals.json");
+  // BOM 头（Windows 写者偶发）也要接得住
+  fs.writeFileSync(file, "\uFEFF" + JSON.stringify({ schema_version: 1, principals: [
+    { agent_id: "zc-demo", last_active_ms: 1234 },
+    { agent_id: "kimi-demo", last_active_ms: 5678 },
+    { agent_id: "trae-demo" }, // 无 last_active_ms（部署后无业务事件）→ 不入 Map
+    { agent_id: "cli-only", last_seen_ms: 999 }, // 只有 last_seen（CLI 读操作）**不认**——探针续命免疫锚
+    "junk-row", // 畸形行跳过
+  ], issued: [] }));
+  const m = loadAgentSeen(dir);
+  assert.ok(m instanceof Map);
+  assert.equal(m.get("zc-demo"), 1234);
+  assert.equal(m.get("kimi-demo"), 5678);
+  assert.equal(m.size, 2, "无 last_active_ms 的条目不入投影；last_seen_ms 不是个体源（探针会刷它）");
+  assert.equal(loadAgentSeen(path.join(dir, "no-such-dir")), null, "缺文件 → null");
+  fs.writeFileSync(file, "{broken");
+  assert.equal(loadAgentSeen(dir), null, "损坏 → null");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("sweep 级：缺省自读同层 principals.json——个体超时挂印落 superseded（探活零调用）", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "idle-sweep-agent-"));
+  fs.writeFileSync(path.join(dir, "seats.json"), JSON.stringify({ schema_version: 1, seats: [] }));
+  fs.writeFileSync(path.join(dir, "principals.json"), JSON.stringify({ schema_version: 1, principals: [
+    { agent_id: "kimi-demo", last_active_ms: NOW - 29 * H },
+  ], issued: [] }));
+  const file = writeOnDuty(dir, {
+    schema_version: 1,
+    duty: [dutyEntry({ seat: "御史", agent_id: "kimi-demo", bridge_seen_at: new Date(NOW - 5 * 60_000).toISOString() })],
+    superseded: [],
+  });
+  let probeCalls = 0;
+  const report = await sweepOnDuty({
+    onDutyPath: file,
+    ledgers: [{ key: "main", workspaceRoot: "d:/ws", busDir: path.join(dir, "bus") }],
+    businessLedgerKeys: new Set(),
+    idleThresholdMs: 6 * H,
+    now: NOW,
+    probe: async () => { probeCalls += 1; return { ok: true }; },
+    host: {},
+  });
+  assert.equal(report.retired.length, 1, "账级心跳新鲜但个体 29h → 挂（架空修复端到端）");
+  assert.match(report.retired[0].reason, /台账个体活动/);
+  assert.equal(probeCalls, 0, "个体超时跳过探活（判据已定挂，不花探活往返）");
+  const after = readOnDutyFile(file);
+  assert.equal(after.duty.length, 0);
+  assert.equal(after.superseded[0].superseded_by, RETIRED_BY);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("isConclusiveDeath：只认 *not*found 系死亡码", () => {

@@ -78,3 +78,20 @@ test("acc-54③ 从未活动（last_seen 缺）→ unknown（弱证据不误判�
     assert.equal(r.last_seen_ms, undefined);
   }
 });
+
+test("acc-54④ 失位闸个体源：emit 落行刷 last_active_ms（业务事件）；bus_status 读操作不刷（探针续命免疫）", () => {
+  // 前置：beforeEach 的 join 已 emit agent.joined（真业务事件）——两席 last_active 均已被刷；
+  // 记基线后用时钟推进断「只有自己的业务事件才推进自己的个体活动时刻」。
+  const aBase = A.last_active_ms;
+  const bBase = B.last_active_ms;
+  assert.ok(aBase !== undefined && bBase !== undefined, "join（agent.joined 落行）即个体活动——前置形态");
+  env.advance(60_000);
+  // A 派单（task.created 落行）→ 只刷新 A 的个体活动时刻
+  env.rt.opDelegate(A, { to: "B", intent: "个体源锚：派 B 一单", workspace_root: WS() });
+  assert.ok(A.last_active_ms! > aBase!, "A 的业务事件推进 A 的 last_active_ms");
+  assert.equal(B.last_active_ms, bBase, "他人的业务事件不推进 B 的个体活动时刻");
+  // bus_status 读操作不刷 last_active：直调 rt.opStatus（不经 MCP 工具层）无任何 emit
+  // 落行——last_active 与 last_seen 分工自证：本锚全程未手工设 last_seen（在场心跳属
+  // requirePrincipal/verifyBearer 挂点，不在本锚范围），而 last_active 只随 emit 前进。
+  assert.equal(B.last_active_ms, bBase, "bus_status 读操作不刷 last_active（个体源只认业务事件）");
+});

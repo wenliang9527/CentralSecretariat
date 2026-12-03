@@ -17,7 +17,7 @@ import crypto from "node:crypto";
 export interface EventsDeps {
   rt: Runtime;
   nowFn: () => number;
-  st: { crashAfterEvent?: boolean; [k: string]: unknown };
+  st: { crashAfterEvent?: boolean };
   spawnChainLink: (ctx: WorkspaceCtx, source: Task, next: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] }, agent: Principal, sessionTag?: string) => Task | null;
 }
 
@@ -76,7 +76,7 @@ export function wireEvents(deps: EventsDeps) {
   /** 终态收尾（R-4：事件与台账同一处理步骤内先后 append——事件在前、台账紧随）；sessionTag＝操作者当值 tag（可选审计字段）。
    *  返回值（orca A 吸收小件甲，2026-11-26 御裁「按推荐办」）：chainNext 代建结果——undefined＝本单无 next；
    *  Task＝代建/幂等命中的接续单（opComplete 透出 next_task 回给完成方——此前返回值被丢弃，
-   *  完成方「不知道系统替我建了哪张单」＝bus.ts:790 旧锚缺口）；null＝建单失败（已留 reconcileWarnings）。 */
+   *  完成方「不知道系统替我建了哪张单」＝建单返回值旧缺口，t-0200 修）；null＝建单失败（已留 reconcileWarnings）。 */
   function finishTerminal(ctx: WorkspaceCtx, task: Task, terminal: TerminalStatus, payload: Record<string, unknown>, agent: Principal, sessionTag?: string, chainNext?: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] }): Task | null | undefined {
     const kind: EventKind = `task.${terminal}` as EventKind;
     // P-s3-a（2026-11-23 立项实现）：终态三事件（completed/failed/cancelled）随行 session_id 真据——

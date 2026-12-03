@@ -1,9 +1,9 @@
 // ops-task.ts — 生命周期五 op（认领/进度/完成/失败/取消）（bus.ts 拆分步 4/5）
 //
 // factory 注入纪律同窗一：deps 解构同名＝函数体逐字零逻辑变更。
-// deps 逐函数实测（dep-scan）：rt/nowFn/ix/home/resolveAndObserve/buildSK/emit/finishTerminal/
-// findTaskFor/checkLeaseForWrite/checkLeaseOwnerEpoch/checkLeaseSession（步 2 lease-gates）/
-// inferAsTagIfSingle（步 3 ops-duty）。opComplete→finishTerminal（ix 舱口＋裸调并存，同源零改）。
+// deps 逐函数实测（dep-scan；t-0426 复核 P2-1 修订）：五 op 的 emit/finishTerminal 七处调用
+// 全走 ix() 舱口（裸调 0 处——施工实录曾误写「裸调」，已改口）；home 实际经 rt.home。
+// 实际注入：rt/nowFn/ix/resolveAndObserve/buildSK/findTaskFor/lease 三闸/inferAsTagIfSingle。
 import fs from "node:fs";
 import { BusError } from "../bus.js";
 import type {
@@ -41,11 +41,8 @@ export interface OpsTaskDeps {
   rt: Runtime;
   nowFn: () => number;
   ix: () => InternalsForTask;
-  home: string;
   resolveAndObserve: (principal: Principal, param: string | undefined, info?: ClientInfoSelfReport, clientCwd?: string) => WorkspaceCtx;
   buildSK: (p: Principal, scopeKeys: string[]) => SkeletonDigest;
-  emit: (ctx: WorkspaceCtx, partial: { kind: EventKind; agent_id: string; ide?: string; model?: string; run_id?: string; task_id?: string; session_tag?: string; session_id?: string; chain_owner?: string; chain_via?: ChainVia; chain?: ChainInfo; lease_notice?: boolean; payload?: Record<string, unknown> }) => unknown;
-  finishTerminal: (ctx: WorkspaceCtx, task: Task, terminal: "completed" | "failed" | "cancelled", payload: Record<string, unknown>, agent: Principal, sessionTag?: string, chainNext?: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] }) => Task | null | undefined;
   findTaskFor: (principal: Principal, taskId: string) => { ctx: WorkspaceCtx; task: Task };
   checkLeaseForWrite: (task: Task, agent: Principal) => void;
   checkLeaseOwnerEpoch: (task: Task, agent: Principal) => void;
@@ -54,7 +51,7 @@ export interface OpsTaskDeps {
 }
 
 export function wireOpsTask(deps: OpsTaskDeps) {
-  const { rt, nowFn, ix, home, resolveAndObserve, buildSK, emit, finishTerminal, findTaskFor, checkLeaseForWrite, checkLeaseOwnerEpoch, checkLeaseSession, inferAsTagIfSingle } = deps;
+  const { rt, nowFn, ix, resolveAndObserve, buildSK, findTaskFor, checkLeaseForWrite, checkLeaseOwnerEpoch, checkLeaseSession, inferAsTagIfSingle } = deps;
   function opClaim(rt2: Runtime, p: Principal, args: ClaimArgs, info?: ClientInfoSelfReport): ClaimResult {
     // lease_ms 校验（租约 B·常政裁定封顶 3600s；显式报错非静默 clamp）
     if (args.lease_ms !== undefined && (!Number.isInteger(args.lease_ms) || args.lease_ms <= 0 || args.lease_ms > 3_600_000)) {

@@ -14,7 +14,6 @@ import {
   LedgerStore,
   SnapshotStore,
   EventStream,
-  eventToLedgerRow,
   acquireBusLock,
   releaseBusLock,
   loadPrincipals,
@@ -29,14 +28,12 @@ import {
   dutyMtimeOf,
   principalsMtimeOf,
   migrateOnDutyToDuty,
-  onDutyResidueCount,
   readJsonl,
   type BusEvent,
   type BusLockContent,
   type DutyEntry,
   type DutyFile,
   type EventKind,
-  type LedgerRow,
   type PrincipalsFile,
   type Principal,
   type SupersededEntry,
@@ -48,21 +45,11 @@ import {
   type Verdict,
   type VerdictFinding,
   type WorkspacesFile,
-  TASK_TERMINAL_STATUSES,
-} from "./store.js";
+  } from "./store.js";
 import type { SeatsModel } from "./seats.js";
 import { normalizeWorkspaceRoot, resolveWorkspace, type WorkspaceResolutionResult } from "./workspace.js";
-import {
-  loadPool,
-  mintPool,
-  savePool,
-  listPools,
-  normalizePoolWsKey,
-  poolPathOf,
-  DEFAULT_POOL_SEATS,
-  type PoolFile,
-} from "./pool.js";
-import { BusError, imperialApprovalOf, sensitiveGateHitOf, sensitiveHitOf } from "./bus/sensitive-gate.js";
+import { listPools } from "./pool.js";
+import { BusError, sensitiveGateHitOf, sensitiveHitOf } from "./bus/sensitive-gate.js";
 import { wireSkeletonOps } from "./bus/ops-skeleton.js";
 import { wireWorkspace } from "./bus/workspace.js";
 import { wireLeaseGates } from "./bus/lease-gates.js";
@@ -102,10 +89,9 @@ export function watchCoverageOf(home: string, wsKey: string): { status: "enrolle
   return keys.includes(want) ? { status: "enrolled", ...(ts !== undefined ? { reported_at: ts } : {}) } : { status: "uncovered", ...(ts !== undefined ? { reported_at: ts } : {}) };
 }
 
-import { isTerminal, stableJsonOf, toForwardSlash, toPublicTask, type TaskPublic, VERDICT_CN } from "./bus/util.js";
+import { isTerminal, stableJsonOf, toForwardSlash, toPublicTask, type TaskPublic } from "./bus/util.js";
 import { assembleChainIntent, chainInflightOf, countFindings, ctxOfTask, existingLinkOf, isChainLink, validateCompleteChainArgs, validateDelegateChainArgs } from "./bus/chain.js";
-import { availableTagsOf, sessionOfTag, sessionTagOf, sessionTagSourceOf, sidRecordConflictHint, sidRecordDutyPoolSids } from "./bus/duty.js";
-import { assembleReceipt, hasVerdictHead, validateVerdictArgs } from "./bus/verdict.js";
+import { availableTagsOf, sidRecordConflictHint } from "./bus/duty.js";
 
 // —— B 级拆分 B1（2026-11-28，拟案 v2 §1.4）：顶层纯件迁 bus/sensitive-gate.ts·bus/skill.ts·bus/util.ts ——
 // 对外符号经 re-export 保持原 import 面零变化（tests/acceptance/helpers.ts:7、tools.ts:8、http.ts 取用面不动）；
@@ -760,16 +746,12 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
   // ---- 生命周期五 op＋定向派单/自主链（拆分步 4/5：bus/ops-task.ts＋bus/ops-delegate.ts）----
   // 装配序：duty 之后（inferAsTagIfSingle 从 dutyOps 解构）；emit/finishTerminal 传闭包 hoisted
   // 函数引用（步 5 events 迁出前留守 bus.ts，finishTerminal→spawnChainLink 双向经此解）。
-  const taskOps = wireOpsTask({ rt, nowFn, ix, home, resolveAndObserve, buildSK, emit, finishTerminal, findTaskFor, checkLeaseForWrite, checkLeaseOwnerEpoch, checkLeaseSession, inferAsTagIfSingle });
+  const taskOps = wireOpsTask({ rt, nowFn, ix, resolveAndObserve, buildSK, findTaskFor, checkLeaseForWrite, checkLeaseOwnerEpoch, checkLeaseSession, inferAsTagIfSingle });
   const { opClaim, opProgress, opComplete, opFail, opCancel } = taskOps;
-  const delegateOps = wireOpsDelegate({ rt, nowFn, ix, home, resolveAndObserve, buildSK, emit, finishTerminal, inferAsTagIfSingle, visibleWarningsOf });
+  const delegateOps = wireOpsDelegate({ rt, nowFn, ix, resolveAndObserve, buildSK, emit, inferAsTagIfSingle });
   const { sidOfTag, spawnChainLink, opDelegate } = delegateOps;
 
-
-
-  // ---- 内部工具函数 ----
-
-
+  // ---- 内部工具函数（现存：wsList/sha256Local/ix；其余已迁 bus/ 各件）----
 
   // 把闭包函数挂到 rt 内部命名空间
 
@@ -1384,27 +1366,12 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     saveWorkspacesFile(home, rt.workspaces);
   }
 
-
-
-  // ===========================================================================
-  // 6 个工具操作
-  // ===========================================================================
-
-
-  // ===========================================================================
-  // 批 1 · 自主链（接续代建／认领豁免／时限降级／急停级联／链单上限／总闸）
-  // 自主链拟案 v4 §3.3–§3.9（t-0200）。闭包内函数声明（hoisted）——可被上方 emit/
-  // finishTerminal 在运行期调用。
-  // ===========================================================================
+  // 路标：生命周期五 op（opClaim…opCancel）→ bus/ops-task.ts；派单/自主链（opDelegate/spawnChainLink/sidOfTag）→ bus/ops-delegate.ts；事件三件（emit/finishTerminal/applyEventToTasks）→ bus/events.ts。
 
   // —— B4 拆分注记：isChainLink/chainInflightOf/existingLinkOf/countFindings/assembleChainIntent/
   // validateDelegateChainArgs/validateCompleteChainArgs/ctxOfTask 已迁 bus/chain.ts（2026-11-28）；
-  // spawnChainLink（深依赖 emit/finishTerminal）与 sidOfTag 已随步 4 迁 bus/ops-delegate.ts（2026-12-03；
-
-
-
-
-
+  // spawnChainLink（深依赖 emit/finishTerminal）与 sidOfTag（薄包装 sessionOfTag）已随步 4 迁 bus/ops-delegate.ts（2026-12-03）。
+  // 生命周期五 op 已随步 4 迁 bus/ops-task.ts；事件三件已随步 5 迁 bus/events.ts（终态路标：ops-task/ops-delegate/events）。
 
   // 初始化（构造期即载入全局文件；工作区流在 load() 打开）
   fs.mkdirSync(home, { recursive: true });

@@ -1,10 +1,11 @@
 // ops-delegate.ts — 定向派单＋自主链代建（bus.ts 拆分步 4/5）
 //
 // factory 注入纪律同窗一（细案 §三 v2；t-0425 左相 P2-5 表已滚动）：deps 解构同名＝函数体逐字零逻辑变更。
-// deps 逐函数实测（dep-scan）：rt/nowFn/ix/home/resolveAndObserve/buildSK/emit/finishTerminal/
-// inferAsTagIfSingle/visibleWarningsOf（spawnChainLink 的链断告警面用它——窗一表外新增，纪律①兑现）。
-// 真双向依赖（finishTerminal↔spawnChainLink）经 bus.ts 装配层解：步 5 events 迁出前 finishTerminal
-// 留守 bus.ts，spawnChainLink 经 deps 收引用；步 5 后两侧都收 getter 回填。
+// deps 逐函数实测（dep-scan；t-0426 复核 P2-1 修订）：rt/nowFn/ix/resolveAndObserve/buildSK/emit/
+// inferAsTagIfSingle。（home 经 rt.home；finishTerminal/visibleWarningsOf 零调用已删——后者仅存注释提及。）
+// 依赖方向（t-0426 复核判据⑤更正）：finishTerminal(events)→spawnChainLink **单向**（spawnChainLink
+// 只调 emit 同向生产链，不回调 finishTerminal——v1「↔双向」系误判已纠）；spawnChainLink 迁出经
+// bus.ts 装配层转发箭头回传 events（细案 §三 v2 回填形态）。
 import { BusError } from "../bus.js";
 import type {
   ClientInfoSelfReport,
@@ -25,11 +26,9 @@ import { sessionOfTag, sessionTagOf } from "./duty.js";
 import {
   assembleChainIntent,
   chainInflightOf,
-  ctxOfTask,
   existingLinkOf,
   isChainLink,
   validateDelegateChainArgs,
-  countFindings,
 } from "./chain.js";
 
 /** opDelegate 消费的内部舱口窄面（bus.ts RuntimeInternals 本地接口的结构投影——本模块只调 emit） */
@@ -41,17 +40,14 @@ export interface OpsDelegateDeps {
   rt: Runtime;
   nowFn: () => number;
   ix: () => InternalsForDelegate;
-  home: string;
   resolveAndObserve: (principal: Principal, param: string | undefined, info?: ClientInfoSelfReport, clientCwd?: string) => WorkspaceCtx;
   buildSK: (p: Principal, scopeKeys: string[]) => SkeletonDigest;
-  emit: (ctx: WorkspaceCtx, partial: { kind: EventKind; agent_id: string; ide?: string; model?: string; run_id?: string; task_id?: string; session_tag?: string; session_id?: string; chain_owner?: string; chain_via?: ChainVia; chain?: ChainInfo; lease_notice?: boolean; payload?: Record<string, unknown> }) => unknown;
-  finishTerminal: (ctx: WorkspaceCtx, task: Task, terminal: "completed" | "failed" | "cancelled", payload: Record<string, unknown>, agent: Principal, sessionTag?: string, chainNext?: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] }) => Task | null | undefined;
+  emit: (ctx: WorkspaceCtx, partial: { kind: EventKind; agent_id: string; ide?: string; model?: string; run_id?: string; task_id?: string; session_tag?: string; session_id?: string; chain_owner?: string; chain_via?: ChainVia; chain?: ChainInfo; payload?: Record<string, unknown> }) => unknown;
   inferAsTagIfSingle: (rt2: Runtime, p: Principal, args: { as_tag?: string; workspace_root?: string; client_cwd?: string }) => string | undefined;
-  visibleWarningsOf: (scopeKeys: string[], agentId?: string) => string[];
 }
 
 export function wireOpsDelegate(deps: OpsDelegateDeps) {
-  const { rt, nowFn, ix, home, resolveAndObserve, buildSK, emit, finishTerminal, inferAsTagIfSingle, visibleWarningsOf } = deps;
+  const { rt, nowFn, ix, resolveAndObserve, buildSK, emit, inferAsTagIfSingle } = deps;
   /** sessionTag → 会话 id（链单记账薄包装；duty/pool 双源走 sessionOfTag）。 */
   function sidOfTag(tag: string | undefined, wsKey: string): string | null {
     if (tag === undefined) return null;

@@ -390,7 +390,7 @@ export interface Task {
   lease_expires?: number; // epoch ms
   /**
    * 租约 B（lease_ms 批 v2 §二）：认领时定的租约时长 ms——三续约点跟随（bus_status 顺带续约/progress），
-   * 防「一拍设足」被下一拍缩回 600s（bus.ts:927/:1245 实测架空）。claim 重置（新认领＝新租约）；
+   * 防「一拍设足」被下一拍缩回 600s（opClaim/opProgress 实测架空——拆分前 bus.ts:927/:1245，现 bus/ops-task.ts）。claim 重置（新认领＝新租约）；
    * 重放自 claim/progress payload 恢复（守卫式向后兼容：旧事件无键→缺省回落 DEFAULTS.leaseTtlMs）。
    * 终态 stub 不含（终态无续约路径）。
    */
@@ -1389,7 +1389,7 @@ export interface SupersededEntry {
   tag: string;
   seat: string;
   at: string; // UTC ISO Z
-  by: string; // 新 tag（接手者的 tag——bus.ts:1305「已被 X 接印」文案消费它）
+  by: string; // 新 tag（接手者的 tag——ops-duty.ts checkout 冲突文案「已被 X 接印」消费它，拆分前 bus.ts:1305）
   session_id?: string; // 续卯持有史材料（自主链批 2 前置·t-0196）：挂印时抄入原条目 sid——宿主重启后 sid 虽必变，但 server 侧比对「新 sid 所属 agent 与失位条目 agent 一致」需要旧条目 sid 存续为判据（DutyEntry.session_id 同款可选，不升 schema_version）
   agent_id?: string; // 失位条目归属 agent（修红单 t-0199 扩）：乙案第一判据「新 sid 所属 agent 与失位条目 agent 一致」的比对材料——旧条目本有 agent_id（DutyEntry 必填），挂印时随抄；旧条目/旧 server 写的留痕无此键＝旧语义，可选兼容
   workspace?: string; // 失位条目工作区（修红单 t-0199 扩）：乙案第二判据「席位×工作区」的 workspace 半边——挂印时抄入原条目 workspace（已是归一化 key）；旧条目无此键＝旧语义

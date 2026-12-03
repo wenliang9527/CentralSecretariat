@@ -34,7 +34,7 @@ test("B1-a 指纹稳定：同源码连续多次计算必须同值（否则每次
   assert.notEqual(a, "unknown", "正常环境下不应返回 unknown");
 });
 
-// 口径复算 helper（B1-b 与 B1-c 共用——t-0145 P3-2 抽取）
+// 口径复算 helper（B1-b 与 B1-c 共用——t-0145 P3-2 抽取；2026-12-03 随递归口径同步）
 function expectedFingerprint(): string {
   const binDir = path.join(repoRoot, "server", "bin");
   const h = createHash("sha256");
@@ -42,14 +42,22 @@ function expectedFingerprint(): string {
     [srcDir, ""],
     [binDir, "bin/"],
   ]) {
-    const names = fs
-      .readdirSync(dir)
-      .filter((n) => n.endsWith(".ts") || n.endsWith(".mjs"))
-      .sort();
-    for (const n of names) {
-      // 复算：与 codeFingerprint 的文档口径逐字一致（内容哈希，不看 mtime/size）
-      h.update(`${prefix}${n}\0`, "utf8");
-      h.update(fs.readFileSync(path.join(dir, n)));
+    const files: Array<[string, string]> = []; // [绝对路径, 相对路径]
+    const collect = (d: string, relBase: string): void => {
+      const entries = fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      for (const e of entries) {
+        const full = path.join(d, e.name);
+        const rel = relBase === "" ? e.name : `${relBase}/${e.name}`;
+        if (e.isDirectory()) collect(full, rel);
+        else if (e.name.endsWith(".ts") || e.name.endsWith(".mjs")) files.push([full, rel]);
+      }
+    };
+    collect(dir, prefix);
+    files.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+    for (const [full, rel] of files) {
+      // 复算：与 codeFingerprint 的文档口径逐字一致（递归＋相对路径＋内容哈希，不看 mtime/size）
+      h.update(`${rel}\0`, "utf8");
+      h.update(fs.readFileSync(full));
       h.update("\0", "utf8");
     }
   }
@@ -93,6 +101,24 @@ test("B1-c 指纹随源码**内容**变化：改内容必变、只改 mtime 必�
     assert.equal(codeFingerprint(), before, "内容还原后指纹必须回原值");
   }
   assert.equal(codeFingerprint(), expectedFingerprint(), "复原后指纹仍与盘态口径一致");
+});
+
+test("B1-e 子目录侧真锚：改 server/src/bus/ 下任一文件 → 指纹必变（2026-12-03 递归口径钉死——非递归旧口径在此恒绿＝盲区，左相 t-0423 实证 709 行）", () => {
+  const target = path.join(srcDir, "bus", "gates.ts");
+  const st = fs.statSync(target);
+  const orig = fs.readFileSync(target, "utf8");
+  const before = codeFingerprint();
+  try {
+    fs.writeFileSync(target, orig + "\n// fingerprint-subdir-probe\n", "utf8");
+    assert.notEqual(codeFingerprint(), before, "子目录文件内容变化必须反映到指纹（递归口径）——非递归旧口径在此恒绿＝错配保护对拆分面失效");
+  } finally {
+    fs.writeFileSync(target, orig, "utf8"); // 逐字节还原
+  }
+  const st2 = fs.statSync(target);
+  assert.equal(fs.readFileSync(target, "utf8"), orig, "内容须逐字节还原");
+  if (Math.floor(st2.mtimeMs) !== Math.floor(st.mtimeMs)) {
+    assert.equal(codeFingerprint(), before, "内容还原后指纹必须回原值（mtime 已变也不受影响）");
+  }
 });
 
 test("B1-d 旧上游拦截判据：healthz 无 code_hash ⇒ 必须判为旧代码", async () => {

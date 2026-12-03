@@ -73,6 +73,10 @@ const SUITES = [
   // 条文在场锚（2026-12-02 拆分纪律 v1.12 堂议落地件）：章程＋SKILL 双载体的「收单先估」条文
   // 在场——文档纪律的变异面看守（「改章程没同步 SKILL」同型坑），两载体都随 OSS 导出，快照树可跑。
   { name: "doc-anchors（章程/SKILL 条文在场锚）", cwd: ".", cmd: "node", args: ["--test", "tools/test-doc-anchors.mjs"] },
+  // 变异锚健康看守（2026-12-03 左相 t-0423 P1-3 的门面收口）：11-28 拆 verdict/chain 时 16 发
+  // 锚未随迁、MISS 静默 6 天（mut-*.mjs 有判据但不在矩阵且需 worktree＝从所有自动门掉出）——
+  // 本行管「锚还在不在」（秒级复算 from×file 命中），真跑证红绿仍属 mut-*.mjs（worktree 手工批）。
+  { name: "mutation-anchors（变异锚健康看守）", cwd: ".", cmd: "node", args: ["--test", "tools/test-mutation-anchors.mjs"] },
 ];
 
 let failed = 0;

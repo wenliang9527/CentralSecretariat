@@ -78,11 +78,23 @@ function currentPort() {
 // 「上游是旧代码，请 bus restart」，而不是让工具调用莫名报 `Tool xxx not found`。
 //
 // ⚠️ 双份同步纪律：本函数与 server/src/codefingerprint.ts 的 codeFingerprint() 必须
-// 口径完全一致（同为「src＋bin 目录 .ts/.mjs 直接成员，按名排序，逐文件喂 前缀+名+NUL 与
-// 文件内容，sha256 前 12 位」——bin 入口径系 t-0056 §五.1：bin 改动原不被指纹反映）。
+// 口径完全一致（同为「src＋bin 目录 .ts/.mjs **递归全体**，按相对路径排序，逐文件喂
+// 相对路径+NUL 与文件内容，sha256 前 12 位」——bin 入口径系 t-0056 §五.1；**递归口径系
+// 2026-12-03 左相 t-0423 实证**：非递归时 server/src/bus/ 子目录是盲区，改子目录文件
+// 指纹纹丝不动＝错配保护对拆分面失效）。
 // 2026-11-25 御批改内容哈希（原 mtime+size）：旧口径把「内容不变 mtime 变」判成旧码，
 // 变异还原/checkout/重存全假红。漂移由 acc-17 B1-b 一致性断言钉死。
 const { createHash } = await import("node:crypto");
+
+function collectCodeFilesLocal(dir, relBase, out) {
+  const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    const rel = relBase === "" ? e.name : `${relBase}/${e.name}`;
+    if (e.isDirectory()) collectCodeFilesLocal(full, rel, out);
+    else if (e.name.endsWith(".ts") || e.name.endsWith(".mjs")) out.push([full, rel]);
+  }
+}
 
 function codeFingerprintLocal() {
   try {
@@ -91,13 +103,12 @@ function codeFingerprintLocal() {
       [serverSrcDir, ""],
       [serverBinDir, "bin/"],
     ]) {
-      const names = fs
-        .readdirSync(dir)
-        .filter((n) => n.endsWith(".ts") || n.endsWith(".mjs"))
-        .sort();
-      for (const n of names) {
-        h.update(`${prefix}${n}\0`, "utf8");
-        h.update(fs.readFileSync(path.join(dir, n)));
+      const files = []; // [绝对路径, 相对路径]
+      collectCodeFilesLocal(dir, prefix, files);
+      files.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+      for (const [full, rel] of files) {
+        h.update(`${rel}\0`, "utf8");
+        h.update(fs.readFileSync(full));
         h.update("\0", "utf8");
       }
     }

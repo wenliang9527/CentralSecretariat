@@ -38,9 +38,12 @@ function binDir(): string {
  * 计算 `server/src/**` ＋ `server/bin/**` 的源码指纹（内容哈希）。
  *
  * 口径（必须稳定，否则每次都"变"）：
- *   · 只取 src／bin 目录**直接成员**的 .ts / .mjs（两目录均无子目录）；
- *   · 按文件名排序（bin 成员带 `bin/` 前缀防同名混淆）；
- *   · 逐文件喂 `前缀+名+NUL` 与**文件内容**，sha256 取前 12 位；
+ *   · 取 src／bin 目录**递归全体**的 .ts / .mjs（2026-12-03 起含子目录——bus/ 等
+ *     抽出模块此前是盲区：readdirSync 非递归，改子目录文件指纹纹丝不动＝错配保护
+ *     对拆分面失效；左相 t-0423 实证 709 行在盲区）；
+ *   · 按相对路径排序（子目录成员带相对路径入哈希——`bus/ops-task.ts` 而非裸名，
+ *     防同名混淆；bin 成员带 `bin/` 前缀同源）；
+ *   · 逐文件喂 `相对路径+NUL` 与**文件内容**，sha256 取前 12 位；
  *   · 不看 mtime／size ⇒ 同内容异 mtime 恒同值（变异还原/checkout/重存不再假红）。
  *
  * @returns 12 位十六进制摘要；任何异常返回 "unknown"（绝不让指纹失败影响启动）
@@ -53,19 +56,29 @@ export function codeFingerprint(): string {
     ];
     const h = createHash("sha256");
     for (const [dir, prefix] of dirs) {
-      const names = fs
-        .readdirSync(dir)
-        .filter((n) => n.endsWith(".ts") || n.endsWith(".mjs"))
-        .sort();
-      for (const n of names) {
-        // 文件名与内容都入哈希：既防「换名不换内容」也算进去，又保证同名不同内容必变
-        h.update(`${prefix}${n}\0`, "utf8");
-        h.update(fs.readFileSync(path.join(dir, n)));
+      const files: Array<[string, string]> = []; // [绝对路径, 相对路径]
+      collectCodeFiles(dir, prefix, files);
+      files.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+      for (const [full, rel] of files) {
+        // 相对路径与内容都入哈希：既防「换名不换内容」也算进去，又保证同名不同内容必变
+        h.update(`${rel}\0`, "utf8");
+        h.update(fs.readFileSync(full));
         h.update("\0", "utf8");
       }
     }
     return h.digest("hex").slice(0, 12);
   } catch {
     return "unknown";
+  }
+}
+
+/** 递归收集 .ts/.mjs（目录条目按名排序后深入；rel 传相对路径前缀——排序与哈希键都用它） */
+function collectCodeFiles(dir: string, relBase: string, out: Array<[string, string]>): void {
+  const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    const rel = relBase === "" ? e.name : `${relBase}/${e.name}`;
+    if (e.isDirectory()) collectCodeFiles(full, rel, out);
+    else if (e.name.endsWith(".ts") || e.name.endsWith(".mjs")) out.push([full, rel]);
   }
 }

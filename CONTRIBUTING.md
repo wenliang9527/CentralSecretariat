@@ -33,6 +33,17 @@ node tools/test-all.mjs          # 五套件顺序跑，汇总退出码
 node tools/test-all.mjs --fail-fast   # 首败即停
 ```
 
+server 套件按文件单跑（改哪跑哪，免等全量 2.5 分钟；套件口径＝tsx --test 外引 `../tests/`）：
+
+```
+cd server && npx tsx --test ../tests/acceptance/acc-14.delegate-name.test.ts
+```
+
+面板三依赖（`@modelcontextprotocol/ext-apps`／`server`／`zod`）**仅 bundle 漂移哨兵需要**：
+缺省时该哨兵自动 skip（开源快照态属预期，CI 同此路径）；要真跑哨兵＝
+`cd plugins/zcode-bus-panel/panel && npm install && npm run build`。其余套件零外部依赖，装完
+server 即可全矩阵。
+
 ## 行尾与编辑器
 
 - 仓库统一 **LF**（`.gitattributes` 钉死；Windows 脚本 .bat/.cmd/.ps1 例外 CRLF）。

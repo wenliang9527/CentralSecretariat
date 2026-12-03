@@ -16,4 +16,4 @@
 
 - 只在你控制的本机上运行 server 与各宿主插件；
 - 多人共用一台机器＝互相信任前提，agent_id 可被冒用；
-- 发现可公开披露的安全问题请走仓库 issue；涉及未实现的路线图项（真 token）请先在 issue 里讨论再动手。
+- 发现安全问题请走 GitHub 私密安全通告（仓库页 Security Advisories → Report a vulnerability），**勿走公开 issue**（公开后漏洞即是攻击面）；涉及未实现的路线图项（真 token）可先开 issue 讨论再动手。

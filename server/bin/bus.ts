@@ -64,8 +64,9 @@ function printHelp(): void {
   bus up                                  前台启动全局单例（bus.lock 互斥 + healthz）
   bus down                                停止运行中的实例
   bus restart                             重启全局单例（改过 server/src 后必跑——总线不随 IDE 重启）
-  bus init --ide <claude-code|cursor|codex|minimax|...> [--name n] [--write <file>]
-                                          预注册 principal 并输出配置片段（幂等）
+  bus init --ide <claude-code|cursor|codex|minimax|...> [--name n] [--write <file>] [--with-seats]
+                                          预注册 principal 并输出配置片段（幂等）；--with-seats＝按刚铸身份
+                                          生成过 V0–V10 校验的样例编制 ~/.agent-bus/seats.json（已有不覆盖）
   bus doctor [--check] [--full]           静态路径表 / 运行时校验 / --full＝只读全诊断（server·桥·面板·hook·台账，三档输出）
   bus log [--since <seq>] [--all] [--json] [--workspace <root>]
                                           聚合各工作区事件（--all 含归档段与台账）
@@ -288,16 +289,25 @@ function cmdInit(home: string, argv: string[]): void {
       name: { type: "string" },
       write: { type: "string" },
       port: { type: "string" },
+      "with-seats": { type: "boolean" },
     },
   });
   if (!values.ide) {
-    console.error("用法：bus init --ide <claude-code|cursor|codex|minimax|...> [--name n] [--write <file>]");
+    console.error("用法：bus init --ide <claude-code|cursor|codex|minimax|...> [--name n] [--write <file>] [--with-seats]");
     process.exit(2);
   }
   const minted = mintPrincipal({ home, ide: values.ide, name: values.name });
   const port = values.port ? Number(values.port) : loadConfig(home).port;
   const name = values.name ?? values.ide;
   console.log(`[agent-bus] ${minted.created ? "已注册" : "已存在（幂等复用）"}：agent_id=${minted.agent_id} ide=${values.ide}`);
+  if (values["with-seats"]) {
+    const r = writeSampleSeats(home, { seal: name, agentId: minted.agent_id, ide: values.ide });
+    if (r === "created") {
+      console.log(`[agent-bus] 已生成样例编制 ${path.join(home, "seats.json")}（seat=主理，seal=${name}——按本机刚铸名册生成，过 V0–V10 校验，可直接点卯认「主理」席；增删席位直接编辑该文件）`);
+    } else {
+      console.log(`[agent-bus] 已存在 seats.json——样例编制未覆盖（编辑现有文件即可）`);
+    }
+  }
   if (!minted.token) {
     // #12 hash-only 复用态：明文只在首次签发打印过，此处无 snippet 可给（Bearer token 缺失）
     console.log(`[agent-bus] 该条目为 hash-only（新签发不落明文）——Bearer token 只在首次 init 的输出里出现过；\n[agent-bus] 若已遗失：删除 principals.json 中该 issued 条目后重新 init 重铸（agent_id 将更换）。`);
@@ -315,6 +325,32 @@ function cmdInit(home: string, argv: string[]): void {
     }
   }
   console.log(`\n[agent-bus] AGENTS.md 强制条（见 templates/AGENTS-fragment.md）与 git hook 片段见 templates/`);
+}
+
+/** bus init --with-seats：按刚铸身份生成过 V0–V10 校验的最小样例编制（acc-60；已有不覆盖）。
+ *  病根＝「可复制的死 JSON 样例」在全新机必撞 V2（seal 是每机 init 生成的值，左相 t-0414 实弹）——
+ *  自动生成让 seal/agent_id 天然与本机名册自洽。 */
+function writeSampleSeats(home: string, opts: { seal: string; agentId: string; ide: string }): "created" | "exists" {
+  const file = path.join(home, "seats.json");
+  if (fs.existsSync(file)) return "exists";
+  const doc = {
+    schema_version: 1,
+    seats: [
+      {
+        seat: "主理",
+        seal: opts.seal,
+        agent_id: opts.agentId,
+        duty: ["entry"],
+        review: "L1-lead",
+        resident: true,
+        channels: [opts.ide],
+        bindings: {},
+      },
+    ],
+    vacated: [],
+  };
+  fs.writeFileSync(file, JSON.stringify(doc, null, 2) + "\n", "utf8");
+  return "created";
 }
 
 async function cmdDoctor(home: string, argv: string[]): Promise<void> {

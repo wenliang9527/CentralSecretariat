@@ -84,6 +84,12 @@ async function main() {
   const token = (initOut.stdout ?? "").match(/Bearer\s+([0-9a-f]{64})/)?.[1] ?? "";
   record("bus init（铸身份）", initOut.status === 0 && token !== "", initOut.status === 0 ? `token=${token ? "已取得（64hex）" : "stdout 未捕获 token"}` : `exit ${initOut.status}`);
 
+  // 4b. bus init --with-seats（新人路径批 单乙 2026-12-03）：样例编制按刚铸身份生成——seal 本机自洽，
+  //     不再有「复制样例必撞 V2 名册查无此人」（左相 t-0414 实弹病根）；幂等复用同身份
+  const initSeats = spawnSync(process.execPath, [tsxCli, busTs, "init", "--ide", "zcode", "--name", "smoke", "--with-seats"], { env, encoding: "utf8" });
+  const seatsOk = initSeats.status === 0 && fs.existsSync(path.join(home, "seats.json"));
+  record("bus init --with-seats（样例编制落盘）", seatsOk, seatsOk ? "seats.json 已生成（过 V0–V10）" : `exit ${initSeats.status}`);
+
   // 5. bus doctor（挪到铸身份后＋断言实质：空 home 下 exit 0 是「空洞绿」——曾出
   //    tools=undefined/bus_status=err 却打 ✓（外部审查 P3-10）；真信号=status=ready＋tools=11＋bus_status=ok）
   const doc = spawnSync(process.execPath, [tsxCli, busTs, "doctor", "--check"], { env, encoding: "utf8" });
@@ -124,6 +130,17 @@ async function main() {
       const call = await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "bus_status", arguments: { workspace_root: wsRoot } } });
       statusOk = call.status === 200 && !!call.json?.result;
       record("MCP bus_status（显式 workspace_root）", statusOk, statusOk ? "最小闭环走通" : JSON.stringify(call.json?.error ?? {}).slice(0, 120));
+      // 5b. 点卯两步（新人路径批 单乙 2026-12-03）：冒烟 checkin 覆盖曾为 0（二轮复检 P1-2 补课）——
+      //     全局样例席（--with-seats 生成，seal 本机自洽）＋池席（首点即铸，无清单也可走的入口）
+      if (statusOk) {
+        const ck = await rpc({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "bus_checkin", arguments: { seat: "主理" } } });
+        const ckOk = ck.status === 200 && ck.json?.result?.isError !== true;
+        record("MCP bus_checkin（全局样例席主理）", ckOk, ckOk ? "全局席点卯走通" : JSON.stringify(ck.json?.result?.content?.[0]?.text ?? ck.json?.error ?? {}).slice(0, 140));
+        const ckPool = await rpc({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "bus_checkin", arguments: { seat: "池章京甲", workspace: wsRoot } } });
+        const ckPoolOk = ckPool.status === 200 && ckPool.json?.result?.isError !== true;
+        record("MCP bus_checkin（池席池章京甲·首点即铸）", ckPoolOk, ckPoolOk ? "池席点卯走通" : JSON.stringify(ckPool.json?.result?.content?.[0]?.text ?? ckPool.json?.error ?? {}).slice(0, 140));
+        if (!ckOk || !ckPoolOk) fatal = true;
+      }
     }
   } catch (e) { note = String(e?.message ?? e); record("MCP 握手", false, note); }
 

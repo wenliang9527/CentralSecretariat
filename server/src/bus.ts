@@ -2744,7 +2744,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     // 三分判定（参议审硬约束 3）：文件不存在/坏 JSON＝「无法验证」→ 拒绝并给可读原因（无编制不能认席）
     const model = loadSeatsModel(rt.home);
     if (model.state === "missing") {
-      throw new BusError("VALIDATION_ERROR", `无法认席——编制未知：${model.errors[0] ?? "seats.json 不存在或无法解析"}（无编制不能认席；可先用 bus_seats 查看现状）`, { field: "seat", seats_state: model.state, checks: model.checks.map((c) => `${c.rule} ${c.detail}`) });
+      throw new BusError("VALIDATION_ERROR", `无法认席——编制未知：${model.errors[0] ?? "seats.json 不存在或无法解析"}（无编制不能认全局席；出路＝①点项目池席〔先 bus_status 显式传 workspace_root 注册项目〕②\`bus init --with-seats\` 生成样例编制③bus_seats 查看现状）`, { field: "seat", seats_state: model.state, checks: model.checks.map((c) => `${c.rule} ${c.detail}`) });
     }
     if (model.state === "corrupt") {
       throw new BusError("VALIDATION_ERROR", `无法认席——seats.json 无法验证（坏 JSON/结构坏，不判非法但也不可认席）：${model.errors.join("；")}`, { field: "seat", seats_state: model.state, checks: model.checks.map((c) => `${c.rule} ${c.detail}`) });

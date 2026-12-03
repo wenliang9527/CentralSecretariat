@@ -14,6 +14,7 @@
 
 ### Added
 
+- **bus init --with-seats 样例编制（2026-12-03 新人路径批·单乙，堂议汇总 §四常政裁「1开工」）**：init 时按刚铸身份自动生成过 V0–V10 校验的最小样例 `~/.agent-bus/seats.json`（seat=主理，seal/agent_id 本机自洽；已有清单不覆盖）——「可复制的死样例必撞 V2 名册查无此人」（seal 是每机 init 生成的值，左相 t-0414 隔离 home 实弹病根）的机制面正解。锚 acc-60 四测（生成校验 V2 真验／幂等不覆盖／shim 端到端点「主理」绿／孤儿清场）＋变异 M1 剥 seal／M2 旗标短路双红；`bus_checkin`「编制未知」报错补双出路句（池席／--with-seats，bus.ts:2747）；冒烟 +3 步＝样例编制落盘＋全局样例席点卯＋池席首点即铸（**checkin 覆盖 0→2**，冒烟 12/12）。
 - **bus-tidy 注册面三子命令（2026-12-03 常政旨补）**：install/uninstall/status（win＝schtasks 每周日 09:00＋VBS 隐藏壳——与 11-29 手工注册同名幂等覆盖，lessons §25 弹窗课；POSIX＝systemd user timer `OnCalendar=Sun 09:00` Persistent 补漏跑，非 systemd 显式拒＋给 cron 手工行）；watch-guard install 顺带查杀旧名残留（lessons §25 注册面改名课）。
 - **拆分纪律 v1.12（2026-12-02 御批「批准，按推荐方法来」，堂议 t-0404 左相／t-0405 池章京乙双卷独立同判汇裁）**：章程 §2 增「收单先估＋派单带拆点」（三条结构判据＋「紧密耦合不拆」「无人可接不必报」两限闸；**两拍报建议**（先 `bus_progress({summary:"拆分建议：…"})` 落正文可复查，再 `bus_progress({status:"blocked"})` 发信号）＋**报毕自领**＋**沉默即继续**——裁决权在派单方；复审 t-0406 P1 实锚：blocked 分支不读 summary，单拍正文零残留）；SKILL body v3.5.0 投影同步＋profiles.json 四席职责句。**验收判据字段修复**（堂议挖出）：`bus_delegate` 的 acceptance 此前普通单静默丢弃（仅 auto_next 链单落 chain 配置，Task 顶层无赋值）——现落 task 面并随 task.created 事件 payload 重放恢复，受方认领投影即见（acc-59 四锚（含接续单）；变异 M1 恒绿＝emit 同步覆盖架构如实记录／M2·M3 红）。**条文在场锚**（tools/test-doc-anchors.mjs，挂矩阵与双 CI 行；变异 M4/M5 红）。矩阵 20 行＋361 用例（acc-1~59 共 50 卷）。
 - **宿主 Linux 适配全排（2026-12-01 常政旨，三席拆分施工：御史 t-0401 mcode／左相 t-0400 mimo／右相 opencode＋watch-guard＋接线）**：opencode CLI 探测双平台分支（POSIX＝PATH＋~/.opencode/bin＋snap＋系统位五探）；mimo CLI 探测与 gateway manifest 候选表 platform 化（POSIX 实体直调 spawn；态 3 拍窗 POSIX 门＝可读失败不假兜底）；mcode 态 3 POSIX 分叉＝CLI exec 无头代跑（真实参数/终态形态未实证，候 Linux 实机探针——lib 头注如实标候）；watch-guard 注册面三子命令（win=schtasks／POSIX=systemd user timer，非 systemd 显式拒＋给 cron 手工行；顺手修真：现役机 schtasks 注册 11-26 起从未真正落位，本次 install 真注册在岗）；席集门收编全席（POSIX 五席全量，未装 CLI＝可恢复错＋降噪）。施工件零冲突并行（独立 lib＋test，接线集中右相）。**互检吸收（御史 t-0402 pass＋左相 t-0403 需修订全吸收）**：★P1 OSS 导出树 bus-watch 起不来（INCLUDE_TOOLS 缺两席 lib）——补随四件＋**导入面冒烟看守**（tools/test-import-graph.mjs：真 import＋守卫结构锚，挂矩阵与双 CI 行）；bus-watch **import 守卫**（被 import 不再真起值守器——左相实弹事故面）；CLI 探测**目录陷阱**共担修五处（lib 两件＋bus-watch 三席，isFile() 判据＋测试锚）；mcode 分支补 CLI 10min 缓存＋outFile 末 200 字回执对账留痕；mcode-exec 测试补候选序咬死锚与 --skip-git-repo-check 断言；watch-guard 未知子命令 stderr 提示。验证＝施工件与八套件 91/91＋导出树真 import OK＋test-all＋CI ubuntu 行。
@@ -33,6 +34,8 @@
 
 ### Docs
 
+- **新人路径批·单丙顺手十一件＋立项卷（2026-12-03 常政裁「2立项」）**：sop/SKILL.md frontmatter 前置（说明段错位＝作为 skill 文件无效）；章程十一处书名号落 archive 实链接＋卷名失真校正（「建军」→「设分堂」／三省六部 v1.4 归档实为 v1／委托星级正卷未随归档注参议审意见存档位）；`tests/acceptance/README.md` 机器生成索引（50 卷静态粗计＋运行时 361 权威注）；CONTRIBUTING/README 补面板三依赖与 server 单文件跑指引；已知限制 #19 挪已治史档（修法 11-25 平衡括号窗落地）＋README 三处计数「现役 25＋史档 4」→「24＋5＝29」；行尾口径 lessons §3/踩坑速览校正（权威＝.gitattributes eol=lf，CONTRIBUTING 本对）；SECURITY 披露渠道改 GitHub 私密安全通告；scan-deadlinks 行号剥除扩逗号连号形态。
+- **bus.ts 拆分立项卷**（立项-bus.ts拆分-候排产-20261203.md（内部过程卷，不随开源快照））：3436 行按内聚四块候选边界、行为零变化硬验收、恒绿遮蔽先处理（lessons §23）；施工候排产窗口。
 - lessons.md §19~§23：告警预算第四犯／死链实存课／投单三课（intent 认领前不可见·盯单第四查·第六层锚课）／消费方全景课／运维四课（npm restart 空转·VALIDATION_ERROR 对账·NTFS ADS·中文提交经文件）。
 - 御史研读卷（t-0373 产物）＋L1 检单卷 t-0390/t-0391/t-0396 入库。
 

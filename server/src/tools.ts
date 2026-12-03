@@ -439,7 +439,7 @@ export function registerBusTools(mcp: McpServer, getRt: () => Runtime): void {
     "bus_checkout",
     {
       title: "挂印释放当值",
-      description: "释放自己的一个当值 tag（挂印），席位回空。tag 必须属于调用方。挂印落 duty.released 审计事件（清账批 t-0265 #18：occupancy 变更曾无事件可查）。",
+      description: "释放自己的一个当值 tag（挂印），席位回空。tag 必须属于调用方。挂印落 duty.released 审计事件。",
       inputSchema: z.object({ tag: z.string().describe("要释放的当值 tag"), client_cwd: z.string().optional().describe("客户端 cwd（解析层拟案 v2；shim 自动附带）——与全部工具同键保持双 schema 一致性（P2-a）") }),
     },
     async (args: unknown, toolCtx: unknown) => {

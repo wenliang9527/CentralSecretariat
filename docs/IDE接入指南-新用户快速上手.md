@@ -118,7 +118,7 @@ headers  = { "Authorization": "Bearer <token>" }   # token 来自 §1 init 输�
 | cline 上 HTTP/远程 MCP 失败 | 该版 cline 只认 `sse`，不认 `streamable-http` |
 | `TASK_NOT_FOUND` | 跨工作区任务隔离，正常行为；先在任务所在工作区 `bus_status` 观测 |
 | 委派下去的任务里调了硬件工具（串口/调试器类） | **委派任务禁携硬件工具**——硬件一律发起方自己调（委派会绕过归因父链） |
-| 端口冲突 | 默认 17341；可用测试段隔离（`BUS_TEST_PORT_BASE`） |
+| 端口冲突 | 默认 17341；正式改口＝编辑 `~/.agent-bus/config.json` 的 `port` 字段后 `bus restart`（`BUS_TEST_PORT_BASE` 是测试隔离变量，与正式端口无关） |
 | 配置改了不生效 | Kimi/MiMo/MiniMax 只对新会话生效；zcode 须退出后改；Codex 新开会话 |
 
 ## §6 下一步

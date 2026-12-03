@@ -19,9 +19,9 @@
 
 PowerShell 5.1 `-Encoding UTF8` 写盘带 BOM；包 json 带 BOM 曾致 DSH 宿主**静默 inactive 不报错**（桥插件 0.2.0 事故）。现役防线：route.readOnDuty／state.loadState／idle.loadGlobalSeats／config.readLedgerManifest 四处读前剥 BOM。改任何包 json 后必须无 BOM 复核。
 
-## 3. 行尾纪律：Windows 仓 CRLF，改文件必须逐文件保行尾
+## 3. 行尾纪律：索引与新文件一律 LF（.gitattributes eol=lf 钉死），改已有文件逐文件保行尾
 
-- Edit 类工具逐文件保行尾；自写脚本 rewrite 必须显式 `\r\n`（曾因 LF 翻转触发 400 字符窗口位置敏感断言红）。
+- 权威口径＝`.gitattributes`（`* text=auto eol=lf`）：索引全 LF；主树工作区存量件有 CRLF/混合（2026-12-03 普查 679 LF／37 CRLF／8 混合）——Edit 类工具逐文件保行尾；自写脚本 rewrite CRLF **存量件**时必须显式 `\r\n`（曾因 LF 翻转触发 400 字符窗口位置敏感断言红）。旧标题「Windows 仓 CRLF」是误导：按字面给 LF 文件写 `\r\n` 会把行尾翻掉（2026-12-02 二轮复检丙14 校正）。
 - heredoc/JSON 转义层会吃一层反斜杠（`\\w`→`\w`→JS 里成废转义）——**大段代码一律用结构化编辑工具写入，禁止 heredoc**。
 - 两行锚/CRLF 文件里的多行字符串匹配记得 `\r\n`。
 

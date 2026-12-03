@@ -81,7 +81,7 @@ const validName = (s) => /^[\u4e00-\u9fa5A-Za-z0-9_\-.（）()·＋\[\]]+\.(?:md
 
 // ——乙批扩面：反引号内仓相对路径（含 / 的 token）判存——
 const repoPathRe = /`([^`\s]+\/[^`\s]+)`/g;
-const stripLineNo = (s) => s.replace(/:\d+(-\d+)?/g, "").replace(/[\/\\]+$/, ""); // 全局剥行号（单行/区间/双标形态）＋尾斜杠
+const stripLineNo = (s) => s.replace(/:\d+(-\d+)?(,\d+(-\d+)?)*/g, "").replace(/[\/\\]+$/, ""); // 全局剥行号（单行/区间/双标/逗号连号 :3,10 与 :3-4,82-92）＋尾斜杠
 const isRepoPathCandidate = (s) => {
   if (s.startsWith("~") || /^https?:/i.test(s) || /^[A-Za-z]:[\\/]/.test(s)) return false; // 宿主 home／URL／绝对盘符
   if (/^docs[\/\\]/i.test(s)) return false; // docs 前缀归既有面（双位基名判）

@@ -203,7 +203,7 @@ export interface Runtime {
   opSeats(p: Principal): SeatsResult;
   /** 在飞租约诊断视图（只读，查了才见——E2 EV-09 御批落地面 2026-11-25 三席堂议收敛） */
   opLeaseTable(p: Principal, args: LeaseTableArgs): LeaseTableResult;
-  /** 认领当值（点卯/接印）；seats.json 可读且 V0-V9 过才可认席（失败返回具体 V 规则名） */
+  /** 认领当值（点卯/接印）；seats.json 可读且 V0–V10 过才可认席（失败返回具体 V 规则名） */
   opCheckin(p: Principal, args: CheckinArgs): CheckinResult;
   /** 释放当值（挂印）；tag 须属调用方 */
   opCheckout(p: Principal, args: CheckoutArgs): CheckoutResult;
@@ -2733,11 +2733,11 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     };
   }
 
-  /** bus_checkin（点卯/接印）：seats 可读且 V0-V9 过才可认席；失败返回具体 V 规则名（不另造错误码） */
+  /** bus_checkin（点卯/接印）：seats 可读且 V0–V10 过才可认席；失败返回具体 V 规则名（不另造错误码） */
   function opCheckin(rt2: Runtime, p: Principal, args: CheckinArgs): CheckinResult {
     void rt2;
     if (typeof args.seat !== "string" || args.seat.trim() === "") throw new BusError("VALIDATION_ERROR", "缺少 seat（要认领的席位名）", { field: "seat" });
-    // P-b 池双源（**置于三分判定之前**——池是项目编制不是朝堂编制，不适用 seats.json V0-V9／「编制未知拒点卯」
+    // P-b 池双源（**置于三分判定之前**——池是项目编制不是朝堂编制，不适用 seats.json V0–V10／「编制未知拒点卯」
     // 前置约束；独立项目没装清单也能用池）。返回 null＝非池席 → 落回三分判定/全局查找/原错误。
     const poolEarly = opPoolCheckin(rt, p, args);
     if (poolEarly !== null) return poolEarly;

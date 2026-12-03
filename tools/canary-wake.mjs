@@ -281,9 +281,21 @@ function busPort() {
 }
 
 function tokenOf(agentId) {
-  const pr = readJson(path.join(os.homedir(), ".agent-bus", "principals.json"));
+  const home = path.join(os.homedir(), ".agent-bus");
+  const pr = readJson(path.join(home, "principals.json"));
   const hit = (pr?.issued ?? []).find((i) => i?.agent_id === agentId && typeof i?.token === "string");
-  return hit?.token;
+  if (hit?.token) return hit.token;
+  // #12 哈希化 v2（3d2cdcf）双读：issued[] 只落 token_hash，明文真源＝tokens.json（key=`<ide>:<name>`）。
+  // 金丝雀是第五消费面（2026-12-03 值守巡检实锚：--live 全数 exit 2「token 找不到」的回归面补课）。
+  const principal = (pr?.principals ?? []).find((p) => p?.agent_id === agentId);
+  const issued = (pr?.issued ?? []).find((i) => i?.agent_id === agentId);
+  const ide = principal?.ide ?? issued?.ide;
+  const name = issued?.name ?? principal?.name;
+  if (ide && name) {
+    const tk = readJson(path.join(home, "tokens.json"))?.tokens?.[`${ide}:${name}`];
+    if (typeof tk?.token === "string") return tk.token;
+  }
+  return undefined;
 }
 
 async function connectMcp(port, token) {

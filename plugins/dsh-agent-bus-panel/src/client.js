@@ -1045,7 +1045,7 @@ window.__ModuleLoader__.load({
           // 靠 ink3 描边小字标记，视觉重量远低于一个 badge 块。
           group('当值', h('span', null,
             h('span', { className: 'abp-globalTag', title: '席位与编制是本机全局事实，不随工作区切换而变' }, '全局'),
-            ' · 本卷 seats.json V0-V9')),
+            ' · 本卷 seats.json V0–V10')),
           // ── 编制健康灯（M-A / t-0025）──
           // 清单缺失/损坏/校验失败 → 「编制未知」，**绝不回落硬编码旧表**（提案 §6 第 7 条）。
           // 这一块永远显示，哪怕编制正常——「校验跑过了」本身就是需要被看见的事实。
@@ -1151,12 +1151,12 @@ window.__ModuleLoader__.load({
             h('div', { className: 'abp-secHead' }, h('span', null, '席位'), h('span', { className: 'abp-badge' }, rows.length + ' 在岗' + (dormant.length ? ' · ' + dormant.length + ' 离场' : '') + (archivedRows.length ? ' · ' + archivedRows.length + ' 已归档' : ''))),
           // 口径说明收成一行可展开提示：原实现是一整段 3 行小字常驻在表上方，
           // 口径说明降为 title（方案 §五 硬纪律：说明不是正文，正文只留结论）。
-          // 原文「席位来自 seats.json（V0-V9）· 章京由 [章京:] 标记派生 · 在线为推断」整句移进 title——
+          // 原文「席位来自 seats.json（V0–V10）· 章京由 [章京:] 标记派生 · 在线为推断」整句移进 title——
           // 信息一个字节都没丢，只是不再抢占视觉优先级（它原本是常驻小字，每次都要先扫过）。
           h('div', { className: 'abp-note' },
             h('span', {
               className: 'abp-noteMore',
-              title: '席位与封号来自全局清单 seats.json（校验 V0-V9）；章京由台账 [章京:<slug>] 标记派生、不入清单。在线状态由「最后一条事件距今」推断，总线本身不提供 per-agent 在线状态。',
+              title: '席位与封号来自全局清单 seats.json（校验 V0–V10）；章京由台账 [章京:<slug>] 标记派生、不入清单。在线状态由「最后一条事件距今」推断，总线本身不提供 per-agent 在线状态。',
             }, '口径')),
           h('table', { className: 'abp-court' },
             h('thead', null, h('tr', null,

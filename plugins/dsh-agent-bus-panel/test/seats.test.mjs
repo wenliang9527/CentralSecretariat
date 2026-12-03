@@ -1,4 +1,4 @@
-// seats.test.mjs — 席位清单校验 V0-V9 + 「编制未知」降级（M-A / t-0025）
+// seats.test.mjs — 席位清单校验 V0–V10 + 「编制未知」降级（M-A / t-0025）
 //
 // 提案：docs/席位清单化与新工作区建军提案-v1.md §1 校验表、§6 第 7/8 条
 // 每条规则各一条合成数据用例（验收要求），降级行为另设专测。
@@ -63,7 +63,7 @@ function tmpHome() {
 
 // ── 零、基线：合法清单全绿 ────────────────────────────────────────────────
 
-test("基线：合法清单 → state=ok，V0-V9 全过，无 error", () => {
+test("基线：合法清单 → state=ok，V0–V10 全过，无 error", () => {
   const r = validateSeats(goodDoc(), ROSTER);
   assert.equal(r.state, "ok");
   assert.deepEqual(r.errors, []);

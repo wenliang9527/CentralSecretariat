@@ -50,3 +50,34 @@ test("skills stub 锚：触发头、两拍工具行和真源版本标记一致",
   assert.ok(marker(stub), "stub 版本标记在场");
   assert.equal(marker(stub), marker(src), "stub 版本标记与 skill-body 真源一致");
 });
+
+function extractAgentBusMarker(text, label) {
+  const lines = text.split(/\r?\n/);
+  const begin = lines.indexOf("# --- agent-bus begin ---");
+  const end = lines.indexOf("# --- agent-bus end ---");
+  assert.ok(begin >= 0 && end > begin, `${label} 的 agent-bus 标记段边界在场`);
+  return lines.slice(begin, end + 1);
+}
+
+test("工作区模板标记段与 agent-bus 片段真源逐行一致（双向断言）", () => {
+  // 双向（左相 t-0418 P1-3）：单向「模板⊆片段」在维护者指南的操作顺序「改真源→同步模板→跑锚」的
+  // 第一步（真源已加行、模板未同步）恰好全绿＝最需要拦的瞬间失灵。改集合相等：任一侧单改即红。
+  const template = readFileSync(path.join(REPO, "templates", "AGENTS-workspace.md"), "utf8");
+  const fragment = readFileSync(path.join(REPO, "server", "templates", "AGENTS-fragment.md"), "utf8");
+  const templateLines = extractAgentBusMarker(template, "工作区模板");
+  const fragmentLines = extractAgentBusMarker(fragment, "agent-bus 片段");
+  const tplSet = new Set(templateLines);
+  const fragSet = new Set(fragmentLines);
+  const missingInFragment = templateLines.filter((line) => !fragSet.has(line));
+  const missingInTemplate = fragmentLines.filter((line) => !tplSet.has(line));
+  assert.deepEqual(
+    missingInFragment,
+    [],
+    `模板标记段存在未回灌/弱化的行（模板侧漂移）：\n${missingInFragment.join("\n")}`,
+  );
+  assert.deepEqual(
+    missingInTemplate,
+    [],
+    `片段真源存在模板未同步的行（真源侧漂移——「改真源→同步模板」顺序的第一步即红）：\n${missingInTemplate.join("\n")}`,
+  );
+});

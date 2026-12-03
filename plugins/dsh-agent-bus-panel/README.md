@@ -44,7 +44,7 @@ V8 把它变成肉眼可验，不用再翻 `bridge.log`：
 
 三条数据线索拼起来的：
 
-1. **席位**来自全局清单 `~/.agent-bus/seats.json`（`src/seats.js` 校验 V0-V9，`src/roles.js` 派生）。**封号匹配优先**（章程：agent_id 换机即变，编制以封号为准），agent_id 只作本机回退；都不中显示原 id，**不伪造席位**。**清单缺失/损坏/校验失败 → 显示「编制未知」，绝不回落硬编码旧表**（回落＝静默使用过期数据，比空白更危险）。章京席**代码内置 + 台账 `[章京:<slug>]` 派生**，不入清单。
+1. **席位**来自全局清单 `~/.agent-bus/seats.json`（`src/seats.js` 校验 V0–V10，`src/roles.js` 派生）。**封号匹配优先**（章程：agent_id 换机即变，编制以封号为准），agent_id 只作本机回退；都不中显示原 id，**不伪造席位**。**清单缺失/损坏/校验失败 → 显示「编制未知」，绝不回落硬编码旧表**（回落＝静默使用过期数据，比空白更危险）。章京席**代码内置 + 台账 `[章京:<slug>]` 派生**，不入清单。
 2. **持有任务**由事件流推导：非终态 + 它最后动过（`task.claimed`/`task.progress` 的 `agent_id`）或被委派待接单。
 3. **最近一句**取自 `task.progress` 的 `payload.summary`——server 每条 progress 都带，是 agent 自述「我在做什么」的唯一来源（面板此前只累加计数把它丢了）。
 
@@ -128,7 +128,7 @@ pnpm install
 npm test          # 222 个测试，八套：reader / derive / derive-court / roles / seats / routes / client / bridge
 ```
 
-- `src/seats.js` — **编制校验层**：读 `~/.agent-bus/seats.json` + V0-V9 校验（纯函数 `validateSeats` + 读盘 `loadSeats`），产出「编制健康灯」
+- `src/seats.js` — **编制校验层**：读 `~/.agent-bus/seats.json` + V0–V10 校验（纯函数 `validateSeats` + 读盘 `loadSeats`），产出「编制健康灯」
 - `src/roles.js` — **席位映射**（由清单派生；封号优先、agent_id 回退；章京与未封是代码内置桶）
 - `src/reader.js` — 读取层：分段合并、gz 归档、payload 外置、路径逃逸防护
 - `src/derive.js` — 派生层：纯函数零 IO，任务树 / 断言 / 六视图 / V7 朝堂 / 事件双计数

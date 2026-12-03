@@ -101,7 +101,7 @@ test("normalizeDuty：非数组/畸形条目被丢弃，不抛", () => {
 });
 
 test("normalizeDuty：只做形状校验，**不做编制判定**（那是 seats.json 的事）", () => {
-  // 席位名是编造的，桥也不拦——避免桥与面板各写一套 V0-V9（t-0027 R13 教训）
+  // 席位名是编造的，桥也不拦——避免桥与面板各写一套 V0–V10（t-0027 R13 教训）
   const rows = normalizeDuty([dutyRow({ seat: "编造席", seal: "bus-ghost" })]);
   assert.equal(rows[0].routable, true, "桥只管「能不能路由」，不管「该不该坐这席」");
 });

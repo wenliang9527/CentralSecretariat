@@ -398,7 +398,7 @@ export function registerBusTools(mcp: McpServer, getRt: () => Runtime): void {
     "bus_checkin",
     {
       title: "点卯认领当值",
-      description: "认领一个席位的当值（点卯；同席同工作区被占时＝接印，须显式 takeover:true，旧当值移入 superseded 留痕；同席跨工作区并行合法不需 takeover）。席位封号与你 token 不匹配时＝代当，须显式 acting:true（条目记 agent_id=你＋acting=true，面板可见）。tag 缺省由 server 生成（{seal短名}-{YYYYMMDD}-{序号字母}）。workspace 建议传当前工作区根（写入条目 workspace 维度，桥按它路由）。seats.json 不可读或校验未过（V0-V9）→ 拒绝并给可读原因。",
+      description: "认领一个席位的当值（点卯；同席同工作区被占时＝接印，须显式 takeover:true，旧当值移入 superseded 留痕；同席跨工作区并行合法不需 takeover）。席位封号与你 token 不匹配时＝代当，须显式 acting:true（条目记 agent_id=你＋acting=true，面板可见）。tag 缺省由 server 生成（{seal短名}-{YYYYMMDD}-{序号字母}）。workspace 建议传当前工作区根（写入条目 workspace 维度，桥按它路由）。seats.json 不可读或校验未过（V0–V10）→ 拒绝并给可读原因。",
       inputSchema: z.object({
         seat: z.string().describe("要认领的席位名（编制内的 seat）"),
         tag: z.string().optional().describe("当值 tag（可选；省略由 server 生成）"),

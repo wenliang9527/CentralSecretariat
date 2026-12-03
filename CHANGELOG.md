@@ -10,7 +10,7 @@
 0.x 阶段节奏：小功能 +0.1、修 +0.0.x，1.0 候 API 冻结。server 版本与 zcode 插件（bus-panel 等）
 版本轨道相互独立，不对齐。
 
-## [Unreleased]（2026-11-29 ~ 12-02 收账，待随首个发布版本归节）
+## [Unreleased]（2026-11-29 ~ 12-03 收账，待随首个发布版本归节）
 
 ### Added
 
@@ -25,6 +25,7 @@
 
 ### Fixed
 
+- **值守圈桌面弹窗与值守器双实例（2026-12-03 右相运维批）**：schtasks 用户会话拉起裸 console 件必弹窗（`windowsHide` 管不住触发时刻；guard 退后 WT COM 嵌入窗残留——旧名 `cs-watch-guard` 与正名件并存每 5 分钟双弹窗）——install 动作包 VBS 隐藏壳（cs-daemons.vbs 同款，触发零窗）＋旧名残留清讫；bus-watch acquirePidLock「先读后写」TOCTOU（登录同秒多源竞争双开、孤儿照跑扫描循环＝重复投单；征兆＝心跳 pid 与 pid 文件不一致轮流跳）改 `openSync(wx)` 原子抢占＋死接管限三次；bus-tidy-weekly 同壳重注册（触发器周日 09:00 原样）；指南保活命令句更正（install 才注册）。lessons §25。
 - **值守静音缺口（394b977）**：claimedBusy 旧判据「claimed 行未终态」把断租原 holder 无限 ⏸（#2 通知单被自己的投递判据堵死）——改为该席视角最后状态分账（claim→lease_expired＝回池不 busy，重领打回）。
 - **G-idle 休眠钟残留缺口（99fc4a4）**：task.lease_expired/chain_redirect 等 agent_id=system 合成事件刷业务活跃锚「越过期越不休眠」——isBusiness 排除系统事件（主缺口池占用钉住 11-29 b09e4d5 已修在产）。
 - **#2 通知单与 ①c 链催办分账（d906b0e，左相 P1-1）**：通知单占 ①c 在飞配额使链单催办 2→1 次、首催 300s→1110s——lease_notice 标记排除，配额与口径复原。

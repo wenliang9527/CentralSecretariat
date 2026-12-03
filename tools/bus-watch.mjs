@@ -1027,18 +1027,31 @@ function principalCursorOf(agent) {
 function acquirePidLock() {
   fs.mkdirSync(HOOK_STATE, { recursive: true });
   const pidPath = path.join(HOOK_STATE, "bus-watch.watch.pid");
-  if (fs.existsSync(pidPath)) {
-    const old = Number(fs.readFileSync(pidPath, "utf8").trim());
-    if (Number.isFinite(old) && old > 0) {
-      try { process.kill(old, 0); console.error(`✘ 已有 bus-watch 实例在跑（pid=${old}）——不双开`); process.exit(1); }
-      catch (e) {
-        // P2-1（御史 cdd2232 检收）：EPERM＝进程存在但无权探活（pid 复用边界误判）→ 保守拒双开；
-        // 其余（ESRCH/ENOENT）＝进程已死 → 接管
-        if (e && e.code === "EPERM") { console.error(`✘ pid=${old} 存在但无权探活（EPERM）——保守不双开`); process.exit(1); }
+  // 2026-12-03 实锚课：登录同秒多源竞争（Startup VBS start-daemons＋guard 任务们各拉一次），
+  // 旧「先读后写」两边都判「无锁」→ 双开，孤儿实例照跑扫描循环＝重复唤醒投单。修法：锁创建改
+  // wx（O_EXCL）原子抢占——同秒多源只有一个创建者成功；EEXIST 再探持有者死活：活拒/死接管。
+  for (let attempt = 0; ; attempt++) {
+    let fd;
+    try { fd = fs.openSync(pidPath, "wx"); }
+    catch (e) {
+      if (!e || e.code !== "EEXIST") throw e;
+      if (attempt >= 3) { console.error(`✘ pid 锁竞争超限（${pidPath}）——放弃`); process.exit(1); }
+      const old = Number(fs.readFileSync(pidPath, "utf8").trim());
+      if (Number.isFinite(old) && old > 0) {
+        try { process.kill(old, 0); console.error(`✘ 已有 bus-watch 实例在跑（pid=${old}）——不双开`); process.exit(1); }
+        catch (err) {
+          // P2-1（御史 cdd2232 检收）：EPERM＝进程存在但无权探活（pid 复用边界误判）→ 保守拒双开；
+          // 其余（ESRCH/ENOENT）＝进程已死 → 接管
+          if (err && err.code === "EPERM") { console.error(`✘ pid=${old} 存在但无权探活（EPERM）——保守不双开`); process.exit(1); }
+        }
       }
+      try { fs.rmSync(pidPath, { force: true }); } catch { /* 竞争者已接管，下轮 wx 决胜负 */ }
+      continue;
     }
+    fs.writeFileSync(fd, String(process.pid));
+    fs.closeSync(fd);
+    break;
   }
-  fs.writeFileSync(pidPath, String(process.pid));
   const cleanup = () => { try { if (fs.readFileSync(pidPath, "utf8").trim() === String(process.pid)) fs.rmSync(pidPath, { force: true }); } catch {} };
   process.on("exit", cleanup);
   process.on("SIGINT", () => { cleanup(); process.exit(0); });

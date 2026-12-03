@@ -111,7 +111,7 @@ cd server && npm test                # 验收全套（361 用例）
 | 框架总览、流程图、上手、唤醒体系 | [docs/总线使用指南-框架与流程图-v1](docs/总线使用指南-框架与流程图-v1.md) |
 | 各 IDE 怎么接入（copy-paste 即用） | [docs/IDE接入指南-新用户快速上手](docs/IDE接入指南-新用户快速上手.md) |
 | 日常运转章程（点卯/上朝/挂印、复核阶梯、封驳） | [docs/政事堂-日常章程-v1](docs/政事堂-日常章程-v1.md) |
-| 检员/复核 SOP | [docs/sop/SKILL.md](docs/sop/SKILL.md) ＋ [docs/sop/DETAIL.md](docs/sop/DETAIL.md) |
+| 检员/复核参考卷 | [docs/sop/SKILL.md](docs/sop/SKILL.md) ＋ [docs/sop/DETAIL.md](docs/sop/DETAIL.md) |
 | 已知墙与绕行（每条带绕行） | [docs/已知限制](docs/已知限制.md) |
 | 常用总线术语（朝廷词与白话） | [术语表-v1](docs/术语表-v1.md) |
 | 设计决策精选（ADR） | [docs/设计决策记录](docs/设计决策记录.md) |

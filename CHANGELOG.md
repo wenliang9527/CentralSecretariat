@@ -14,6 +14,8 @@
 
 ### Added
 
+- **甲案·定向催办面＋受众修正（2026-12-03 常政御批「批准」承堂议 t-0421/t-0422，IDE 关闭检测批第一批）**：①c 从链单扩到**定向单**——建单 30 分钟无人认领即催（催办/撤销面/忙席顺延/预算分账全套复用；`directed_nudge_timeout_ms` 可配，阈值取 372 单认领滞后 p95=11min 之外的 30min、离 A10 回收留 30min 救援窗——左相量化）；每受方同时在飞定向催办 ≤2 防洪水闸（非链定向单占比 384/403）；停滞告警①补**派方视角**（「报给死者」洞——受众原写死受方，受方死＝收件人死；派方版措辞「疑似未消费」不定性关窗，池乙 t-0422 边界③）；断租双通报——受方通知单外派方收【断租通报】（system/自派不双发）。acc-61 三锚＋acc-33 委派方断言随受众修正改向＋变异 M1–M4 四发红（M1 chain-only 回滚／M2 去上限／M3 受众回滚／M4 通报短路）；矩阵 21 行＋368 用例（acc-1~61 共 52 卷）。busy 免判口径按汇总裁引三码位（busyHold/busyElsewhere/presence busy=inflight），原「御批 2026-11-25」引注全仓查无实据弃用（lessons §27）。
+- **乙'·消费证据探针（同批第二批，左相 t-0421 他案三）**：「判失能不判关窗」——codex 队列积压行数＋最旧行龄（queue_1.sqlite 只读）判「疑似未消费」，writerHeld 防重跳过路径顺带清点（积压 ≥10 行且最旧 ≥24h 即报，值守器 summary 行可见；无时间戳安全向不判）；queue 积压 61 条陈旧 cue 清账（备份后按行龄 >24h 删——所引任务早被 A10 回收＝必过期指令）。test-consume-evidence 四锚挂矩阵（含 deliverCodex 集成点结构锚拆钩即红）。乙-原形（进程名探活）经堂议**否决不落**（常驻服务恒判活，lessons §27）。
 - **死链扫描第四面·相对链接按源卷目录解析（2026-12-03 常政旨开工，承左相 t-0420 回检①建议）**：源域＝docs 根层＋tests 全层 .md，判据照渲染语义 `path.resolve(源卷目录, 目标)` 实存即活——此前卷内相对写法（`](archive/…)`/`](acceptance/…)`）全仓 135 条出扫描面＝盲区；docs/-前缀从 docs 根层出发的 P1-1 同型病（渲染解析成 `docs/docs/…`）此前只有 basename 宽口径＝假绿。首跑清点 168 条全活；围栏/行内代码段剥除后判（引语/示例形态如实不判）；archive 域与快照树豁免（同仓路径面待遇）。变异证红：M1 假相对链／M2 P1-1 同型双红，还原绿。
 - **bus init --with-seats 样例编制（2026-12-03 新人路径批·单乙，堂议汇总 §四常政裁「1开工」）**：init 时按刚铸身份自动生成过 V0–V10 校验的最小样例 `~/.agent-bus/seats.json`（seat=主理，seal/agent_id 本机自洽；已有清单不覆盖）——「可复制的死样例必撞 V2 名册查无此人」（seal 是每机 init 生成的值，左相 t-0414 隔离 home 实弹病根）的机制面正解。锚 acc-60 四测（生成校验 V2 真验／幂等不覆盖／shim 端到端点「主理」绿／孤儿清场）＋变异 M1 剥 seal／M2 旗标短路双红；`bus_checkin`「编制未知」报错补双出路句（池席／--with-seats，bus.ts:2747）；冒烟 +3 步＝样例编制落盘＋全局样例席点卯＋池席首点即铸（**checkin 覆盖 0→2**，冒烟 13/13）。
 - **bus-tidy 注册面三子命令（2026-12-03 常政旨补）**：install/uninstall/status（win＝schtasks 每周日 09:00＋VBS 隐藏壳——与 11-29 手工注册同名幂等覆盖，lessons §25 弹窗课；POSIX＝systemd user timer `OnCalendar=Sun 09:00` Persistent 补漏跑，非 systemd 显式拒＋给 cron 手工行）；watch-guard install 顺带查杀旧名残留（lessons §25 注册面改名课）。
@@ -28,6 +30,7 @@
 
 ### Fixed
 
+- **emit 顶层 lease_notice 键构造缺失（2026-12-03 acc-61③ 钓出的既有潜伏 bug）**：`emit()` 签名收 `lease_notice` 但 ev 构造体漏 spread——盘上行顶层键自 t-0391 P2 落地起恒缺，「事件顶层恒在」不变量名存实亡（重放恢复靠 applyEventToTasks 的 payload 兜底分支才没炸）；补 spread 修复＋acc-45㉕c 顶层断言随行（lessons §27：签名接受的键加时必 grep 构造体、注释不变量要有锚测试咬）。
 - **值守圈桌面弹窗与值守器双实例（2026-12-03 右相运维批）**：schtasks 用户会话拉起裸 console 件必弹窗（`windowsHide` 管不住触发时刻；guard 退后 WT COM 嵌入窗残留——旧名 `cs-watch-guard` 与正名件并存每 5 分钟双弹窗）——install 动作包 VBS 隐藏壳（cs-daemons.vbs 同款，触发零窗）＋旧名残留清讫；bus-watch acquirePidLock「先读后写」TOCTOU（登录同秒多源竞争双开、孤儿照跑扫描循环＝重复投单；征兆＝心跳 pid 与 pid 文件不一致轮流跳）改 `openSync(wx)` 原子抢占＋死接管限三次；bus-tidy-weekly 同壳重注册（触发器周日 09:00 原样）；指南保活命令句更正（install 才注册）。lessons §25。
 - **值守静音缺口（394b977）**：claimedBusy 旧判据「claimed 行未终态」把断租原 holder 无限 ⏸（#2 通知单被自己的投递判据堵死）——改为该席视角最后状态分账（claim→lease_expired＝回池不 busy，重领打回）。
 - **G-idle 休眠钟残留缺口（99fc4a4）**：task.lease_expired/chain_redirect 等 agent_id=system 合成事件刷业务活跃锚「越过期越不休眠」——isBusiness 排除系统事件（主缺口池占用钉住 11-29 b09e4d5 已修在产）。

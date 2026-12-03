@@ -33,6 +33,9 @@ const SUITES = [
   // （resume 无 -s/-C 实锚差／新会话 -s workspace-write 收紧）＋parseCodexExecOut 终态判定＋触发判据结构性
   // 锚＋禁集防回归——先例 test-mimo-exec extract 法，源码单真源。
   { name: "codex-exec（codex exec 备胎纯函数）", cwd: ".", cmd: "node", args: ["--test", "tools/test-codex-exec.mjs"] },
+  // 乙'消费证据探针纯函数（IDE 关闭检测批 2026-12-03 御批「批准」，左相 t-0421 他案三）：判失能
+  // 不判关窗——队列积压＋行龄判据；含 deliverCodex 集成点结构锚（拆钩即红）。
+  { name: "consume-evidence（乙'消费证据纯函数）", cwd: ".", cmd: "node", args: ["--test", "tools/test-consume-evidence.mjs"] },
   // mimo/mcode POSIX 形态层（2026-12-01 全排 t-0400/t-0401 施工件，t-0403 P2-1 挂行）：CLI 探测与
   // exec 命令行纯函数面（目录陷阱锚含——t-0403 共担吸收）。
   { name: "mimo-posix（mimo 席 POSIX 形态层）", cwd: ".", cmd: "node", args: ["--test", "tools/test-mimo-posix.mjs"] },

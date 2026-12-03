@@ -38,9 +38,15 @@ test("停滞告警①：名下 ready 定向单超 10 分钟无人认领 → stal
   assert.equal(stall.length, 1, `仅陈旧单告警，实际 ${JSON.stringify(stall)}`);
   assert.match(stall[0]!, /停滞告警：定向单/, "文案前缀");
   assert.match(stall[0]!, /无人认领/, "文案含无人认领");
-  // 委派方（A）名下 ready 单 delegatee≠A → 不告警（per-principal 边界）
+  // 委派方（A）视角（甲案受众修正 2026-12-03 御批「批准」，左相 t-0421 P1-3）：派出的单停滞 →
+  // 委派方也告警（旧断言「委派方不消费」随受众修正改向）；措辞「疑似未消费」不定性关窗
+  // （池乙 t-0422 边界③），动作面给派方可做的事
   const stA = env.rt.opStatus(A, { workspace_root: env.ws("ws1") });
-  assert.equal((stA.state_digest.stall_warnings ?? []).length, 0, "委派方不消费该告警");
+  const stallA = stA.state_digest.stall_warnings ?? [];
+  assert.equal(stallA.length, 1, `委派方恰一条告警，实际 ${JSON.stringify(stallA)}`);
+  assert.match(stallA[0]!, /你派的定向单/, "派方版文案点名派出关系");
+  assert.match(stallA[0]!, /疑似未消费/, "派方措辞不定性关窗");
+  assert.ok(!/唤醒链/.test(stallA[0]!), "派方不收受方版文案（唤醒链自查面指向受方）");
 });
 
 test("停滞告警②：租约临期——委派方视角可见（承办者停摆观察窗）；持有者 opStatus 自续租恒静默", () => {

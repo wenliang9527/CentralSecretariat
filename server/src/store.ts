@@ -53,6 +53,13 @@ export const DEFAULTS = {
   // （t-0204 检单 §三 P2-2 定谳）。15min＜间隔闸 3min 之上有充足的「撤销→再催」窗口，第 2 次催办
   // 在自然时间轴上可达；催办单短命也符合「催办是瞬时提醒不是任务」的语义。
   nudgeTtlMs: 900_000,
+  // 甲案定向催办面（IDE 关闭检测批·2026-12-03 常政御批「批准」承左相 t-0421 他案一）：①c 从链单
+  // 扩到**定向单**——建单 30 分钟无人认领即催（催办/撤销/忙席顺延/预算全套复用；阈值取 372 单认领
+  // 滞后 p95=11min 之外的 30min、离 A10 回收 60min 留 30min 救援窗——左相 t-0421 量化；可配
+  // config.directed_nudge_timeout_ms）；每受方同时在飞定向催办 ≤2（防洪水闸——非链定向单占比
+  // 384/403，扩面后无上限＝受方被催办淹没）。
+  directedNudgeTimeoutMs: 1_800_000,
+  directedNudgeMaxInflightPerSeat: 2,
   chainAcceptanceMax: 3, // bus_delegate acceptance 条数上限（§3.2：「≤3 条、条条可检」）
   leaseExpireWarnMs: 600_000, // 停滞告警②：名下租约剩余 <10 分钟到期——长活断租即停摆（t-0158/t-0163 断租实弹），提示 progress 续约或重领 lease_ms=3600
   payloadGcAgeMs: 7 * 86_400_000, // 外置 payload GC（2026-11-23 常政裁定「终态 7 天 GC」）：外置 payload 文件 mtime 超 7 天即清（payload 写入后不再更新，mtime=写入时刻；7 天外的重放/补账面可接受丢失——审计主面在台账行与 artifacts）
@@ -1222,7 +1229,7 @@ export function migratePlainTokens(home: string): void {
  *  缺键＝合法缺省零噪音（现役配置就没有 auto_chain 键）；未知键点名提醒（_flag_notes 惯例登记键豁免）。 */
 export const CONFIG_KNOWN_KEYS: ReadonlySet<string> = new Set([
   "schema_version", "port", "strict_session", "resolve_ws_auto", "as_tag_infer", "auto_chain",
-  "chain_to_sid_timeout_ms", "chain_nudge_timeout_ms", "chain_nudge_interval_ms", "_flag_notes",
+  "chain_to_sid_timeout_ms", "chain_nudge_timeout_ms", "chain_nudge_interval_ms", "directed_nudge_timeout_ms", "_flag_notes",
 ]);
 
 export interface LoadedConfig {
@@ -1235,6 +1242,7 @@ export interface LoadedConfig {
   chain_to_sid_timeout_ms?: number;
   chain_nudge_timeout_ms?: number;
   chain_nudge_interval_ms?: number;
+  directed_nudge_timeout_ms?: number;
   /** 未知键原样保留（saveConfig 读改写 R1 依赖：整写丢字段病） */
   [key: string]: unknown;
 }
@@ -1311,7 +1319,7 @@ export function loadConfigChecked(home: string): ConfigLoad {
       else cfg[f.key] = f.safe; // auto_chain 显式按关（默认开，删键会重新静默开）
     }
   }
-  for (const key of ["chain_to_sid_timeout_ms", "chain_nudge_timeout_ms", "chain_nudge_interval_ms"] as const) {
+  for (const key of ["chain_to_sid_timeout_ms", "chain_nudge_timeout_ms", "chain_nudge_interval_ms", "directed_nudge_timeout_ms"] as const) {
     const v = cfg[key];
     if (v !== undefined && (typeof v !== "number" || !Number.isFinite(v) || v <= 0)) {
       warnings.push(`config.json 的 ${key} 写了但非法（${JSON.stringify(v)}）——按默认值`);

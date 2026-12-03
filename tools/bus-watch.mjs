@@ -262,24 +262,77 @@ function codexQueueHit(rows, seqAnchor) {
   const needle = `seq ${seqAnchor}→`;
   return rows.filter((p) => typeof p === "string" && p.includes(needle)).length;
 }
+async function codexQueueRows() {
+  // 只读整表（WAL 读与桌面端写不互斥）；schema 漂移/锁超时由调用方 catch 降级
+  const db = new nodeSqlite.DatabaseSync(path.join(os.homedir(), ".codex", "queue_1.sqlite"), { readOnly: true });
+  try {
+    return db.prepare("SELECT payload_json, created_at_ms FROM queued_items").all();
+  } finally { db.close(); }
+}
+// ——乙'消费证据探针（IDE 关闭检测批·2026-12-03 御批「批准」，左相 t-0421 他案三）：
+// 「判失能不判关窗」——目标席是否还在消费，证据在盘上不在 presence 里。codex 三面：队列积压行数
+// （queue_1.sqlite 只读）＋最旧行龄（created_at_ms）＋投递 pending 龄。纯函数三件
+// （tools/test-consume-evidence.mjs 咬住，含 deliverCodex 集成点结构锚——拆钩即红）。
+function extractQueueSeq(payload) {
+  const m = String(payload ?? "").match(/seq (\d+)→/);
+  return m ? Number(m[1]) : null;
+}
+function backlogBySeq(rows, nowMs, maxAgeMs = 24 * 3_600_000) {
+  // 清点积压：total/bySeq/最旧行龄/stale（行龄超 maxAgeMs——默认 24h；>24h 的 cue 所指任务早被
+  // A10 回收＝必过期指令）。行形态兼容裸 payload 串与 {payload_json, created_at_ms} 两态（测试夹具）。
+  let oldestAgeMs = 0;
+  const bySeq = {};
+  let stale = 0;
+  for (const r of rows ?? []) {
+    const payload = typeof r === "string" ? r : r?.payload_json;
+    if (typeof payload !== "string") continue;
+    const seq = extractQueueSeq(payload);
+    const key = seq === null ? "?" : String(seq);
+    bySeq[key] = (bySeq[key] ?? 0) + 1;
+    const createdAt = typeof r === "object" ? Number(r?.created_at_ms ?? 0) : 0;
+    const age = createdAt > 0 ? Math.max(0, nowMs - createdAt) : 0;
+    if (age > oldestAgeMs) oldestAgeMs = age;
+    if (createdAt > 0 && nowMs - createdAt > maxAgeMs) stale += 1;
+  }
+  const total = Object.values(bySeq).reduce((a, b) => a + b, 0);
+  return { total, stale, bySeq, oldestAgeMs };
+}
+const STALL_MIN_BACKLOG = 10; // 积压 ≥10 行＝连续多批无人接（正常 writerHeld 期 1–3 行内消化，误报线留余量）
+const STALL_MIN_AGE_MS = 24 * 3_600_000; // 最旧行 ≥24h（任务侧 A10=1h，24h 前的批必已终态）
+function judgeConsumptionStall(backlog, { minBacklog = STALL_MIN_BACKLOG, minAgeMs = STALL_MIN_AGE_MS } = {}) {
+  // 「疑似未消费」判据（左相 t-0421 他案三）：积压达量且最旧行超龄。只报疑似不定性关窗
+  // （池乙 t-0422 边界③）；降级安全向：行无时间戳（oldestAgeMs=0）不判停滞。
+  if (!backlog || backlog.total < minBacklog) return { stalled: false };
+  if (backlog.oldestAgeMs < minAgeMs) return { stalled: false };
+  return {
+    stalled: true,
+    reason: `疑似未消费：队列积压 ${backlog.total} 条（最旧 ${Math.round(backlog.oldestAgeMs / 3_600_000)}h）——目标席可能失能（乙'消费证据），催办会自动跟进，建议人工复核`,
+  };
+}
 async function codexQueueAlreadyQueued(threadId, cue) {
   const seqAnchor = codexQueueSeqAnchor(cue);
   if (!seqAnchor || !nodeSqlite) return null; // 无锚/无 sqlite 模块 → 降级照投
   try {
-    const db = new nodeSqlite.DatabaseSync(path.join(os.homedir(), ".codex", "queue_1.sqlite"), { readOnly: true });
-    try {
-      // 全局查重（不限 thread——t-0359 续弹：discover 在多 rollout 间漂移（11-25 旧 thread 01a21210
-      // 也匹配 cwd），按 thread 查重会被换位绕过再积一份。seq 全局单调递增，同 seq 批次重投面唯一，
-      // 全局查重无误伤面；旧 thread 未消费积压恰好也是「该批次尚未被消费」的真证据。
-      const rows = db.prepare("SELECT payload_json FROM queued_items").all();
-      return codexQueueHit(rows.map((r) => r.payload_json), seqAnchor);
-    } finally { db.close(); }
+    // 全局查重（不限 thread——t-0359 续弹：discover 在多 rollout 间漂移（11-25 旧 thread 01a21210
+    // 也匹配 cwd），按 thread 查重会被换位绕过再积一份。seq 全局单调递增，同 seq 批次重投面唯一，
+    // 全局查重无误伤面；旧 thread 未消费积压恰好也是「该批次尚未被消费」的真证据。
+    const rows = await codexQueueRows();
+    return codexQueueHit(rows.map((r) => r.payload_json), seqAnchor);
   } catch { return null; } // 锁超时/schema 漂移 → 降级照投
 }
 
 async function deliverCodex(seat, threadId, cue) {
   const queued = await codexQueueAlreadyQueued(threadId, cue);
-  if (queued > 0) return `thread=${threadId}（queue 防重：同 seq 已在队列 ${queued} 份未消费，本轮跳过入队——t-0359 洪水治理）`;
+  if (queued > 0) {
+    // 乙'消费证据（2026-12-03 御批「批准」）：跳过入队时顺带清点全队列——积压达量且最旧行超龄＝
+    // 目标席疑似失能，summary 行如实报（不定性关窗；值守器日志可见）。清点失败不拦投递。
+    let stallNote = "";
+    try {
+      const stall = judgeConsumptionStall(backlogBySeq(await codexQueueRows(), Date.now()));
+      if (stall.stalled) stallNote = ` ⚠ ${stall.reason}`;
+    } catch { /* 清点失败不拦投递 */ }
+    return `thread=${threadId}（queue 防重：同 seq 已在队列 ${queued} 份未消费，本轮跳过入队——t-0359 洪水治理）${stallNote}`;
+  }
   // Windows spawnSync("codex") ENOENT（npm shim 是 .cmd）——直调 node+codex.js 实体；async spawn（甲 P2：防事件循环僵死）
   // codexJs 平台解析（win=%APPDATA%/npm；POSIX=npm root -g 动态探测——2026-12-01 Linux 小排，考据卷①）
   const codexJs = codexJsPath();

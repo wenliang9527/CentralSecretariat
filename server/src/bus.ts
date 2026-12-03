@@ -168,6 +168,8 @@ export interface Runtime {
   chainNudgeTimeoutMs: number;
   /** 批 1b（v4 §3.6）：催办间隔下限 ms（≥3 分钟，config.chain_nudge_interval_ms 可配） */
   chainNudgeIntervalMs: number;
+  /** 甲案（2026-12-03 御批「批准」）：定向单催办阈值 ms（建单后 30 分钟无人接手，config.directed_nudge_timeout_ms 可配） */
+  directedNudgeTimeoutMs: number;
   ws: Map<string, WorkspaceCtx>;
   reconcileWarnings: string[];
   /** 启动期诊断告警条数上界（t-0370：load() 收尾定标——reconcileWarnings[0, n) 即启动期重建诊断行，
@@ -576,6 +578,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     chainToSidTimeoutMs: (() => { const v = cfgLoad.cfg.chain_to_sid_timeout_ms; return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainToSidTimeoutMs; })(),
     chainNudgeTimeoutMs: (() => { const v = cfgLoad.cfg.chain_nudge_timeout_ms; return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeTimeoutMs; })(),
     chainNudgeIntervalMs: (() => { const v = cfgLoad.cfg.chain_nudge_interval_ms; return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeIntervalMs; })(),
+    directedNudgeTimeoutMs: (() => { const v = cfgLoad.cfg.directed_nudge_timeout_ms; return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.directedNudgeTimeoutMs; })(),
     ws: new Map(),
     reconcileWarnings: st.dutyMigration.lines.map((l) => `P-0 迁移：${l}`),
     startupWarnCount: 0, // load() 收尾定标（见 Runtime 字段注）
@@ -792,6 +795,10 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       ...(partial.chain_owner !== undefined ? { chain_owner: partial.chain_owner } : {}),
       ...(partial.chain_via !== undefined ? { chain_via: partial.chain_via } : {}),
       ...(partial.chain !== undefined ? { chain: partial.chain } : {}),
+      // t-0391 P2 续（2026-12-03 acc-61③ 钓出的既有潜伏 bug）：lease_notice 审计标记**签名收了、
+      // 构造漏 spread**——盘上行顶层键恒缺，重放恢复全靠 payload 兜底（:applyEventToTasks 先读顶层
+      // 再读 payload）才没炸；按注释所载「顶层恒在」不变量补齐。
+      ...(partial.lease_notice !== undefined ? { lease_notice: partial.lease_notice } : {}),
       workspace_root: ctx.root,
       kind: partial.kind,
       ...(partial.payload !== undefined ? { payload: partial.payload } : {}),
@@ -863,6 +870,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     { const v = cl.cfg.chain_to_sid_timeout_ms; rt.chainToSidTimeoutMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainToSidTimeoutMs; }
     { const v = cl.cfg.chain_nudge_timeout_ms; rt.chainNudgeTimeoutMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeTimeoutMs; }
     { const v = cl.cfg.chain_nudge_interval_ms; rt.chainNudgeIntervalMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeIntervalMs; }
+    { const v = cl.cfg.directed_nudge_timeout_ms; rt.directedNudgeTimeoutMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.directedNudgeTimeoutMs; }
     rt.seq = new GlobalSeq(path.join(home, "seq.json"));
     rt.hooks = new HooksLog(home, opts.hooksOpts);
     const seen = new Set<string>();
@@ -1201,6 +1209,58 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
               });
             }
           }
+          // 甲案受众修正（2026-12-03 常政御批「批准」，左相 t-0421 P1-3）：断租通报单给**派单方**——
+          // 受方死/忙时「报给受方＝报给死者」（通知面受众写死受方的结构性洞），派方得知晓断租以便复核
+          // 改派。system/自派（delegator=system 或 =prevOwner）不建；与受方通知单同构（nudge+lease_notice
+          // 双标记——分账/撤销面/告警①豁免全沿用），TTL 15min 自灭，每源单恰一张（按 delegatee 去重）。
+          const noticeToDelegator = task.delegator !== "system" && task.delegator !== prevOwner ? task.delegator : undefined;
+          if (
+            noticeToDelegator !== undefined &&
+            ![...ctx.tasks.values()].some((t) => t.nudge === true && t.lease_notice === true && t.parent_id === task.task_id && t.delegatee === noticeToDelegator && !isTerminal(t.status))
+          ) {
+            const delegatorIntent = `【断租通报】你派给 ${prevOwner} 的 ${task.task_id} 租约已断（已通知原持有者重领），任务回 ready——长时间无人重领可复核改派或撤单`;
+            let dNoticeId = rt.seq.nextTaskId();
+            while (ctx.tasks.has(dNoticeId)) dNoticeId = rt.seq.nextTaskId();
+            const dNoticeTask: Task = {
+              task_id: dNoticeId,
+              workspace_root: ctx.root,
+              parent_id: task.task_id, // 撤销/溯源面同款（①c-撤销面按 nudge===true + parent_id 撤）
+              depth: task.depth,
+              status: "ready",
+              intent: delegatorIntent,
+              delegator: "system",
+              delegatee: noticeToDelegator,
+              lease_epoch: 0,
+              active_files: [],
+              ttl: DEFAULTS.nudgeTtlMs, // 15min 自灭——通报是提醒非待办（与受方通知单同款口径）
+              created_at: rt.isoNow(),
+              last_activity_ms: nowFn(),
+              nudge_clock_at: nowFn(),
+              owner_history: [],
+              artifacts: [],
+              nudge: true,
+              lease_notice: true,
+              schema_version: SCHEMA_VERSION,
+            };
+            ctx.tasks.set(dNoticeId, dNoticeTask);
+            emit(ctx, {
+              kind: "task.created",
+              agent_id: "system",
+              task_id: dNoticeId,
+              lease_notice: true, // 审计标记走事件顶层（同受方通知单纪律——payload 会外置，顶层恒在）
+              payload: {
+                intent: delegatorIntent,
+                to: noticeToDelegator,
+                ttl_ms: DEFAULTS.nudgeTtlMs,
+                depth: task.depth,
+                parent_id: task.task_id,
+                nudge: true,
+                lease_notice: true,
+                lease_notice_kind: "delegator", // 与受方通知单（缺省＝holder）区分的审计键
+                nudge_source: task.task_id,
+              },
+            });
+          }
           continue;
         }
         // ①b 批 1（v4 §3.3.5 to_sid 时限降级）：链单在 ready 且带 to_sid、超时无人认领 → 分级降级。
@@ -1232,8 +1292,9 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
             continue;
           }
         }
-        // ①c 批 1b（自主链 v4 §3.6 自动催办）：链内自愈的机器动作。触发面＝**链内单**（chain 在飞，
-        // 含首单与接续单）建单后未认领或断租后未重领满 5 分钟（可配 chain_nudge_timeout_ms）；
+        // ①c 批 1b（自主链 v4 §3.6 自动催办）：链内自愈的机器动作。触发面＝**链内单与定向单**（甲案
+        // 扩面 2026-12-03，见下方扩面注；chain 在飞含首单与接续单）建单后未认领或断租后未重领满
+        // 5 分钟（链面可配 chain_nudge_timeout_ms，定向面 directed_nudge_timeout_ms 默认 30min）；
         // 三闸＝每单 ≤2 次＋间隔 ≥3 分钟（chain_nudge_interval_ms）＋忙席不打扰（受方持有其他租约
         // 时顺延下一窗口——催了也白催还添噪声，v4 P2-1 真账 15 单等待期过半受方在忙）。催办单：
         // created 行记 system＋顶层 nudge:true，**不带 chain/chain_owner**（不继承链豁免——宰相层
@@ -1244,7 +1305,14 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
         // ①b chain_redirect 刷新**——旧基 last_activity_ms 被 ①b 每次 emit 刷掉，带 to_sid 链单
         // 首次催办实测延到 18min，检单 §三 P2-3）；「原持有者会话」真据＝last_holder_sid（scan ①
         // 清 holder_sid 前抄存）→ holder_sid（历史在飞残值）→ chain.owner_sid（开链人会话兜底）。
-        if (!task.nudge && task.chain !== undefined && (task.status === "ready" || task.status === "claimed" || task.status === "working")) {
+        // 甲案扩面（2026-12-03 常政御批「批准」承左相 t-0421 他案一）：①c 从链单扩到**定向单**——
+        // 超时无人接手的自愈全套（催办/撤销/忙席顺延/预算分账）现成，放开闸即复用；阈值独立 30min
+        // （rt.directedNudgeTimeoutMs，可配 directed_nudge_timeout_ms）；另加「每受方同时在飞定向催办
+        // ≤2」防洪水闸（DEFAULTS.directedNudgeMaxInflightPerSeat——非链定向单占比 384/403，无上限＝
+        // 受方被催办淹没）。系统单（delegator=system）与断租通知单不催。
+        if (!task.nudge && task.lease_notice !== true && (task.chain !== undefined || (task.delegatee !== undefined && task.delegator !== "system")) && (task.status === "ready" || task.status === "claimed" || task.status === "working")) {
+          const isChain = task.chain !== undefined;
+          const nudgeTimeoutMs = isChain ? rt.chainNudgeTimeoutMs : rt.directedNudgeTimeoutMs;
           const claimedNow = task.lease_owner !== undefined && task.lease_owner !== "";
           // 催办计时基准（t-0205 修）：nudge_clock_at＝建单时刻（claim 时重置清空，见 opClaim）或断租
           // 转 ready 时刻（scan ①）或断点让出时刻（opProgress→blocked 段借道）——都是「无人接手起算」
@@ -1252,9 +1320,14 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
           // ＝不催活跃单）。
           const idleBase = claimedNow ? (task.lease_expires ?? now) : (task.nudge_clock_at ?? task.last_activity_ms);
           const idleMs = now - idleBase;
-          if (idleMs > rt.chainNudgeTimeoutMs) {
+          if (idleMs > nudgeTimeoutMs) {
+            // 每受方同时在飞定向催办 ≤2（甲案防洪水闸——只闸定向面；链面沿用「每源单 1 张在飞」不变）
+            const seatCapOk =
+              isChain ||
+              [...ctx.tasks.values()].filter((t) => t.nudge === true && t.lease_notice !== true && t.parent_id !== task.task_id && t.delegatee === task.delegatee && !isTerminal(t.status)).length <
+                DEFAULTS.directedNudgeMaxInflightPerSeat;
             const inflightNudges = [...ctx.tasks.values()].filter((t) => t.nudge === true && t.lease_notice !== true && t.parent_id === task.task_id && !isTerminal(t.status)); // P1-1(t-0391)：断租通知单分账，不占链催办配额
-            if (inflightNudges.length === 0) {
+            if (seatCapOk && inflightNudges.length === 0) {
               const doneNudges = [...ctx.tasks.values()].filter((t) => t.nudge === true && t.lease_notice !== true && t.parent_id === task.task_id); // 同上分账
               const nudgedCount = doneNudges.length;
               const lastAt = doneNudges.reduce((mx, t) => Math.max(mx, t.last_activity_ms), 0);
@@ -1273,7 +1346,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
                   let nudgeToSid: string | undefined;
                   const brokeLease = claimedNow || task.last_holder_sid !== undefined;
                   const candidateSid = claimedNow
-                    ? (task.holder_sid !== undefined ? task.holder_sid : (task.chain.owner_sid !== undefined ? task.chain.owner_sid : undefined))
+                    ? (task.holder_sid !== undefined ? task.holder_sid : (task.chain !== undefined && task.chain.owner_sid !== undefined ? task.chain.owner_sid : undefined))
                     : task.last_holder_sid;
                   const live = candidateSid !== undefined && (rt.duty.duty.some((d) => d.session_id === candidateSid) || listPools(rt.home).some((p2) => p2.occupancy.some((o) => o.session_id === candidateSid)));
                   if (live && candidateSid !== undefined) nudgeToSid = candidateSid;
@@ -1282,7 +1355,9 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
                   // delegator=system，受方照做必被拒：全史 2 次触发 2 次事故（t-0217/t-0219 真实回执在台账）。
                   // 新文案只教做得到的动作：认领接手／无法接手时勿操作等人工（急停能力不删——建单方/链主仍可 cancel，
                   // 只是催办文案不再向无权者提及；链主失联兜底＝stall_warnings 提醒面＋人工转达）。
-                  const nudgeIntent = `【催办】链单 ${task.task_id}（root ${task.chain.root_id}）${brokeLease ? "租约已断" : "建单后"}无人接手已超 ${Math.round(rt.chainNudgeTimeoutMs / 60000)} 分钟——请认领接手（认领后立即 bus_progress 起租；无法接手时勿操作，等待人工处置）；第 ${nudgedCount + 1}/${DEFAULTS.chainNudgeMaxPerTask} 次催办`;
+                  const nudgeIntent = task.chain !== undefined
+                    ? `【催办】链单 ${task.task_id}（root ${task.chain.root_id}）${brokeLease ? "租约已断" : "建单后"}无人接手已超 ${Math.round(nudgeTimeoutMs / 60000)} 分钟——请认领接手（认领后立即 bus_progress 起租；无法接手时勿操作，等待人工处置）；第 ${nudgedCount + 1}/${DEFAULTS.chainNudgeMaxPerTask} 次催办`
+                    : `【催办】定向单 ${task.task_id}（派单 ${task.delegator}）${brokeLease ? "租约已断" : "建单后"}无人接手已超 ${Math.round(nudgeTimeoutMs / 60000)} 分钟——请认领接手（认领后立即 bus_progress 起租；无法接手时勿操作，等待人工处置）；第 ${nudgedCount + 1}/${DEFAULTS.chainNudgeMaxPerTask} 次催办`;
                   let nudgeId = rt.seq.nextTaskId();
                   while (ctx.tasks.has(nudgeId)) nudgeId = rt.seq.nextTaskId();
                   const nudgeTask: Task = {
@@ -1323,7 +1398,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
                       parent_id: task.task_id,
                       nudge: true,
                       nudge_source: task.task_id,
-                      chain_root: task.chain.root_id,
+                      ...(task.chain !== undefined ? { chain_root: task.chain.root_id } : {}), // 甲案扩面：定向单无链根可带（省 payload 字节）
                     },
                   });
                 }
@@ -3094,10 +3169,18 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
         // ① ready 定向单无人认领（delegatee=本机、无租约持有者）
         // 批 1b（㉖）：催办单（nudge:true）不进告警①——催办本身就是机器动作，再告警＝自诉噪声
         if (t.nudge === true) continue;
-        if (t.status === "ready" && t.delegatee === p.agent_id && !t.lease_owner) {
+        if (t.status === "ready" && (t.delegatee === p.agent_id || t.delegator === p.agent_id) && !t.lease_owner) {
           const ageMs = nowMs - t.last_activity_ms;
           if (ageMs > DEFAULTS.unclaimedAlarmMs) {
-            out.push(`停滞告警：定向单 ${t.task_id} 已建 ${Math.round(ageMs / 60000)} 分钟无人认领（唤醒链疑似失效——查值守 automation/面板心跳/桥通道；A10 空闲回收剩约 ${Math.max(0, Math.round((t.ttl - ageMs) / 60000))} 分钟）`);
+            const remainMin = Math.max(0, Math.round((t.ttl - ageMs) / 60000));
+            // 甲案受众修正（2026-12-03 常政御批「批准」，左相 t-0421 P1-3）：告警①原受众写死受方——
+            // 受方死＝收件人死（「报给死者」结构性洞）。补派方视角：措辞「疑似未消费」不定性关窗
+            // （池乙 t-0422 边界③），动作面给派方可做的事（复核改派/撤单）。同 p 兼两角（自派）只出受方版。
+            if (t.delegator === p.agent_id && t.delegatee !== p.agent_id) {
+              out.push(`停滞告警：你派的定向单 ${t.task_id}（受方 ${t.delegatee}）已建 ${Math.round(ageMs / 60000)} 分钟疑似未消费——可复核改派或撤单（A10 回收剩约 ${remainMin} 分钟）`);
+            } else {
+              out.push(`停滞告警：定向单 ${t.task_id} 已建 ${Math.round(ageMs / 60000)} 分钟无人认领（唤醒链疑似失效——查值守 automation/面板心跳/桥通道；A10 空闲回收剩约 ${remainMin} 分钟）`);
+            }
           }
         }
         // ② 名下租约临期（claimed/working、剩余 < leaseExpireWarnMs）。受众＝**持有者与委派方**双视角：

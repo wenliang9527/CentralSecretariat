@@ -1,6 +1,6 @@
-# 验收矩阵索引（acc-1~60 · 51 卷）
+# 验收矩阵索引（acc-1~61 · 52 卷）
 
-> 机器生成（单丙 乙4，2026-12-03）：每卷＝一个验收主题。用例数＝**静态粗计**（按 `test(` 字面出现，含条件 skip 与注释内出现，合计 388）——**运行时总数以 `server npm test` 汇总为准**（365，2026-12-03 实测）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
+> 机器生成（单丙 乙4，2026-12-03；acc-61 行随甲案批补）：每卷＝一个验收主题。用例数＝**静态粗计**（`grep -rc "test(" tests/acceptance/*.test.ts`，2026-12-03 重算＝389，同串可复现；旧 388 系旧口径粗计不可复现，以本式为准）——**运行时总数以 `server npm test` 汇总为准**（368，2026-12-03 实测）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
 
 | 卷 | 首个用例主题 | 用例数 |
 |---|---|---|
@@ -55,3 +55,4 @@
 | [`acc-58.bootstrap-selfmint.test.ts`](acc-58.bootstrap-selfmint.test.ts) | 锚① 首铸：POST /bootstrap 无身份 → 200 铸新（hash-only 落盘＋tokens.json … | 8 |
 | [`acc-59.acceptance-task-field.test.ts`](acc-59.acceptance-task-field.test.ts) | 锚① 普通单 acceptance 落 task 面且 claim 投影可见（修复前：静默丢弃键不存在）… | 4 |
 | [`acc-60.with-seats.test.ts`](acc-60.with-seats.test.ts) | 样例编制生成校验… | 4 |
+| [`acc-61.directed-nudge.test.ts`](acc-61.directed-nudge.test.ts) | acc-61① 定向单 30min 催办＋阈值阶梯＋撤销面；②每受方在飞 ≤2 防洪水闸；③断租双通报＋emit 顶层 lease_notice 锚… | 3 |

@@ -380,16 +380,22 @@ test("acc-45㉕c：断租当场通知单 to_sid=原持有者会话（last_holder
   assert.equal(broke.status, "ready", "租约断点转 ready");
   assert.equal(broke.holder_sid, undefined, "holder_sid 已随租约清空（展示字段）");
   assert.equal(broke.last_holder_sid, sidB, "原持有者会话已抄存（last_holder_sid——旧码此真据永久丢失）");
-  // 断租通知单（#2）：scan① 同轮当场建，值守器投递面照投＝原 holder 当场收到（t-0365 盲窗场景止血）
+  // 断租双通报（#2＋甲案受众修正 2026-12-03 御批「批准」）：scan① 同轮当场建两张——受方通知单
+  // （原 holder 当场收到，t-0365 盲窗场景止血）＋派方通报单（「报给死者」洞的受众修正）
   const n1 = nudgeOf(rework.task_id);
-  assert.equal(n1.length, 1, "断租通知单当场已建（nudge 单同构，占 ①c 名额）");
-  assert.equal(n1[0]!.to_sid, sidB, "通知单 to_sid＝原租约持有者会话（live 会话降级选择序同 ①c——t-0205 P1-2 主断言由通知单承载）");
-  assert.match(n1[0]!.intent, /断租通知/, "意图标注断租成因");
-  assert.match(n1[0]!.intent, /重新认领/, "文案教做得到的动作（A-2 文案修同规：不提急停）");
-  assert.equal(n1[0]!.delegatee, "B", "通知单受方＝原 holder（prevOwner）");
-  // created 行 payload 落账（to_sid 真据随行＋lease_notice 审计标记）
+  assert.equal(n1.length, 2, "断租双通报当场建（受方通知单＋派方通报单）");
+  const holderNotice = n1.find((t) => t.delegatee === "B")!;
+  const delegatorNotice = n1.find((t) => t.delegatee !== "B")!;
+  assert.equal(holderNotice.to_sid, sidB, "通知单 to_sid＝原租约持有者会话（live 会话降级选择序同 ①c——t-0205 P1-2 主断言由通知单承载）");
+  assert.match(holderNotice.intent, /断租通知/, "意图标注断租成因");
+  assert.match(holderNotice.intent, /重新认领/, "文案教做得到的动作（A-2 文案修同规：不提急停）");
+  assert.match(delegatorNotice.intent, /断租通报/, "派方通报单在（受众修正）");
+  assert.equal(delegatorNotice.to_sid, undefined, "派方通报不带 to_sid（agent 级投递）");
+  assert.equal(holderNotice.delegatee, "B", "通知单受方＝原 holder（prevOwner）");
+  // created 行 payload 落账（to_sid 真据随行＋lease_notice 审计标记——顶层标记自 acc-61③ 钓出
+  // emit 构造漏 spread 后已修，甲案批顺带断言）
   const raw = fs.readFileSync(path.join(WS(), ".agent-bus", "events.jsonl"), "utf8");
-  const createdRows = raw.split("\n").filter((l) => l.includes('"task.created"') && l.includes(n1[0]!.task_id)).map((l) => JSON.parse(l));
+  const createdRows = raw.split("\n").filter((l) => l.includes('"task.created"') && l.includes(holderNotice.task_id)).map((l) => JSON.parse(l));
   assert.equal(createdRows[0]?.payload?.to_sid, sidB, "created 行 payload.to_sid 落原持有者会话");
   assert.equal(createdRows[0]?.payload?.lease_notice, true, "payload.lease_notice 审计标记（与 ①c 链催办单同机制面、不同触发点）");
   // ①c 名额分账（左相 t-0391 P1-1 修，2026-12-01）：通知单 lease_notice 分账后不占链催办 2 次配额——
@@ -402,8 +408,11 @@ test("acc-45㉕c：断租当场通知单 to_sid=原持有者会话（last_holder
   env.advance(30_000); // ①c 计时基（断租时刻）已过 5min → 催办兜底照常建
   env.rt.scan();
   const n2 = nudgeOf(rework.task_id).filter((t) => t.status === "ready");
-  assert.equal(n2.length, 2, "通知单＋催办单并存（P1-1 修：分账后 ①c 配额不被通知单吃掉）");
+  // 甲案受众修正后三分账并存：受方通知单＋派方通报单＋①c 催办单（通报/通知 lease_notice 分账，
+  // ①c 配额不被吃掉——nudge 计数三件套互不挤占）
+  assert.equal(n2.length, 3, "通知单＋通报单＋催办单三分账并存（P1-1 修：分账后 ①c 配额不被通知单吃掉）");
   assert.ok(n2.some((t) => /断租通知/.test(t.intent)), "通知单在（当场提醒面）");
+  assert.ok(n2.some((t) => /断租通报/.test(t.intent)), "派方通报单在（受众修正面）");
   assert.ok(n2.some((t) => /催办/.test(t.intent) && /租约已断/.test(t.intent)), "催办单兜底在（链单 2 次配额完整——首催时限回 300s 口径）");
 });
 

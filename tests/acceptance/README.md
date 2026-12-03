@@ -1,6 +1,6 @@
 # 验收矩阵索引（acc-1~61 · 52 卷）
 
-> 机器生成（单丙 乙4，2026-12-03；acc-61 行随甲案批补）：每卷＝一个验收主题。用例数＝**静态粗计**（`grep -rc "test(" tests/acceptance/*.test.ts`，2026-12-03 重算＝391（宽松 grep；严格 ^s*test( 口径 347——两口径并存须注明用哪个，本行式子为准））——**运行时总数以 `server npm test` 汇总为准**（370，2026-12-03 实测；静态数与运行时数天然不等＝helpers/注参形态差异，勿再互改）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
+> 机器生成（单丙 乙4，2026-12-03；acc-61 行随甲案批补）：每卷＝一个验收主题。用例数＝**静态粗计**（`grep -rc "test(" tests/acceptance/*.test.ts`，2026-12-03 拆分窗二收尾重算＝391（宽松 grep 本行式子为准；严格 ^s*test( 口径 347 并存注明——两口径天然不等勿互改））——**运行时总数以 `server npm test` 汇总为准**（370，2026-12-03 实测；静态数与运行时数天然不等＝helpers/注参形态差异，勿再互改）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
 
 | 卷 | 首个用例主题 | 用例数 |
 |---|---|---|
@@ -11,14 +11,14 @@
 | [`acc-14.delegate-name.test.ts`](acc-14.delegate-name.test.ts) | P1-B①：task.created 的 payload.to 记录解析后的 agent_id（事件级审计面零变化）… | 3 |
 | [`acc-15.delegated-summary.test.ts`](acc-15.delegated-summary.test.ts) | N1：委派方 detail 档 delegated_updates.done[].summary ＝ 台账 80B 截断 | 1 |
 | [`acc-16.session-dim.test.ts`](acc-16.session-dim.test.ts) | P2-a 双 schema 一致性：tools.ts 与 shim.mjs 工具名＋参数键集合完全相同（含 as_tag… | 17 |
-| [`acc-17.fingerprint.test.ts`](acc-17.fingerprint.test.ts) | B1-a 指纹稳定：同源码连续多次计算必须同值（否则每次启动都像变了）… | 8 |
+| [`acc-17.fingerprint.test.ts`](acc-17.fingerprint.test.ts) | B1-a 指纹稳定：同源码连续多次计算必须同值（否则每次启动都像变了）… | 9 |
 | [`acc-18.discipline.test.ts`](acc-18.discipline.test.ts) | B2-1 D1 分拣标记：非 E 级任务缺 [分拣:] 必须报 RED 并列出 offenders… | 9 |
 | [`acc-19.snapshot-slim.test.ts`](acc-19.snapshot-slim.test.ts) | B3-1 列表粒度：tree 不含详情字段（这是瘦身的实质）… | 5 |
 | [`acc-20.duty-pollution.test.ts`](acc-20.duty-pollution.test.ts) | B5-1 loadDutyState：P1 有当值 → source=p1，并提示 P2 未启用… | 6 |
 | [`acc-21.etag-coverage.test.ts`](acc-21.etag-coverage.test.ts) | B3/P1 ETag 覆盖：/snapshot 与 /court 必须回 ETag，且带 If-None-Match 得… | 4 |
 | [`acc-22.duty-workspace.test.ts`](acc-22.duty-workspace.test.ts) | W-a1 normDutyEntry 白名单存住 session_id/workspace/acting（t-0036 … | 11 |
 | [`acc-23.p0-duty-migration.test.ts`](acc-23.p0-duty-migration.test.ts) | P-0 断言 1/9：迁移字段存活——bridge_seen_at 原样、superseded_at→at、supers… | 6 |
-| [`acc-24.pool.test.ts`](acc-24.pool.test.ts) | 池 1：惰性铸池＋领席——5 席模板落盘、occupancy 入池文件、回执 seal=pool（不进 duty.jso… | 21 |
+| [`acc-24.pool.test.ts`](acc-24.pool.test.ts) | 池 1：惰性铸池＋领席——5 席模板落盘、occupancy 入池文件、回执 seal=pool（不进 duty.jso… | 18 |
 | [`acc-25.p0-replay-rebuild.test.ts`](acc-25.p0-replay-rebuild.test.ts) | P0 修复：硬杀形态（不 close＋删快照）→ 启动重放重建任务态＋payload 水合＋对账告警… | 2 |
 | [`acc-25.resolution.test.ts`](acc-25.resolution.test.ts) | resolveWorkspace 纯函数：G2 带分隔符排除——server 型嵌套子根被排除选父根… | 12 |
 | [`acc-26.p0-remediation.test.ts`](acc-26.p0-remediation.test.ts) | 处置1·修一般三格：fresh 单第三人 claim 拒／委派方放行／lease 过期回 ready 后他人可接手… | 12 |
@@ -26,7 +26,7 @@
 | [`acc-28.lease-digest.test.ts`](acc-28.lease-digest.test.ts) | ①claim lease_ms：task.lease_ms 落任务＋盘上 claim payload 本体断言（审计锚）… | 13 |
 | [`acc-31.delegate-session-stamp.test.ts`](acc-31.delegate-session-stamp.test.ts) | t-0157①：显式 as_tag 委派——行带 session_tag＋session_id（sessionOfTag… | 3 |
 | [`acc-32.digest-caps.test.ts`](acc-32.digest-caps.test.ts) | token P0：delegated_updates 超 30 条封顶取最新＋truncated 标记；游标独立推进… | 2 |
-| [`acc-33.stall-warnings.test.ts`](acc-33.stall-warnings.test.ts) | 停滞告警①：名下 ready 定向单超 10 分钟无人认领 → stall_warnings；新鲜单不告警… | 3 |
+| [`acc-33.stall-warnings.test.ts`](acc-33.stall-warnings.test.ts) | 停滞告警①：名下 ready 定向单超 10 分钟无人认领 → stall_warnings；新鲜单不告警… | 4 |
 | [`acc-34.session-id-all-events.test.ts`](acc-34.session-id-all-events.test.ts) | P-s3-a：全链五事件 session_id 各归各（created=委派方会话；claimed/progress/c… | 3 |
 | [`acc-35.token-budget.test.ts`](acc-35.token-budget.test.ts) | 预算门：典型单任务场景 DT ≤2048B、SK ≤1024B（防 digest 面蠕变——token P1-5）… | 5 |
 | [`acc-36.tag-fastpath-session-gate.test.ts`](acc-36.tag-fastpath-session-gate.test.ts) | P-s3-b：同席被另一会话接印（occupancy sid 更新）后，旧会话持同 tag 操作在飞任务被拦… | 6 |
@@ -47,12 +47,12 @@
 | [`acc-50.sensitive-takeover-gate.test.ts`](acc-50.sensitive-takeover-gate.test.ts) | acc-50①：建单闸——intent 命中敏感门拒建（field/hit/御批指引三锚）… | 23 |
 | [`acc-50.watch-enroll.test.ts`](acc-50.watch-enroll.test.ts) | acc-50① 成功登记：合法参数写入清单（原子写产物在场）… | 4 |
 | [`acc-51.needs-you-ws-warn.test.ts`](acc-51.needs-you-ws-warn.test.ts) | acc-51①：blocked 单进相关方视角的 needs_you.blocked（委派方可见）… | 6 |
-| [`acc-52.review-tier-gate.test.ts`](acc-52.review-tier-gate.test.ts) | acc-52①a：intent 带 [复核:L1] 缺 review_tier → 建单拒，回显正确带法… | 18 |
+| [`acc-52.review-tier-gate.test.ts`](acc-52.review-tier-gate.test.ts) | acc-52①a：intent 带 [复核:L1] 缺 review_tier → 建单拒，回显正确带法… | 17 |
 | [`acc-53.warn-one-shot.test.ts`](acc-53.warn-one-shot.test.ts) | acc-53①：分界定标——startupWarnCount ＝ 启动期诊断条目数（定标点摆错即红）… | 18 |
-| [`acc-54.presence.test.ts`](acc-54.presence.test.ts) | acc-54① presence:true 附全员三态：busy(在飞>0)／active(last_seen<onli… | 3 |
+| [`acc-54.presence.test.ts`](acc-54.presence.test.ts) | acc-54① presence:true 附全员三态：busy(在飞>0)／active(last_seen<onli… | 4 |
 | [`acc-56.payload-digest-gc.test.ts`](acc-56.payload-digest-gc.test.ts) | acc-56①：终态 payload GC 前固化对账摘要（digest_type=terminal＋summary_h… | 2 |
 | [`acc-57.token-hash-issued.test.ts`](acc-57.token-hash-issued.test.ts) | 锚① 新签发 hash-only 落盘：issued 无 token 键、明文进 tokens.json、hash 同源… | 6 |
 | [`acc-58.bootstrap-selfmint.test.ts`](acc-58.bootstrap-selfmint.test.ts) | 锚① 首铸：POST /bootstrap 无身份 → 200 铸新（hash-only 落盘＋tokens.json … | 8 |
 | [`acc-59.acceptance-task-field.test.ts`](acc-59.acceptance-task-field.test.ts) | 锚① 普通单 acceptance 落 task 面且 claim 投影可见（修复前：静默丢弃键不存在）… | 4 |
 | [`acc-60.with-seats.test.ts`](acc-60.with-seats.test.ts) | 样例编制生成校验… | 4 |
-| [`acc-61.directed-nudge.test.ts`](acc-61.directed-nudge.test.ts) | acc-61① 定向单 30min 催办＋阈值阶梯＋撤销面；②每受方在飞 ≤2 防洪水闸；③断租双通报＋emit 顶层 lease_notice 锚… | 3 |
+| [`acc-61.directed-nudge.test.ts`](acc-61.directed-nudge.test.ts) | acc-61① 定向单 30min 催办＋阈值阶梯＋撤销面；②每受方在飞 ≤2 防洪水闸；③断租双通报＋emit 顶层 lease_notice 锚… | 4 |

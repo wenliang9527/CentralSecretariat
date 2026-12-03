@@ -129,6 +129,9 @@ function installWin() {
   const r = spawnSync("schtasks", ["/create", "/tn", WIN_TASK, "/tr", action, "/sc", "minute", "/mo", "5", "/f"], { encoding: "utf8", timeout: 30_000, windowsHide: true });
   if (r.status !== 0) throw new Error(`schtasks create 失败（exit=${r.status}）：${(r.stderr ?? r.stdout ?? "").slice(0, 200)}`);
   console.log(`[watch-guard] 已注册 schtasks「${WIN_TASK}」（每 5 分钟，当前用户级；动作包 VBS 隐藏壳，不弹窗）`);
+  // lessons §25 注册面改名课：install 顺带查杀已知旧名残留（11-26 手动注册「cs-watch-guard」；幂等无害）
+  const legacy = spawnSync("schtasks", ["/delete", "/tn", "cs-watch-guard", "/f"], { encoding: "utf8", timeout: 30_000, windowsHide: true });
+  if (legacy.status === 0) console.log(`[watch-guard] 顺手清了旧名残留任务「cs-watch-guard」`);
 }
 
 function uninstallWin() {

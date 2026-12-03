@@ -1,6 +1,6 @@
 // seats.test.mjs — 席位清单校验 V0–V10 + 「编制未知」降级（M-A / t-0025）
 //
-// 提案：docs/席位清单化与新工作区建军提案-v1.md §1 校验表、§6 第 7/8 条
+// 提案：docs/席位清单化与新工作区设分堂提案-v1.md（立项时称「建军」） §1 校验表、§6 第 7/8 条
 // 每条规则各一条合成数据用例（验收要求），降级行为另设专测。
 import test from "node:test";
 import assert from "node:assert/strict";

@@ -23,6 +23,14 @@
 // ~·http)／占位符(<>)／通配与命令模板(*{}$())／命令选项(- 开头)／相对导航(./ ../)。
 // **docs/archive/ 历史卷整域豁免**——历史卷按当时实况记录，不按现役文件面追杀（「留根活链」
 // 同理的「历史卷不追杀」；左相 t-0409 实测 archive 38 条属此类，强面存量集中在 docs 根与仓根层）。
+//
+// 四批扩面（2026-12-03 左相 t-0420 回检①建议·承 P1-1 课）：markdown 相对链接按**源卷自身目录**
+// 解析判存——源域＝docs 根层（docs/ 直接子文件）＋tests 全层 .md（此前面只认 docs/ 前缀引用与
+// 反引号仓路径，卷内相对写法 ](archive/…) ](acceptance/…) 全仓 135 条出扫描面＝盲区；盲区不撒谎
+// 但也不看守，本面补上）。判据照渲染语义：path.resolve(源卷目录, 目标) 实存即活——docs/-前缀
+// 写法从 docs 根层卷内出发解析为 docs/docs/…（P1-1 同型病根），本面如实判死，不吃「留根活链」
+// 宽口径（那是对根层 README 的）。archive 域豁免（源卷在 docs/archive/ 不扫，同「历史卷不追杀」）；
+// 快照树整面跳过（子集裁件索引＝过程件投影，左相 t-0420 回检④，同仓路径面待遇）。
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -115,6 +123,13 @@ const EXEMPT_REPO = new Set([
   "docs/堂议意见-下一阶段优化方向-左相-20261130.md→export/oss-snapshot", // 已删重建件（12-01 收尾删旧树），意见卷如实留痕
 ]);
 
+// ——四批扩面状态：markdown 相对链接按源卷目录解析（docs 根层＋tests 层）——
+const deadRel = [];
+let checkedRel = 0;
+// 第四面豁免白名单（「文件→目标」粒度，登记须带缘由注；首跑清点 2026-12-03）——
+// 引语/示例代码等非活链形态若被误捕在此登记。
+const EXEMPT_REL = new Set([]);
+
 const reportMode = process.argv.includes("--report");
 const snapshotMode =
   process.argv.includes("--snapshot") || fs.existsSync(path.join(ROOT, ".agent-bus-snapshot"));
@@ -167,6 +182,41 @@ for (const file of allMd) {
   }
 }
 
+// ——第四面主循环：docs 根层＋tests 全层，markdown 相对链接按源卷自身目录解析——
+if (!snapshotMode) {
+  const docsRootMd = fs
+    .readdirSync(docsDir)
+    .filter((n) => n.endsWith(".md"))
+    .map((n) => path.join(docsDir, n));
+  const testsMd = walkMd(path.join(ROOT, "tests"));
+  const relLinkRe = /\]\(([^)\s]+)\)/g;
+  for (const file of [...docsRootMd, ...testsMd]) {
+    const relPath = path.relative(ROOT, file).replaceAll("\\", "/");
+    let text = "";
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    for (const m of text
+      .replace(/```[\s\S]*?```/g, "\n") // 剥围栏代码块（内文非活链——引语/错误形态原文如实不判，t-0420 回检②同款）
+      .replace(/`[^`\n]*`/g, "″") // 剥行内代码段（同上；占位符防相邻拼接成假链）
+      .matchAll(relLinkRe)) {
+      const target = m[1];
+      if (/^(https?:|mailto:|#|[A-Za-z]:[\\/]|~|\/)/i.test(target)) continue; // 外链／纯锚／绝对路径（盘符·~·Unix 根）
+      if (target.includes("…") || target.includes("...")) continue; // 省略写法（示例代码形态）
+      if (target.startsWith("<")) continue; // <> 尖括号形态
+      checkedRel += 1;
+      const bare = target.split("#")[0]; // 剥页内锚
+      if (!bare) continue;
+      if (!fs.existsSync(path.resolve(path.dirname(file), bare))) {
+        const key = `${relPath}→${target}`;
+        if (!EXEMPT_REL.has(key)) deadRel.push({ from: relPath, ref: target });
+      }
+    }
+  }
+}
+
 // 去重（同引用多处报一次足以定位）
 const seen = new Set();
 const uniq = dead.filter((d) => {
@@ -185,22 +235,36 @@ const uniqRepo = deadRepo.filter((d) => {
   return true;
 });
 
+// 第四面去重（同引用多处报一次）
+const seenRel = new Set();
+const uniqRel = deadRel.filter((d) => {
+  const k = `${d.from}→${d.ref}`;
+  if (seenRel.has(k)) return false;
+  seenRel.add(k);
+  return true;
+});
+
 if (reportMode) {
-  console.log(`[report] docs 面 ${checked} 引用（死 ${uniq.length}）｜仓路径面 ${checkedRepo} 候选（死 ${uniqRepo.length}）`);
+  console.log(`[report] docs 面 ${checked} 引用（死 ${uniq.length}）｜仓路径面 ${checkedRepo} 候选（死 ${uniqRepo.length}）｜相对链接面 ${checkedRel} 条（死 ${uniqRel.length}）`);
   for (const d of uniqRepo) console.log(`  [repo] ${d.from} → ${d.ref}`);
-  process.exit(uniq.length === 0 ? 0 : 1);
+  for (const d of uniqRel) console.log(`  [rel] ${d.from} → ${d.ref}`);
+  process.exit(uniq.length === 0 && uniqRepo.length === 0 && uniqRel.length === 0 ? 0 : 1);
 }
 
-if (uniq.length === 0 && uniqRepo.length === 0) {
-  console.log(`✓ docs 死链扫描：${checked} 处 .md 引用＋${checkedRepo} 处仓路径引用全活（双位基准面＋反引号仓路径面）`);
+if (uniq.length === 0 && uniqRepo.length === 0 && uniqRel.length === 0) {
+  console.log(`✓ docs 死链扫描：${checked} 处 .md 引用＋${checkedRepo} 处仓路径引用＋${checkedRel} 处相对链接全活（双位基准面＋反引号仓路径面＋相对链接面）`);
   process.exit(0);
 }
-console.log(`✗ docs 死链扫描：docs 面 ${uniq.length} 处（查 ${checked}）＋仓路径面 ${uniqRepo.length} 处（查 ${checkedRepo}）：`);
+console.log(`✗ docs 死链扫描：docs 面 ${uniq.length} 处（查 ${checked}）＋仓路径面 ${uniqRepo.length} 处（查 ${checkedRepo}）＋相对链接面 ${uniqRel.length} 处（查 ${checkedRel}）：`);
 for (const d of uniq.slice(0, 100)) {
   console.log(`  ${d.from} → ${d.ref}`);
 }
 for (const d of uniqRepo.slice(0, 100)) {
   console.log(`  [repo] ${d.from} → ${d.ref}`);
 }
-if (uniq.length > 100 || uniqRepo.length > 100) console.log(`  …等 ${uniq.length + uniqRepo.length} 处`);
+for (const d of uniqRel.slice(0, 100)) {
+  console.log(`  [rel] ${d.from} → ${d.ref}`);
+}
+if (uniq.length > 100 || uniqRepo.length > 100 || uniqRel.length > 100)
+  console.log(`  …等 ${uniq.length + uniqRepo.length + uniqRel.length} 处`);
 process.exit(1);

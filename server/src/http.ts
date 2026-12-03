@@ -6,9 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createMcpHandler, McpServer, type AuthInfo } from "@modelcontextprotocol/server";
 import { toNodeHandler, localhostHostValidation, localhostOriginValidation } from "@modelcontextprotocol/node";
-import { z } from "zod";
 import {
-  DEFAULTS,
   SCHEMA_VERSION,
   acquireBusLock,
   releaseBusLock,
@@ -36,7 +34,6 @@ const CODE_HASH = codeFingerprint();
 // ---------------------------------------------------------------------------
 
 let runtime: Runtime | null = null;
-let server: http.Server | null = null;
 let boundPort = 0;
 let scanTimer: NodeJS.Timeout | null = null;
 
@@ -291,7 +288,6 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
     srv.once("error", reject);
     srv.listen(boundPort, "127.0.0.1", () => resolve()); // 只绑 127.0.0.1（§4）
   });
-  server = srv;
 
   // 30s 扫描定时器（lease 回收 / 空闲 TTL；不依赖有人 poll）
   scanTimer = setInterval(() => {
@@ -317,7 +313,6 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
       srv.closeIdleConnections?.(); // keep-alive/半开连接不阻塞关停
       srv.closeAllConnections?.();
       await new Promise<void>((resolve) => srv.close(() => resolve()));
-      server = null;
       runtime = null;
     },
   };

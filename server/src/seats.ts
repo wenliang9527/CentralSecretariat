@@ -13,7 +13,6 @@
 // ── V2/V9 查 `issued[].name`（封号），不是 `agent_id`（t-0025 踩过的坑，钉死）──
 import fs from "node:fs";
 import path from "node:path";
-import { loadPrincipals } from "./store.js";
 
 /** 读 JSON 并剥 BOM（PowerShell 5.1 UTF8 会写 BOM——同面板 readJsonNoBom 的理由） */
 function readJsonNoBom(file: string): unknown {

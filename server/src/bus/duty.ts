@@ -6,7 +6,7 @@
 import { listPools, normalizePoolWsKey } from "../pool.js";
 import { normalizeWorkspaceRoot } from "../workspace.js";
 import { BusError } from "./sensitive-gate.js";
-import type { Runtime, WorkspaceCtx } from "../bus.js";
+import type { Runtime } from "../bus.js";
 import type { Principal } from "../store.js";
 
 /** duty/池双源 sessionTag → sid。duty 先（宰相层语义）；池按 workspace_key 归一过滤（scoped 优先，

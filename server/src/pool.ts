@@ -17,7 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { SCHEMA_VERSION, writeJsonAtomic } from "./store.js";
+import { writeJsonAtomic } from "./store.js";
 import { normalizeWorkspaceRoot } from "./workspace.js";
 
 export const POOL_SCHEMA_VERSION = 1;

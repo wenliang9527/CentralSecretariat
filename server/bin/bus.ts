@@ -9,7 +9,7 @@ import { readJson, loadConfig, loadPrincipals, loadWorkspacesFile, readJsonl, re
 import { mintPrincipal, snippetFor, writeMarkedSection } from "../src/deploy.js";
 import { printStaticPaths, checkRuntime, homeOf } from "../src/doctor.js";
 import { normalizeWorkspaceRoot } from "../src/workspace.js";
-import { loadPool, listPools, poolPathOf } from "../src/pool.js";
+import { listPools, poolPathOf } from "../src/pool.js";
 
 const VERSION = "0.1.0";
 
@@ -379,7 +379,6 @@ function cmdLog(home: string, argv: string[]): void {
       workspace: { type: "string" },
     },
   });
-  const since = values.since ? Number(values.since) : 0;
   const asJson = values.json === true;
   const registry = loadWorkspacesFile(home);
   const filterWs = values.workspace;

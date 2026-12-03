@@ -1,7 +1,6 @@
 // store.ts — JSONL 追加、快照、重放去重、截断行容忍、全局 seq、分段轮转 / 台账 / watermark（§3.8）
 // 铁律（S-c）：事件流与台账 append 不 fsync；仅 state.json / seq.json / segments.json temp+rename 时 fsync。
 import fs from "node:fs";
-import fsp from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { gzip, gunzip } from "node:zlib";
@@ -1097,9 +1096,8 @@ export class HooksLog {
       return;
     }
     if (size < this.maxBytes) return;
-    let fd: number;
     try {
-      fd = fs.openSync(this.rotatingMarker, "wx"); // 抢占轮转权
+      fs.openSync(this.rotatingMarker, "wx"); // 抢占轮转权（句柄未 close＝既有泄漏面，2026-12-03 挂账另立修单，本单只消告警）
     } catch {
       return; // 别的进程在滚：继续 append
     }

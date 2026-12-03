@@ -48,8 +48,6 @@ import {
   } from "./store.js";
 import type { SeatsModel } from "./seats.js";
 import { normalizeWorkspaceRoot, resolveWorkspace, type WorkspaceResolutionResult } from "./workspace.js";
-import { listPools } from "./pool.js";
-import { BusError, sensitiveGateHitOf, sensitiveHitOf } from "./bus/sensitive-gate.js";
 import { wireSkeletonOps } from "./bus/ops-skeleton.js";
 import { wireWorkspace } from "./bus/workspace.js";
 import { wireLeaseGates } from "./bus/lease-gates.js";
@@ -90,9 +88,10 @@ export function watchCoverageOf(home: string, wsKey: string): { status: "enrolle
   return keys.includes(want) ? { status: "enrolled", ...(ts !== undefined ? { reported_at: ts } : {}) } : { status: "uncovered", ...(ts !== undefined ? { reported_at: ts } : {}) };
 }
 
-import { isTerminal, stableJsonOf, toForwardSlash, toPublicTask, type TaskPublic } from "./bus/util.js";
-import { assembleChainIntent, chainInflightOf, countFindings, ctxOfTask, existingLinkOf, isChainLink, validateCompleteChainArgs, validateDelegateChainArgs } from "./bus/chain.js";
-import { availableTagsOf, sidRecordConflictHint } from "./bus/duty.js";
+import { BusError } from "./bus/sensitive-gate.js";
+import { existingLinkOf } from "./bus/chain.js";
+import { isTerminal, stableJsonOf, type TaskPublic } from "./bus/util.js";
+import { sidRecordConflictHint } from "./bus/duty.js";
 
 // —— B 级拆分 B1（2026-11-28，拟案 v2 §1.4）：顶层纯件迁 bus/sensitive-gate.ts·bus/skill.ts·bus/util.ts ——
 // 对外符号经 re-export 保持原 import 面零变化（tests/acceptance/helpers.ts:7、tools.ts:8、http.ts 取用面不动）；
@@ -101,7 +100,6 @@ export { BusError, ERROR_CODES, SENSITIVE_PATTERNS_EN, SENSITIVE_PATTERNS_ZH, se
 export { isTerminal, stableJsonOf, toForwardSlash, toPublicTask, type TaskPublic } from "./bus/util.js";
 // —— B3（2026-11-28）：闸面域软提醒族迁 bus/gates.ts（原闭包 private，仅内部 import 不 re-export；
 // nudge* 原闭包 rt 引用改显式 rt2 首参，调用方传 rt 行为等价）
-import { chainGateTagOf, nudgeReviewIntentWarning, nudgeReviewTierTagWarning, nudgeTierVerdictWarning, parseChainGateLine, pushAggregateWarning, REVIEW_TAG_GATE_RE } from "./bus/gates.js";
 
 // ---------------------------------------------------------------------------
 // 运行时
@@ -518,7 +516,6 @@ export interface CheckoutResult {
 export function createRuntime(opts: RuntimeOptions = {}): Runtime {
   const home = opts.home ?? path.join(process.env["AGENT_BUS_HOME"] ?? process.env["USERPROFILE"] ?? process.env["HOME"] ?? ".", ".agent-bus");
   const nowFn = opts.now ?? (() => Date.now());
-  const crashPoint = opts.crashPoint ?? null;
   // —— B2（拟案 v2 §1.4，2026-11-28）：闭包可变态显式化 ——
   // recon 实况：状态主体本就在 rt/ctx 对象上（workspaces Map 在 rt、tasks Map 在 WorkspaceCtx），
   // 真闭包可变态仅此四件（dutyMigration/dutyMtime/principalsMtime/crashAfterEvent）——收拢为
@@ -727,15 +724,15 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
 
   // ---- workspace 注册/解析＋租约三闸（拆分步 2/5：bus/workspace.ts＋bus/lease-gates.ts）----
   workspaceOps = wireWorkspace({ home, nowFn, rt, ix, streamOpts: opts.streamOpts });
-  const { displayRootOf, registerWorkspace, observe, systemPrincipal, close, resolveAndObserve } = workspaceOps;
+  const { displayRootOf, registerWorkspace, observe, systemPrincipal, resolveAndObserve } = workspaceOps;
   gatesOps = wireLeaseGates({ rt });
   const { findTaskFor, checkLeaseForWrite, checkLeaseOwnerEpoch, checkLeaseSession } = gatesOps;
 
   skeletonOps = wireSkeletonOps({ rt, nowFn, sha256Local, resolveAndObserve, watchCoverageOf });
-  const { presenceRows, opStatus, countPending, collectHolding, visibleWarningsOf, stallWarningsOf, needsYouOf, delegatedInflightOf, buildSK, computeGlobalWatermark, objectizeLedgerRows } = skeletonOps;
+  const { opStatus, buildSK, computeGlobalWatermark } = skeletonOps;
   // ---- 当值/池面五 op（拆分步 3/5：bus/ops-duty.ts——deps 收 skeletonOps.buildSK，wire 序在后）----
   const dutyOps = wireOpsDuty({ rt, nowFn, ix, resolveAndObserve, buildSK });
-  const { emitActivated, emitReleased, inferAsTagIfSingle, sealShortName, dateStampOf, nextTagSuffix, generateTag, opSeats, opLeaseTable, opPoolCheckin, opCheckin, opCheckout } = dutyOps;
+  const { inferAsTagIfSingle, opSeats, opLeaseTable, opCheckin, opCheckout } = dutyOps;
   // ---- 事件热路径三件（拆分步 5/5：bus/events.ts）——wire 在 duty 后、task/delegate 前：
   // finishTerminal→spawnChainLink 真双向经转发箭头解（细案 §三 v2「延迟 getter/回填」形态——
   // 箭头体运行期引用 delegateOps 解构 const，TS 延迟求值不报）----
@@ -750,7 +747,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
   const taskOps = wireOpsTask({ rt, nowFn, ix, resolveAndObserve, buildSK, findTaskFor, checkLeaseForWrite, checkLeaseOwnerEpoch, checkLeaseSession, inferAsTagIfSingle });
   const { opClaim, opProgress, opComplete, opFail, opCancel } = taskOps;
   const delegateOps = wireOpsDelegate({ rt, nowFn, ix, resolveAndObserve, buildSK, emit, inferAsTagIfSingle });
-  const { sidOfTag, spawnChainLink, opDelegate } = delegateOps;
+  const { spawnChainLink, opDelegate } = delegateOps;
   // ---- scan 四块值守子逻辑（拆分步 7：bus/maintenance.ts）——wire 在 events 后（直收 emit/
   // finishTerminal 实体引用，无 ix() 舱口需求——装配序约束只在 ops-task）＋ workspaceOps 的
   // systemPrincipal。命令函数（有副作用），返回值只表达控制流；应用顺序在 scan 主循环。----

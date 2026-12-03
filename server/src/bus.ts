@@ -50,7 +50,7 @@ import {
   type WorkspacesFile,
   TASK_TERMINAL_STATUSES,
 } from "./store.js";
-import { loadSeatsModel, type NormalizedSeat, type SeatsModel } from "./seats.js";
+import type { SeatsModel } from "./seats.js";
 import { normalizeWorkspaceRoot, resolveWorkspace, type WorkspaceResolutionResult } from "./workspace.js";
 import {
   loadPool,
@@ -63,7 +63,6 @@ import {
   type PoolFile,
 } from "./pool.js";
 import { BusError, imperialApprovalOf, sensitiveGateHitOf, sensitiveHitOf } from "./bus/sensitive-gate.js";
-import { skillBlockFor } from "./bus/skill.js";
 import { wireSkeletonOps } from "./bus/ops-skeleton.js";
 import { wireWorkspace } from "./bus/workspace.js";
 import { wireLeaseGates } from "./bus/lease-gates.js";
@@ -2214,14 +2213,6 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     }
     return { ok: true, task_id: task.task_id, cancelled, already_cancelled: false, state_digest: buildSK(p, [ctx.key]) };
   }
-
-  // ===========================================================================
-  // 点卯制 P2 · 当值三工具（提案 §5.1）＋ as_tag 校验链（§5.2）
-  // 并发性定案（参议复审 §2.4）：单实例＋业务操作同步执行 ⇒ 进程内无竞态；跨进程由
-  // bus.lock 保证单实例（它是启动锁非操作锁，不作 checkin 互斥用）
-  // ===========================================================================
-
-
 
 
   function applyEventToTasks(ctx: WorkspaceCtx, ev: BusEvent): void {

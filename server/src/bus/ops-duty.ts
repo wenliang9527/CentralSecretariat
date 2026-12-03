@@ -40,6 +40,11 @@ export interface OpsDutyDeps {
 
 export function wireOpsDuty(deps: OpsDutyDeps) {
   const { rt, nowFn, ix, resolveAndObserve, buildSK } = deps;
+  // ===========================================================================
+  // 点卯制 P2 · 当值三工具（提案 §5.1）＋ as_tag 校验链（§5.2）
+  // 并发性定案（参议复审 §2.4）：单实例＋业务操作同步执行 ⇒ 进程内无竞态；跨进程由
+  // bus.lock 保证单实例（它是启动锁非操作锁，不作 checkin 互斥用）
+  // ===========================================================================
   /** 项目本位 v1.1 批⑤：点卯＝激活留痕（project.activated）——面板 G-idle 折叠/展开有据
    *  （keyuser 2026-11-19 实测：激活无痕 → 面板误判休眠支部）。工作区无法定位＝不落（不猜）；
    *  留痕失败不阻断点卯（fail-open）。 */

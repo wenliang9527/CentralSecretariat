@@ -1,7 +1,8 @@
 // ops-skeleton.ts — 骨架档投影面（bus.ts 拆分步 1/5，2026-12-03 常政旨下两窗·窗一）
 //
 // 一句话：bus_status 的 DT/SK 双载体＋presence 投影＋停滞/告警/Needs-you 各面——**只读投影为主**
-// （opStatus 含两处写：续租 bus.ts:1651 与 cursor 落盘 :1753——不迁出，随函数体整体搬）。
+// （opStatus 含两处写：opStatus 内「续租」段与「cursor 推进＋savePrincipals」段——不迁出，随函数体整体搬；
+//  行号引用不写死——拆分后行号即烂，本仓口径＝文件:函数名）。
 //
 // factory 注入纪律（细案 §三 v2）：deps 解构出的名字与原闭包标识符**逐一同名**——13 个函数体
 // 从 bus.ts 逐字搬出、零逻辑变更（diff 审读判据：搬动行可机械分辨）；行为零变化由
@@ -41,6 +42,12 @@ export interface SkeletonDeps {
 
 export function wireSkeletonOps(deps: SkeletonDeps) {
   const { rt, nowFn, sha256Local, resolveAndObserve, watchCoverageOf } = deps;
+  /** 在场投影（2026-12-01 常政批「总线没有标志嘛？谁在忙，谁在干活，谁在线」）：全员三态行。
+   *  数据源①last_seen_ms——requirePrincipal/verifyBearer 每个总线工具调用刷新（tools.ts:479 +
+   *  http.ts:299，内存权威，opStatus 落盘 principals.json）；数据②名下在飞＝任务表 lease_owner
+   *  计数（claimed/working 未终态，与租约续约遍历同判据）。state＝busy(在飞>0)／active(last_seen
+   *  <onlineWindowMs)／idle／unknown(从未活动)。仅 presence:true 显式携带（默认省略＝零预算增量，
+   *  acc-35 门口径不变）。 */
   function presenceRows(): NonNullable<StatusResult["presence"]> {
     const now = nowFn();
     const inflightBy = new Map<string, number>();

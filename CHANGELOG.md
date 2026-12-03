@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- **codex Stop hook 25/25 零触发根因修复（2026-12-03 P2-3 考据，常政旨「实机补信任或加 bypass 验证」）**：主因＝事件表键大小写——`[[hooks.stop]]` 小写是 serde 未知键（HookEventsToml rename 精确驼峰 "Stop"，events 层无 deny）被静默丢弃，**钩子自 2026-11-27 装上从未被 codex 执行过**（11-27 hook-state 阄＝合成线程手工验脚本，非真触发；桌面日志全窗零评估记录）；信任闸真实存在为第二道门（trusted_hash 落 hooks.state，/hooks 审查；本机两代 global-state 零 trust 键＝左相候选因成立但非主因）。修复＝**系统层 managed 通道** `C:\ProgramData\OpenAI\Codex\hooks.json`（policy 信任免审，桌面唯一免人工 UI 出路）＋绝对 node 路径（桌面进程 where node 退出 1）＋config.toml 死块迁墓志＋脚本回注键 `additional_context`→`additionalContext`（E6 实锚蛇形被判 Failed）。七轮 exec 活体实验定谳（E1–E7，正形＋bypass 端到端证通）；桌面重开窗后生效（进程启动时定格钩子源）。考据卷 考据卷-codex-Stop-hook零触发-右相-20261203.md（内部过程卷，不随开源快照）；lessons §27 续课。
 - **emit 顶层 lease_notice 键构造缺失（2026-12-03 acc-61③ 钓出的既有潜伏 bug）**：`emit()` 签名收 `lease_notice` 但 ev 构造体漏 spread——盘上行顶层键自 t-0391 P2 落地起恒缺，「事件顶层恒在」不变量名存实亡（重放恢复靠 applyEventToTasks 的 payload 兜底分支才没炸）；补 spread 修复＋acc-45㉕c 顶层断言随行（lessons §27：签名接受的键加时必 grep 构造体、注释不变量要有锚测试咬）。
 - **值守圈桌面弹窗与值守器双实例（2026-12-03 右相运维批）**：schtasks 用户会话拉起裸 console 件必弹窗（`windowsHide` 管不住触发时刻；guard 退后 WT COM 嵌入窗残留——旧名 `cs-watch-guard` 与正名件并存每 5 分钟双弹窗）——install 动作包 VBS 隐藏壳（cs-daemons.vbs 同款，触发零窗）＋旧名残留清讫；bus-watch acquirePidLock「先读后写」TOCTOU（登录同秒多源竞争双开、孤儿照跑扫描循环＝重复投单；征兆＝心跳 pid 与 pid 文件不一致轮流跳）改 `openSync(wx)` 原子抢占＋死接管限三次；bus-tidy-weekly 同壳重注册（触发器周日 09:00 原样）；指南保活命令句更正（install 才注册）。lessons §25。
 - **值守静音缺口（394b977）**：claimedBusy 旧判据「claimed 行未终态」把断租原 holder 无限 ⏸（#2 通知单被自己的投递判据堵死）——改为该席视角最后状态分账（claim→lease_expired＝回池不 busy，重领打回）。

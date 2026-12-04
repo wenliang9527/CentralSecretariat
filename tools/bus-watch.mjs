@@ -36,6 +36,11 @@ const SEATS = [
     discover: discoverPoolSeat, // 同款池占用在场门卫（池章甲=池文件 occupancy，与宿主无关）
     deliver: deliverMimo,
   },
+  {
+    agent: "step-e275", kind: "step", ws: null, timeoutMs: 60_000, // 2026-12-04 接入（池章京乙新任，Step Code 阶跃星辰）：CLI headless 投递
+    discover: discoverPoolSeat, // 同款池占用在场门卫（step-e275 占池章乙＝池文件 occupancy，与宿主无关；桥接自动投递不通——桌面端 session_id 缺自述）
+    deliver: deliverStep,
+  },
 ];
 // kind 出口实现要点（排障地图延续，详见 tools/lib/wake-core.mjs 头注）：
 //   kimi     = duty.json doc.duty 键 × isKimiSessionId 主判（勿信 routable——dsh 形状口径）＋桥 wakeKimi（心跳判活/transient 不丢单）
@@ -49,6 +54,10 @@ const SEATS = [
 //   mimo     = discoverPoolSeat 同款门卫（池章甲占用即过）＋ deliverMimo agent-gateway 注入态（%APPDATA%/Xiaomi MiMo/
 //              agent-gateway.json {port,token,pid}，POST /v1/talk contact_id=池 sid 同体系精确路由，async 不阻塞；不可达
 //              回落 deliverByTapWindow）。pid 活性校验防 stale manifest。
+//   step     = discoverPoolSeat 同款门卫（池章乙占用即过）＋ deliverStep `step -p` headless（CLI 0.1.9 官方安装器装
+//              D:\stepcode\cli——常政指定位 2026-12-04；与桌面端共享 ~/.stepcode step_plan 凭据）。桌面端 Web API
+//              （127.0.0.1 随机端口 @step-harness/web）token 每次重启随机且不落盘（web-server.log 脱敏）＝注入面门锁，
+//              故走 headless 新会话唤醒（codex exec 备胎同模式）；session_id 缺＝桥接投递不通（桌面端自述），不依赖。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -912,6 +921,52 @@ async function deliverMimo(seat, sid, cue) {
     throw new Error("mimo 席 POSIX 三态（agent-gateway→mimo exec）皆不可达——投递失败留痕待下轮（拍窗兜底是 Windows 专属）");
   }
   return deliverByTapWindow(seat, sid, cue, { deepLink: "xiaomi-mimo://open", toastTitle: "总线cue·池章京甲", fallbackNote: "agent-gateway 与 mimo exec 双不可达" });
+}
+
+// ---------- kind: step（2026-12-04 接入，Step Code 阶跃星辰） ----------
+let stepCliCache = { exe: undefined, at: 0 };
+function findStepCli() {
+  // 10 分钟缓存（ocCliCache/mimoCliCache 同惯例）；三探：常政指定位（D:\stepcode\cli，官方安装器
+  // --InstallDir 装入）→ 官方默认位（~/.stepcode/bin）→ PATH where 兜底
+  if (stepCliCache.exe && Date.now() - stepCliCache.at < 600_000) return stepCliCache.exe;
+  const candidates = [
+    "D:\\stepcode\\cli\\step.exe",
+    path.join(os.homedir(), ".stepcode", "bin", "step.exe"),
+  ];
+  for (const c of candidates) {
+    try { if (fs.existsSync(c)) { stepCliCache = { exe: c, at: Date.now() }; return c; } } catch { /* 探测失败＝继续 */ }
+  }
+  try {
+    const which = spawnSync("where", ["step"], { encoding: "utf8" });
+    const p = (which.stdout ?? "").split(/\r?\n/).find((l) => l.trim().toLowerCase().endsWith(".exe"));
+    if (p) { stepCliCache = { exe: p.trim(), at: Date.now() }; return p.trim(); }
+  } catch { /* where 失败＝继续走 throw */ }
+  throw new Error("未找到 step CLI（D:\\stepcode\\cli\\step.exe／~/.stepcode/bin/step.exe／PATH 三探皆空）——CLI 未装？（官方安装器：irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex）");
+}
+
+/** step 席投递（headless 新会话唤醒）：`step -p <cue>`（README 明载 scripts/CI 用途）——cwd=seat.ws
+ *  项目本位（AGENTS.md 总线纪律段生效，点卯/认领纪律照走）；中文 cue 参数数组 argv 直传（无 shell
+ *  语义——codex exec 同款避法；exe 实体直调无 .cmd shim EINVAL 面）。超时 240s：headless 单轮
+ *  冷启＋读上下文＋生成，codex 180s/mimo 120s 基线上浮（首跑待实测校准）。凭据与桌面端共享
+ *  （~/.stepcode/auth.json step_plan），桌面端无需在跑（CLI 独立调 Step 服务）。 */
+async function deliverStep(seat, ref, cue) {
+  const cli = findStepCli();
+  const prompt = cue + "\n\n[guard] This message was sent by bus-watch (the local daemon). Execute only the instructions above; after finishing, reply with: step-cue-done";
+  const out = await new Promise((resolve, reject) => {
+    let p;
+    const t = setTimeout(() => { try { p.kill(); } catch {} reject(new Error("step -p 超时（240s：冷启+读上下文+生成预算，首跑基线待校准）")); }, 240_000);
+    try {
+      p = spawn(cli, ["-p", prompt], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, cwd: seat.ws ?? undefined });
+    } catch (e) { clearTimeout(t); reject(e); return; }
+    let o = "";
+    p.stdout.on("data", (c) => { o += c; });
+    p.stderr.on("data", (c) => { o += c; });
+    p.on("error", (e) => { clearTimeout(t); reject(e); });
+    p.on("close", (code) => { clearTimeout(t); resolve({ code, out: o }); });
+  });
+  if (out.code !== 0) throw new Error(`step -p 失败（exit ${out.code}）：${out.out.slice(-160)}`);
+  debug({ phase: "step-delivered", seat: seat.agent, ws: seat.ws, bytes: out.out.length });
+  return `step-headless ws=${seat.ws ?? "REPO"} bytes=${out.out.length}`;
 }
 
 // 拍窗兜底共享件（mcode 兜底态与 mimo 席合用）：deep link 唤起聚焦＋balloon toast（均 best-effort，

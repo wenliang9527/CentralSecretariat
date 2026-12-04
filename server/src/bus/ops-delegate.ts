@@ -392,25 +392,29 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
       ...(chainCfg !== null ? { chain: chainCfg } : {}),
       payload: { intent: args.intent, ...(args.context_ref !== undefined ? { context_ref: args.context_ref } : {}), ...(args.acceptance !== undefined && args.acceptance.length > 0 ? { acceptance: args.acceptance.slice() } : {}), to: target.agent_id, ...(targetSid !== undefined ? { to_sid: targetSid } : {}), ttl_ms: ttlMs, depth, ...(parentId !== undefined ? { parent_id: parentId } : {}), ...(args.cross_project === true ? { cross_project: true } : {}), ...(args.review_tier !== undefined ? { review_tier: args.review_tier } : {}), ...(args.verdict_required === true ? { verdict_required: true } : {}), ...(chainCfg !== null ? { chain: chainCfg } : {}) },
     });
-    // 派单面失位守卫（2026-12-04 常政批「批准」；判据三改——①质询「只能靠时间默认？不对吧」升检测级；
-    // ②裁「10 分钟没接单来判断比较合适」淘汰在线钟推断级（在线钟判「人活着」，人活着≠会接这张单）；
-    // ③补裁「没接单的前提是没有正在处理任务」——名下有 claimed/working 在飞＝他在干活、躺单只是排队，
-    // 不构成「不接单」证据，idle_queue 判据前置 !hasInflight）：
-    // **detected（检测级）**：target 在当值表（rt2.duty.duty）零活跃条目＝桥探活挂印闭环的死实锤面
-    // （桥侧 judgeDutyEntry 时间窗扳机→probe 探活→isConclusiveDeath("sessionNotFound") 定死→自动
-    // 挂印 superseded——duty 活跃表查无此人即「已证死」）；**idle_queue（单侧证据级，常政裁主判据）**：
-    // 目标名下无在飞在干活（!hasInflight）且存在 status==="ready" 未认领超 onlineWindowMs 的躺单
-    // （跨工作区全扫——池席跨项目接单场景），最老一张的 id＋躺龄附警告。**软警告不拒单**；内存遍历零 token。
+    // 派单面失位守卫（2026-12-04 常政批「批准」；判据四改——①质询「只能靠时间默认？不对吧」升检测级；
+    // ②裁「10 分钟没接单来判断比较合适」淘汰在线钟推断级；③补裁「没接单的前提是没有正在处理任务」
+    // 前置 !hasInflight；④左相 t-0436 L1 P1-1 修「池席恒假」：opPoolCheckin 只写 pool.occupancy 不写
+    // duty.duty（桥对池只报不清场＝池席 by construction 零 duty 条目）——原 detected 判据对池席恒触发
+    // 「已证死」、idle_queue 永不进入（现网 mimo/codex 实弹），修＝**在场判据双源** duty ∪ 池 occupancy
+    // （桥侧 judgeDutyEntry 早已双源，口径对齐）＋**idle_queue 扫面改目标 workspace_roots**（原 rt2.ws
+    // 全库扫＝跨工作区泄漏 task_id，违反 acc-47 暴露阶梯——池席跨项目，落点按目标的 roots 扫）：
+    // **detected（检测级）**：双源（duty ∪ 池 occupancy）查无此人＝桥探活挂印闭环的死实锤面
+    // （judgeDutyEntry 时间窗扳机→probe 探活→isConclusiveDeath("sessionNotFound") 定死→自动挂印）；
+    // **idle_queue（单侧证据级，常政裁主判据）**：目标名下无在飞在干活（!hasInflight）且其
+    // workspace_roots 范围内存在 status==="ready" 未认领超 onlineWindowMs 的躺单，最老一张 id＋躺龄
+    // 附警告。**软警告不拒单**；内存遍历零 token。
     let targetOfflineWarning: DelegateResult["target_offline_warning"];
     if (target !== undefined) {
-      const hasActiveDuty = rt2.duty.duty.some((d) => d.agent_id === target.agent_id);
-      if (!hasActiveDuty) {
+      const hasActivePresence = rt2.duty.duty.some((d) => d.agent_id === target.agent_id) || listPools(rt2.home).some((p2) => p2.occupancy.some((o) => o.agent_id === target.agent_id));
+      if (!hasActivePresence) {
         targetOfflineWarning = { agent_id: target.agent_id, level: "detected", reason: "no_active_duty" };
       } else {
         let hasInflight = false;
         const now = nowFn();
         let oldest: { task_id: string; ageMs: number } | undefined;
-        for (const c of rt2.ws.values()) {
+        const scopeCtxs = (target.workspace_roots ?? []).map((r) => rt2.ws.get(normalizeWorkspaceRoot(r).key)).filter((c): c is WorkspaceCtx => c !== undefined);
+        for (const c of scopeCtxs) {
           for (const t of c.tasks.values()) {
             if (t.delegatee !== target.agent_id) continue;
             if (t.status === "claimed" || t.status === "working") { hasInflight = true; break; }

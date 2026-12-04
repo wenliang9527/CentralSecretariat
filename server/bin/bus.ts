@@ -68,7 +68,7 @@ function printHelp(): void {
                                           预注册 principal 并输出配置片段（幂等）；--with-seats＝按刚铸身份
                                           生成过 V0–V10 校验的样例编制 ~/.agent-bus/seats.json（已有不覆盖）
   bus doctor [--check] [--full]           静态路径表 / 运行时校验 / --full＝只读全诊断（server·桥·面板·hook·台账，三档输出）
-  bus log [--since <seq>] [--all] [--json] [--workspace <root>]
+  bus log [--all] [--json] [--workspace <root>]（--since 已声明未实现，传了静默无效——左相 t-0436 P2-5 标注）
                                           聚合各工作区事件（--all 含归档段与台账）
   bus check-staged --files <a,b,c> [--workspace_root <root>]
                                           pre-commit 冲突检测（warn-only；BUS_STRICT=1 才拒绝）

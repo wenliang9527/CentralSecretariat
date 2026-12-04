@@ -13,7 +13,8 @@
 //   ③ 块首原位注释随块迁移，scan 原位留一行路标
 // deps 直收 emit/finishTerminal 实体引用（不走 ix() 舱口——本件 wire 在 events 之后，
 // 无 ops-task 的装配序约束；ops-task 走 ix() 系因其 wire 先于 events）。
-// 锚随迁 6 发（MUT-44-6/45-1/45-2/45-5/45-11/45-12——file 随迁 from 零改）；MUT-45-3 在
+// 锚随迁 6 发（MUT-44-6/45-1/45-2/45-5/45-11/45-12——from×to 双对齐：MUT-6 from 换反转后实际行＋
+// to 换语义等价变异体，45 五发 from 按新缩进对齐——「from 零改」初注不实，左相 t-0436 P2-2 纠）；MUT-45-3 在
 // ①c-撤销面段（每工作区一遍，非任务循环四块）留守 bus.ts 不迁。
 import { DEFAULTS, SCHEMA_VERSION } from "../store.js";
 import type { ChainInfo, ChainVia, EventKind, Principal, Task, TerminalStatus, VerdictFinding } from "../store.js";

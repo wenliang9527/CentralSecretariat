@@ -129,7 +129,6 @@ export interface RuntimeOptions {
   streamOpts?: { segmentSize?: number; activeSegments?: number };
   hooksOpts?: { maxBytes?: number; keep?: number };
   /** F-A11-1 崩溃注入点：终态事件 append 之后、台账 append 之前抛出 */
-  crashPoint?: "after-event-before-ledger" | null;
   onReconcileWarning?: (warnings: string[]) => void;
 }
 
@@ -410,13 +409,14 @@ export interface DelegateResult {
   ok: true;
   task_id: string;
   state_digest: SkeletonDigest;
-  /** 派单面失位守卫（2026-12-04 常政批——t-0427 蓝屏全席离场钓出投单零在场校验；判据两级，同日
-   * 按常政裁「10 分钟没接单来判断比较合适」改单侧）：**detected（检测级）**：to 的 agent_id 在
-   * 当值表（duty）零活跃条目＝桥探活挂印闭环（isConclusiveDeath("sessionNotFound")→自动挂印
+  /** 派单面失位守卫（2026-12-04 常政批——t-0427 蓝屏全席离场钓出投单零在场校验；判据两级，
+   * 同日按常政裁「10 分钟没接单来判断比较合适」改单侧；左相 t-0436 P1-1 修池席恒假——**检测
+   * 双源 duty ∪ 池 occupancy**）：**detected（检测级）**：to 的 agent_id 在双源（当值表＋池
+   * occupancy）零活跃条目＝桥探活挂印闭环（isConclusiveDeath("sessionNotFound")→自动挂印
    * superseded）的死实锤面；**idle_queue（单侧证据级）**：目标名下**无在飞在干活**（常政补裁
-   * 「没接单的前提是没有正在处理任务」——有 claimed/working＝躺单只是排队）且有超 onlineWindowMs
-   * 无人认领的躺单（「没接单」的直接事实——在线钟判「人活着」，单侧判「不接单」，后者才是派单成败
-   * 真证据，常政裁淘汰在线钟推断级）。**单照投不拒**（「提前派给将到场者」合法场景）；字段缺键
+   * 「没接单的前提是没有正在处理任务」——有 claimed/working＝躺单只是排队）且其 workspace_roots
+   * 范围内有超 onlineWindowMs 无人认领的躺单（「没接单」的直接事实——扫面按目标 roots 非全库，
+   * 防跨工作区泄漏 task_id）。**单照投不拒**（「提前派给将到场者」合法场景）；字段缺键
    * （旧数据）不判＝宁缺毋错。 */
   target_offline_warning?: { agent_id: string; level: "detected" | "idle_queue"; reason: "no_active_duty" | "unclaimed_backlog"; oldest_task_id?: string; oldest_unclaimed_ms?: number };
 }

@@ -47,10 +47,10 @@ const checkinB = (): void => {
     agent_id: "B",
   });
 };
-/** 直造一张派给 B 的躺单（status=ready 未认领，ageMs 可控——idle_queue 单侧证据） */
-const plantStaleTask = (ageMs: number): string => {
+/** 直造一张派给 B 的躺单（status=ready 未认领，ageMs 可控——idle_queue 单侧证据；wsRoot 缺省＝ws1） */
+const plantStaleTask = (ageMs: number, wsRoot?: string): string => {
   const now = env.rt.now();
-  const wsKey = WS().replaceAll("\\", "/").toLowerCase();
+  const wsKey = (wsRoot ?? WS()).replaceAll("\\", "/").toLowerCase();
   const ctx = env.rt.ws.get(wsKey)!;
   const id = `t-acc62-${Math.round(ageMs)}`;
   ctx.tasks.set(id, {
@@ -120,6 +120,28 @@ test("acc-62⑤ 当值在且名下无躺单 → 零警告（last_active_ms 缺�
   const res = env.rt.opDelegate(A, { to: "B", intent: "守卫锚：派给干净席位", workspace_root: WS() });
   assert.equal(res.ok, true);
   assert.equal(res.target_offline_warning, undefined);
+});
+
+test("acc-62⑦ 池席（左相 P1-1 修）：池点卯后 occupancy 在席 → 不判 detected；名下躺单超窗 → idle_queue 正常进入", () => {
+  env.rt.opCheckin(B, { seat: "池访客", workspace: WS() }); // 池点卯——只写 pool.occupancy 零 duty 条目（修前此处恒误判 detected「已证死」，现网 mimo/codex 实弹）
+  const res1 = env.rt.opDelegate(A, { to: "B", intent: "守卫锚：派给池席干净席", workspace_root: WS() });
+  assert.equal(res1.ok, true);
+  assert.equal(res1.target_offline_warning, undefined, "池 occupancy 命中双源 → 不判 detected（修前恒假）");
+  const staleId = plantStaleTask(700_000); // 池席名下躺单 11.6min
+  const res2 = env.rt.opDelegate(A, { to: "B", intent: "守卫锚：池席名下躺单", workspace_root: WS() });
+  assert.equal(res2.target_offline_warning!.level, "idle_queue", "单侧判据对池席正常进入（修前 else 分支永不达）");
+  assert.equal(res2.target_offline_warning!.oldest_task_id, staleId);
+});
+
+test("acc-62⑧ 跨区范围（左相 P2-1 修）：躺单在目标 workspace_roots 之外 → 不可见不泄漏（acc-47 暴露阶梯）", () => {
+  checkinB();
+  env.rt.join(A, env.ws("ws2")); // 注册 ws2 ctx（A 观测面；B 未 join ws2——B 的 workspace_roots 不含它）
+  const wsKey2 = env.ws("ws2").replaceAll("\\", "/").toLowerCase();
+  const leakId = plantStaleTask(700_000, env.ws("ws2")); // 躺单落在 ws2（目标范围外）
+  assert.equal(env.rt.ws.get(wsKey2)!.tasks.get(leakId)!.delegatee, "B", "躺单确在 ws2 且派给 B");
+  const res = env.rt.opDelegate(A, { to: "B", intent: "守卫锚：目标范围外躺单", workspace_root: WS() });
+  assert.equal(res.ok, true);
+  assert.equal(res.target_offline_warning, undefined, "B roots 外的躺单不进扫面（修前 rt2.ws 全库扫＝泄漏 oldest_task_id）");
 });
 
 test("acc-62⑥ 常政补裁：名下有在飞在干活（claimed）→ 躺单只是排队不判 idle_queue（没接单的前提是没有正在处理任务）", () => {

@@ -10,7 +10,17 @@
 0.x 阶段节奏：小功能 +0.1、修 +0.0.x，1.0 候 API 冻结。server 版本与 zcode 插件（bus-panel 等）
 版本轨道相互独立，不对齐。
 
-## [Unreleased]（2026-11-29 ~ 12-03 收账，待随首个发布版本归节）
+## [Unreleased]（2026-11-29 ~ 12-04 收账，待随首个发布版本归节）
+
+### Added
+
+- **派单面失位守卫（2026-12-04 常政批「批准」，t-0427 蓝屏全席离场钓出投单零在场校验；三裁演进 e1c4694）**：bus_delegate 返回附 `target_offline_warning` 软警告不拒单——`detected`（当值表∪池 occupancy 双源零活跃＝桥探活挂印闭环死实锤；初版只查 duty 对池席恒假，左相 t-0436 P1-1 修）＋`idle_queue`（名下无在飞在干活且有超 onlineWindowMs 躺单——常政裁「10 分钟没接单」单侧语义＋补裁「前提是没有正在处理任务」；nudge 单排除；扫面按目标 workspace_roots 防跨区泄漏 task_id，t-0436 P2-1 修）。acc-62 八用例＋mut-acc62 第七套变异锚＋看守 7/7。
+
+### Changed
+
+- **拆分步 7（957fbe1）**：bus.ts 1443→1142（-67.6% 自 3436 立项），scan 四块值守子逻辑抽 bus/maintenance.ts 命令函数（控制流反转三形边界；锚随迁 6 发 from×to 双对齐）；累计 bus/ 15 件。
+- **noUnusedLocals 清创（cb7e58b）**：tsconfig 开选项＋40 发 TS6133 清零（32 死 import/crashPoint 断线孤儿/http server 死句柄/bin --since 死参/store fd 改写——fd 轮转泄漏等三笔既有 bug 挂账另立）；re-export 出口面误删两名当场审读修复。
+- **检测基建盘点课（左相 t-0436 两教训入册）**：bus_progress 不收 lease_ms（静默丢参——长审单 claim 时传足或每 5min 真续）；检级单一律 verdict_required:true＋review_tier（三次同犯，裁决落不了台账）。
 
 ### Added
 

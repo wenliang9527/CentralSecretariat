@@ -392,15 +392,24 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
       ...(chainCfg !== null ? { chain: chainCfg } : {}),
       payload: { intent: args.intent, ...(args.context_ref !== undefined ? { context_ref: args.context_ref } : {}), ...(args.acceptance !== undefined && args.acceptance.length > 0 ? { acceptance: args.acceptance.slice() } : {}), to: target.agent_id, ...(targetSid !== undefined ? { to_sid: targetSid } : {}), ttl_ms: ttlMs, depth, ...(parentId !== undefined ? { parent_id: parentId } : {}), ...(args.cross_project === true ? { cross_project: true } : {}), ...(args.review_tier !== undefined ? { review_tier: args.review_tier } : {}), ...(args.verdict_required === true ? { verdict_required: true } : {}), ...(chainCfg !== null ? { chain: chainCfg } : {}) },
     });
-    // 派单面失位守卫（2026-12-04 常政批「批准」——t-0427 蓝屏全席离场钓出：bus_delegate 投单零
-    // 在场校验，判据源 last_active_ms（12-03 失位闸个体化产物）此处接线消费。**软警告不拒单**：
-    // 「提前派给将到场者」（跨时区/休息归来）是合法场景，派单方当场知情即可。阈值复用
-    // DEFAULTS.onlineWindowMs（在线判定现成键，store.ts:20）；last_active_ms 缺键（旧数据/从未
-    // 活动）不判＝宁缺毋错（12-03 失位闸同款原则）。
+    // 派单面失位守卫（2026-12-04 常政批「批准」；两级判据同日升——常政质询「只能靠时间默认？不对吧」）：
+    // **第二级 detected（检测）**：target 在当值表（rt2.duty.duty）零活跃条目＝桥探活挂印闭环的死
+    // 实锤面（桥侧 judgeDutyEntry 时间窗扳机→probe 探活→isConclusiveDeath("sessionNotFound")
+    // 定死→自动挂印 superseded——duty 活跃表查无此人即「已证死」，非时间推断）；**第一级 inferred
+    // （推断）**：当值条目在但 last_active_ms 超 onlineWindowMs（人挂着 tag 却久无动作——值守器
+    // 探活间隙的盲窗，时间扳机级）。**软警告不拒单**：「提前派给将到场者」合法；检测级零字段成本
+    // （duty 查询是内存遍历）；detected 时 last_active_ms 附带如实（有则带无则缺＝宁缺毋错）。
     let targetOfflineWarning: DelegateResult["target_offline_warning"];
-    if (target !== undefined && typeof target.last_active_ms === "number") {
-      const staleMs = nowFn() - target.last_active_ms;
-      if (staleMs > DEFAULTS.onlineWindowMs) targetOfflineWarning = { agent_id: target.agent_id, last_active_ms: target.last_active_ms, stale_ms: staleMs };
+    if (target !== undefined) {
+      const hasActiveDuty = rt2.duty.duty.some((d) => d.agent_id === target.agent_id);
+      if (!hasActiveDuty) {
+        targetOfflineWarning = typeof target.last_active_ms === "number"
+          ? { agent_id: target.agent_id, level: "detected", reason: "no_active_duty", last_active_ms: target.last_active_ms, stale_ms: nowFn() - target.last_active_ms }
+          : { agent_id: target.agent_id, level: "detected", reason: "no_active_duty" };
+      } else if (typeof target.last_active_ms === "number") {
+        const staleMs = nowFn() - target.last_active_ms;
+        if (staleMs > DEFAULTS.onlineWindowMs) targetOfflineWarning = { agent_id: target.agent_id, level: "inferred", reason: "stale_activity", last_active_ms: target.last_active_ms, stale_ms: staleMs };
+      }
     }
     return { ok: true, task_id: taskId, state_digest: buildSK(p, [ctx.key]), ...(targetOfflineWarning !== undefined ? { target_offline_warning: targetOfflineWarning } : {}) };
   }

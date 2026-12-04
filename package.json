@@ -1,0 +1,12 @@
+{
+  "name": "central-secretariat",
+  "private": true,
+  "description": "CentralSecretariat 多 IDE 协作总线——根级统一入口（各包依赖仍需在子目录安装）",
+  "scripts": {
+    "typecheck": "npm --prefix server run typecheck",
+    "test": "node tools/test-all.mjs",
+    "test:server": "npm --prefix server test",
+    "smoke": "node tools/smoke-fresh-install.mjs",
+    "docs:check": "node tools/scan-deadlinks.mjs --quiet"
+  }
+}

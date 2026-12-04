@@ -1,6 +1,6 @@
 # CI 真源在本仓（t-0345 件一）：本文件为 workflow 真源，tools/export-oss.mjs 导出快照时
-# 「本仓有则原样带过、无则不生成」。套件面与 tools/test-all.mjs 八行矩阵对齐：
-# server／wake-core／canary 自测／mimo-exec／docs 死链五套可跨平台；bridge/panel/zcode 面板
+# 「本仓有则原样带过、无则不生成」。跨平台安全子集与 tools/test-all.mjs 矩阵同源
+# （门面计数漂移由 facade-consistency 锚看守）；bridge/panel/zcode 面板
 # 为宿主插件套件，core 快照不含 plugins/ 目录——test-all 内建 skip 机制（目录不存在标 skip
 # 可见非 ✘），CI 面不强跑。bus-watch/canary 本体（读真 home）永不上 CI。
 name: ci
@@ -49,6 +49,8 @@ jobs:
         run: node --test tools/test-import-graph.mjs
       - name: doc-anchors（章程/SKILL 条文在场锚——文档纪律变异面看守，v1.12 拆分纪律）
         run: node --test tools/test-doc-anchors.mjs
+      - name: facade-consistency（门面数字一致性锚——外审 P0 制度化）
+        run: node --test tools/test-facade-consistency.mjs
       - name: docs-deadlinks（docs 死链扫描）
         run: node tools/scan-deadlinks.mjs --quiet
 
@@ -84,6 +86,8 @@ jobs:
         run: node --test tools/test-import-graph.mjs
       - name: doc-anchors（章程/SKILL 条文在场锚——文档纪律变异面看守，v1.12 拆分纪律）
         run: node --test tools/test-doc-anchors.mjs
+      - name: facade-consistency（门面数字一致性锚——外审 P0 制度化）
+        run: node --test tools/test-facade-consistency.mjs
       - name: codex-exec（codex exec 备胎纯函数）
         run: node --test tools/test-codex-exec.mjs
       - name: watch-seats（值守席位清单）

@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.13.4 — 2026-12-04（derive.js 拆分：1137→45 行门面＋六件抽模块）
+
+### 变更
+外审批拆分件③（常政旨「4567 排产」；右相自营——御史/池章京甲死位改派，立项卷 立项-外审批大文件拆分四件-20261204.md（内部过程卷，不随开源快照））：`src/derive.js`（1137 行）按域拆六件**字面搬运零行为变化**——`derive/core.js`（常量＋事件分类）／`derive/intent.js`（标记文法＋委托分级）／`derive/task-tree.js`（V1）／`derive/assertions.js`（§5.2 断言＋V3/V4/V5）／`derive/court.js`（V7 值房＋V6 起居注）／`derive/snapshot-core.js`（汇总快照＋投影＋纪律红绿灯）。**公共出口面原名单保全**（门面再出口）——`snapshot.js` 与 derive.test／derive-court.test 零改动；369/369 绿。
+
 ## 0.13.2 — 2026-11-23（#7 取色双源修：未选中卷名文字色自持）
 
 ### 变更

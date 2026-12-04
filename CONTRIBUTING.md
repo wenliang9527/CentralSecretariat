@@ -11,8 +11,15 @@
   node tools/smoke-fresh-install.mjs
   ```
 
-  10/10 过即环境就绪。它抓出的典型坑（`.bin/tsx` 在 Windows 是 bash shim、init 后
+  12/12 过即环境就绪。它抓出的典型坑（`.bin/tsx` 在 Windows 是 bash shim、init 后
   认证 401 等）都已修复在源里——你撞到的任何一步失败请优先报 issue。
+
+## 开发者阅读地图（四问速查）
+
+1. **第一次改代码前跑什么**：`cd server && npm install` → `npm run typecheck` → 改后 `npm test`（全矩阵；急验单文件见下节）。
+2. **一次 `bus_status` 请求经过哪些文件**：`server/src/shim.mjs`（stdio 壳＋自铸兜底）→ `http.ts`（HTTP/鉴权/bus.lock）→ `tools.ts`（schema 双载体）→ `bus.ts`（编排）→ `bus/ops-*.ts`（各工具实现）→ `store.ts`（台账/快照/seq）。
+3. **核心与宿主适配边界**：`server/src`＝总线核心；`packages/wake-core`＝唤醒候选纯函数层（桥/面板/hook 共用）；`plugins/*`＝宿主适配（桥/面板）；`tools/*`＝运维与测试（宿主形态 lib 在 `tools/lib/`）。
+4. **改哪必须跑哪**：写路径（`store.ts`/`bus.ts`）先读文件头铁律注释再跑全矩阵；池/当值/席位三域跑全矩阵（域间交叉断言，见「测试敏感区」）；唤醒链 → wake-core＋canary-wake＋ledger-stats；桥 → 桥套件；面板 → 面板套件＋bundle 哨兵。
 
 ## 仓布局
 
@@ -29,9 +36,12 @@
 一键全矩阵（含哨兵前置清障）：
 
 ```
-node tools/test-all.mjs          # 22 套件矩阵顺序跑，汇总退出码
+node tools/test-all.mjs          # 23 套件矩阵顺序跑，汇总退出码
 node tools/test-all.mjs --fail-fast   # 首败即停
 ```
+
+根 `package.json` 提供同一批入口的根级别名（转发 server/tools；各包依赖仍需子目录安装）：
+`npm test`（全矩阵）／`npm run typecheck`（tsc --noEmit）／`npm run smoke`／`npm run docs:check`。
 
 server 套件按文件单跑（改哪跑哪，免等全量 2.5 分钟；套件口径＝tsx --test 外引 `../tests/`）：
 
@@ -84,6 +94,9 @@ server 即可全矩阵。
 - 涉及新文档：同步 `docs/` 与根 README 导航；涉及新能力：CHANGELOG.md 的 Unreleased 段加行。
 - 新限制（使用者会撞的墙）：补进 [docs/已知限制.md](docs/已知限制.md)，现象/根因/绕行三段式。
 - 新建文档软规：每段一行、单行不超过 400 字；不折改存量卷，也不机器化校验此软规。
+- 注释两层化（外审 P1 窄版约定，2026-12-04）：**不变量/硬约束放句首**，历史出处（任务号/日期/
+  事故背景）放句尾括注或挪 lessons——新人扫读先见规则再见典故；文件头注首行保持「本文件管什么
+  ＋铁律」格式（store.ts/tools.ts 为基准样）。存量中段史注被变异锚/lessons 互引承重，不批量迁移。
 - 完成回报的 `result_ref` 只写主仓内已提交文件的路径；产物是提交的写提交号，不写工作树路径或目录（外审判读卷六②规约，2026-11-25）。只存事件流的回执在七天内落成主仓文件（`tools/recover-receipts.mjs` 可回捞）——外置载荷七日 GC 删时不留摘要（已知限制 #20）。
 
 ## README 维护者口径

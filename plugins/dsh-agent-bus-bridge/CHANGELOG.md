@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 1.2.1 — 2026-12-04
+
+**tick.js 拆分**（外审批拆分件②，常政旨「4567 排产」；右相自营——御史/池章京甲会话死位改派，立项卷 立项-外审批大文件拆分四件-20261204.md（内部过程卷，不随开源快照））：1027→763 行（-26%），四件抽模块**字面搬运零行为变化**——
+- `tick/busdirs.js`：ledgersOf＋busDirs 清单 diff（#5 热插拔全语义随迁）
+- `tick/routes.js`：dsh/kimi/zcode 三通道路由解算＋runtime 指纹去重日志
+- `tick/annotate.js`：P-s1 回报候选席位标注闭包
+- `tick/deliver.js`：tryDeliver×3＋P-s3 委派方直达路由＋M5/B5 恢复跃迁（channelState 模块单例语义不变）
+
+④⑤⑥ 通道投递体留守 tick.js（与共享局部 delivered/deferred/pending/预算紧耦合＝v1.12 限闸不拆）；R2 源码锚（normalizeWsKey 调用侧契约表达）留守面不受影响；桥 280/280 复跑绿。
+
 ## 1.2.0 — 2026-12-03
 
 **失位闸个体化**（挂账立件：门面外部审查汇总卷 §七「失位闸架空」，御史实证 2026-12-02）。

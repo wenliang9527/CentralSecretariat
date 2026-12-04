@@ -1,6 +1,6 @@
 {
   "name": "@wenliang9527/dsh-agent-bus-panel",
-  "version": "0.13.3",
+  "version": "0.13.4",
   "description": "agent-bus（CentralSecretariat 多 IDE 协作总线）只读观测面板：任务树、回放链校验、封驳链、纪律断言。编制来自全局席位清单 seats.json（V0–V10 机器校验 + 编制健康灯），清单不可用即「编制未知」不回落硬编码。零写盘、零凭据、零 token。",
   "type": "module",
   "license": "MIT",

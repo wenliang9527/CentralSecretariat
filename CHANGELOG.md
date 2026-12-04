@@ -14,6 +14,7 @@
 
 ### Added
 
+- **外审批·开发者入口与门面看守四件（2026-12-04 常政旨「1准按推荐的来／2可以／3准，4567 排产」）**：①根级统一入口 `package.json`（private，scripts 转发 server/tools：`test`／`typecheck`／`smoke`／`docs:check`；server 补 `typecheck` script——新人只记 `npm install/npm test/npm run typecheck`；OSS 导出清单随行收录 root package.json＋新测试件）；②门面数字一致性锚 `tools/test-facade-consistency.mjs` 进矩阵（第 23 套件）＋CI 双 job 行——engines/套件数/验收矩阵卷数·最大卷号全部从单真源**派生**断言门面同串（本锚红＝真源变了门面没跟上，修门面不修锚），史档（计划卷/archive/CHANGELOG 历史段）豁免——README 计数半改/五套件/Node≥20/冒烟 13-13 五连犯的制度化看守；③`test-all.mjs` 失败取证：spawnSync+inherit 改 spawn 捕获＋逐块转发（实时可见性保持＋400 行尾窗滑存），败套件输出尾窗随汇总重印——外审 P2「387/388 只见布尔不见断言」销账；④CONTRIBUTING 增开发者阅读地图（薄版四问：首跑什么/bus_status 链路/核心-宿主边界/改哪跑哪）＋注释两层化约定（不变量句首、史注句尾；server 头注 25 件扫描实证已合规零改码）。
 - **SECURITY 件·铸造开口开关＋身份吊销即时面（2026-12-04 常政旨「继续开工」，SECURITY §3 两处承诺销账）**：①`config.json` 新键 `bootstrap_enabled`（默认开＝向后兼容；`false` → `POST /bootstrap` 404 掩存在性，改配置免重启即生效——请求现读 config；非法类型安全向回落开＋报警防误配静默关断新人自铸通道；骨架档 config_flags 恒显 `bootstrap=off/on` 防静默关）——销「当前无开关，可在反代/防火墙层拦」；②`bus revoke --agent <agent_id>`＝`POST /revoke`（Bearer 必须，破坏性操作不进无 Bearer 面）——内存双表（`principals` 认证主表＝findPrincipal 的 hash 比对源＋`issued` 签发记录）＋盘面三处（principals 双表＋tokens.json）同步删，吊销后该身份全部 token **立即 401**——销「吊销无即时面：stop→改盘→up 三步才干净」；查无此 agent 显式 404；吊销自己＝轮换语义（self_revoked 提示，吊完即死不豁免）；server 未跑时 CLI 给两路（up 后重试／老三步）不静默改盘；当值/池占用清场走既有桥探活闭环（文档如实）。审计＝server stdout `[revoke]` 行（含 by）。acc-63 八锚＋变异 MUT-63-1 开关短路／MUT-63-2 认证主表假删双红——**MUT-63-2 判据首跑即钓出真洞**（初版只删 issued 签发表漏删 principals 认证主表，④ 吊销后仍 200＝测试咬住，三面删才成立）。
 - **派单面失位守卫（2026-12-04 常政批「批准」，t-0427 蓝屏全席离场钓出投单零在场校验；三裁演进 e1c4694）**：bus_delegate 返回附 `target_offline_warning` 软警告不拒单——`detected`（当值表∪池 occupancy 双源零活跃＝桥探活挂印闭环死实锤；初版只查 duty 对池席恒假，左相 t-0436 P1-1 修）＋`idle_queue`（名下无在飞在干活且有超 onlineWindowMs 躺单——常政裁「10 分钟没接单」单侧语义＋补裁「前提是没有正在处理任务」；nudge 单排除；扫面按目标 workspace_roots 防跨区泄漏 task_id，t-0436 P2-1 修）＋**`bridge_stale` 检测级第三级（2026-12-04 常政旨「二类三类开工」，detected 已知边界销账）**：有活跃条目但桥心跳（bridge_seen_at）全停跳超 `bridgeStaleWindowMs`（600s）＝宿主侧桥死→6h 超时自动挂印无人执行→duty 条目时间冻结、detected 抓不到「桥死了的离场」（12-04 晨全席停跳隔夜实锚）；任一条目心跳新鲜或零可判条目（旧桥无心跳）不判＝宁漏勿假；三级互斥单出（bridge_stale 优先于 idle_queue）。acc-62 十用例＋mut-acc62 三发。
 
@@ -34,6 +35,7 @@
 
 ### Changed
 
+- **外审批拆分①②③（2026-12-04 常政旨「4567 排产，把任务分发出去，需要堂议的你自己来」；御史/池章京甲会话死位改派——t-0443 左相 store 落地、t-0444/0445 取消改右相自营；立项卷 立项-外审批大文件拆分四件-20261204.md（内部过程卷，不随开源快照））**：①`server/src/store.ts` 1666→973（-42%，左相三块小步 9cf50a4/0c37ac6/76547d8——store/base 共享原语叶＋store/config 严格校验域＋store/segments seq·分段轮转域＋store/snapshot 快照域；门面 re-export **导出面逐名保全零缺失**（readJsonlGz 超集向顺带补出非破坏），深路径消费方零改动，388/388＋契约面全绿＋锚随迁随块）；②桥 `tick.js` 1027→763（-26%，四件抽模块字面搬运——tick/busdirs 盯防面 diff／tick/routes 三通道路由解算／tick/annotate P-s1 席位标注／tick/deliver 投递底座＋M5/B5 跃迁；④⑤⑥ 通道投递体与共享局部紧耦合＝限闸留守；R2 源码锚留守面不受影响；桥 v1.2.1，280/280 绿）；③面板 `derive.js` 1137→45 门面＋六件抽模块（core/intent/task-tree/assertions/court/snapshot-core，公共出口面原名单保全——snapshot.js 与双测试卷零改动；面板 v0.13.4，369/369 绿）。复核：t-0443 御史死位降格 L0-self 派方深检代偿（diff 面/逐名对照/消费方/全矩阵四证全过）；②③ step-e275 headless 复核单在飞（t-0447）。另判读记：面板 client.js（2588）**限闸不拆**——ModuleLoader 单文件闭包装载机制边界＝文件边界（cordis.patch 整文件挂载／client.test 自证非 ESM／无构建步三证据），强拆＝改宿主契约非行为零变化。
 - **拆分步 7（957fbe1）**：bus.ts 三段基线 3436（立项）→3523（开工）→1443（窗二）→1141（步 7 后，wc -l 口径；-67.6%＝3523→1141），scan 四块值守子逻辑抽 bus/maintenance.ts 命令函数（控制流反转三形边界；锚随迁 6 发 from×to 双对齐）；累计 bus/ 15 件。
 - **noUnusedLocals 清创（cb7e58b）**：tsconfig 开选项＋40 发 TS6133 清零（32 死 import/crashPoint 断线孤儿/http server 死句柄/bin --since 死参/store fd 改写——fd 轮转泄漏等三笔既有 bug 挂账另立）；re-export 出口面误删两名当场审读修复。
 - **检测基建盘点课（左相 t-0436 两教训入册）**：bus_progress 不收 lease_ms（静默丢参——长审单 claim 时传足或每 5min 真续）；检级单一律 verdict_required:true＋review_tier（三次同犯，裁决落不了台账）。
@@ -54,6 +56,7 @@
 
 ### Docs
 
+- **docs 根层清除（2026-12-04 常政旨「能删除的就清除」）**：95 件已完成批次过程卷（检单/复核/回执/堂议/执行卷/拟案/考据/立项，2026-11-28~12-04）`git mv` 归档 `docs/archive/`（保历史）；根层 113→**18 现役**（指南族/章程/lessons/计划卷/评测表＋两件在办：t-0441 裁决面口径候终裁、SOP 双卷归并候旨）。死链扫描「留根活链」判据（docs 根与 archive 任一命中即活）天然承接，仅 1 处相对链补 archive/ 前缀（已知限制 #23）；扫描 344＋85＋142 全活。
 - **新人路径批·单丙顺手十一件＋立项卷（2026-12-03 常政裁「2立项」）**：sop/SKILL.md frontmatter 前置（说明段错位＝作为 skill 文件无效）；章程十一处书名号落 archive 实链接＋卷名失真校正（「建军」→「设分堂」／三省六部 v1.4 归档实为 v1／委托星级正卷未随归档注参议审意见存档位）；`tests/acceptance/README.md` 机器生成索引（51 卷静态粗计＋运行时 365 权威注）；CONTRIBUTING/README 补面板三依赖与 server 单文件跑指引；已知限制 #19 挪已治史档（修法 11-25 平衡括号窗落地）＋README 三处计数「现役 25＋史档 4」→「24＋5＝29」；行尾口径 lessons §3/踩坑速览校正（权威＝.gitattributes eol=lf，CONTRIBUTING 本对）；SECURITY 披露渠道改 GitHub 私密安全通告；scan-deadlinks 行号剥除扩逗号连号形态。
 - **bus.ts 拆分立项卷**（立项-bus.ts拆分-候排产-20261203.md（内部过程卷，不随开源快照））：3436 行按内聚四块候选边界、行为零变化硬验收、恒绿遮蔽先处理（lessons §23）；施工候排产窗口。
 - lessons.md §19~§23：告警预算第四犯／死链实存课／投单三课（intent 认领前不可见·盯单第四查·第六层锚课）／消费方全景课／运维四课（npm restart 空转·VALIDATION_ERROR 对账·NTFS ADS·中文提交经文件）。

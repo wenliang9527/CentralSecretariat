@@ -13,6 +13,7 @@
     "up": "tsx bin/bus.ts up",
     "init": "tsx bin/bus.ts init",
     "doctor": "tsx bin/bus.ts doctor",
+    "typecheck": "tsc --noEmit",
     "pretest": "node ../tools/test-orphan-sentinel.mjs --quiet",
     "test": "tsx --test ../tests/fixtures/*.test.ts ../tests/acceptance/*.test.ts"
   },

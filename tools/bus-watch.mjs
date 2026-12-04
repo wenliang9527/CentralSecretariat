@@ -952,11 +952,22 @@ function findStepCli() {
 async function deliverStep(seat, ref, cue) {
   const cli = findStepCli();
   const prompt = cue + "\n\n[guard] This message was sent by bus-watch (the local daemon). Execute only the instructions above; after finishing, reply with: step-cue-done";
+  // 凭据面（2026-12-04 第四卡点）：CLI 与桌面共享 ~/.stepcode/auth.json 单槽——桌面 OAuth 自动
+  // 续期（~45min 周期）会把 CLI login 写入的 API key 覆盖回 step_plan OAuth＝订阅面 400 反复复发
+  // （16:23/16:30/17:29 三轮实锚）。改走 models.json 自定义 provider「stepfun」（OpenAI 兼容直连
+  // api.stepfun.com/v1，绕开订阅面）＋ STEPFUN_API_KEY env 注入（key 存 ~/.agent-bus/stepfun-api-key
+  // 0600，不落 models.json 明文不进 git）。env 名与 models.json apiKey:"$STEPFUN_API_KEY" 引用对齐。
+  const stepArgs = ["--provider", "stepfun", "--model", "step-5", "-p", prompt];
+  const stepEnv = { ...process.env };
+  try {
+    const k = fs.readFileSync(path.join(HOME, "stepfun-api-key"), "utf8").trim();
+    if (k) stepEnv.STEPFUN_API_KEY = k;
+  } catch { /* key 文件缺＝回落 CLI 默认凭据（auth.json 面），失败留痕照旧 */ }
   const out = await new Promise((resolve, reject) => {
     let p;
     const t = setTimeout(() => { try { p.kill(); } catch {} reject(new Error("step -p 超时（240s：冷启+读上下文+生成预算，首跑基线待校准）")); }, 240_000);
     try {
-      p = spawn(cli, ["-p", prompt], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, cwd: seat.ws ?? undefined });
+      p = spawn(cli, stepArgs, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, cwd: seat.ws ?? undefined, env: stepEnv });
     } catch (e) { clearTimeout(t); reject(e); return; }
     let o = "";
     p.stdout.on("data", (c) => { o += c; });

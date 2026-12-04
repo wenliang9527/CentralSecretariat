@@ -1,8 +1,8 @@
 // test-all.mjs — 一键测试矩阵（#2）
 //
-// 顺序跑全部 22 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--skip-sentinel]
+// 顺序跑全部 23 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--skip-sentinel]
 // 退出码：任一套件非 0 即非 0（首败即停可用 --fail-fast）。
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,10 +77,52 @@ const SUITES = [
   // 锚未随迁、MISS 静默 6 天（mut-*.mjs 有判据但不在矩阵且需 worktree＝从所有自动门掉出）——
   // 本行管「锚还在不在」（秒级复算 from×file 命中），真跑证红绿仍属 mut-*.mjs（worktree 手工批）。
   { name: "mutation-anchors（变异锚健康看守）", cwd: ".", cmd: "node", args: ["--test", "tools/test-mutation-anchors.mjs"] },
+  // 门面数字一致性锚（外审判读 P0 制度化，2026-12-04 常政准）：engines／SUITES 行数／验收矩阵
+  // 卷数·最大卷号全部从单真源派生，断言 README/CONTRIBUTING/头注门面同串——「改码不扫同串＝
+  // 半改」的制度化看守（README 计数半改/五套件/Node≥20/冒烟 13-13 五连犯后立此锚）。
+  // 纯文件读零依赖，跨平台安全（CI 双 job 行）。
+  { name: "facade-consistency（门面数字一致性锚）", cwd: ".", cmd: "node", args: ["--test", "tools/test-facade-consistency.mjs"] },
 ];
 
 let failed = 0;
 const rows = [];
+
+// 败套件取证（外审 P2，2026-12-04 常政准）：spawnSync+inherit 旧态下套件输出实时滚过，
+// 汇总只剩一个布尔（387/388 只见 acc-11③ 红、不见断言内容）——改 spawn 捕获＋逐块转发
+// （实时可见性保持），失败套件的输出尾窗随汇总重印。
+const TAIL_CAP_LINES = 400;
+const TAIL_CAP_BYTES = 2 * 1024 * 1024;
+function runSuite(s) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const child = spawn(s.cmd, s.args, { cwd: path.join(ROOT, s.cwd), shell: true });
+    let chunks = [];
+    let lines = 0;
+    let tailBytes = 0;
+    const feed = (chunk) => {
+      process.stdout.write(chunk);
+      chunks.push(chunk);
+      tailBytes += chunk.length;
+      lines += chunk.toString().split("\n").length - 1;
+      // 尾窗双闸：行数（常规滚动）＋字节（无换行病态流——检单 t-0446 P2-3：连续无换行
+      // 输出按行计恒 0，单行闸永不淘汰，2MiB 探针全量滞留＝内存无界）
+      while ((lines > TAIL_CAP_LINES || tailBytes > TAIL_CAP_BYTES) && chunks.length > 1) {
+        const oldest = chunks.shift();
+        lines -= oldest.toString().split("\n").length - 1;
+        tailBytes -= oldest.length;
+      }
+    };
+    child.stdout.on("data", feed);
+    child.stderr.on("data", feed);
+    child.on("error", (e) => {
+      process.stdout.write(`[test-all] spawn 失败：${e.message}\n`);
+      resolve({ code: -1, secs: "0.0", tail: `spawn 失败：${e.message}` });
+    });
+    child.on("close", (code) => {
+      resolve({ code: code ?? -1, secs: ((Date.now() - t0) / 1000).toFixed(1), tail: chunks.join("") });
+    });
+  });
+}
 
 for (const s of SUITES) {
   // t-0145 P2-3：core 快照只含 server/wake-core（无 plugins/）——目录不存在标 skip 可见
@@ -97,13 +139,14 @@ for (const s of SUITES) {
       process.exit(1);
     }
   }
-  const t0 = Date.now();
   console.log(`\n▶ ${s.name}`);
-  const r = spawnSync(s.cmd, s.args, { cwd: path.join(ROOT, s.cwd), stdio: "inherit", shell: true });
-  const secs = ((Date.now() - t0) / 1000).toFixed(1);
-  rows.push({ name: s.name, code: r.status ?? -1, secs });
-  if (r.status !== 0) {
+  const r = await runSuite(s);
+  rows.push({ name: s.name, code: r.code, secs: r.secs });
+  if (r.code !== 0) {
     failed++;
+    const tailLines = r.tail.split("\n");
+    console.log(`\n----- ✘ 败套件输出尾窗（${s.name}，末 ${Math.min(tailLines.length, 80)} 行）-----`);
+    console.log(tailLines.slice(-80).join("\n"));
     if (failFast) break;
   }
 }

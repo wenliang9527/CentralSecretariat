@@ -392,39 +392,66 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
       ...(chainCfg !== null ? { chain: chainCfg } : {}),
       payload: { intent: args.intent, ...(args.context_ref !== undefined ? { context_ref: args.context_ref } : {}), ...(args.acceptance !== undefined && args.acceptance.length > 0 ? { acceptance: args.acceptance.slice() } : {}), to: target.agent_id, ...(targetSid !== undefined ? { to_sid: targetSid } : {}), ttl_ms: ttlMs, depth, ...(parentId !== undefined ? { parent_id: parentId } : {}), ...(args.cross_project === true ? { cross_project: true } : {}), ...(args.review_tier !== undefined ? { review_tier: args.review_tier } : {}), ...(args.verdict_required === true ? { verdict_required: true } : {}), ...(chainCfg !== null ? { chain: chainCfg } : {}) },
     });
-    // 派单面失位守卫（2026-12-04 常政批「批准」；判据四改——①质询「只能靠时间默认？不对吧」升检测级；
+    // 派单面失位守卫（2026-12-04 常政批「批准」；判据五改——①质询「只能靠时间默认？不对吧」升检测级；
     // ②裁「10 分钟没接单来判断比较合适」淘汰在线钟推断级；③补裁「没接单的前提是没有正在处理任务」
     // 前置 !hasInflight；④左相 t-0436 L1 P1-1 修「池席恒假」：opPoolCheckin 只写 pool.occupancy 不写
     // duty.duty（桥对池只报不清场＝池席 by construction 零 duty 条目）——原 detected 判据对池席恒触发
     // 「已证死」、idle_queue 永不进入（现网 mimo/codex 实弹），修＝**在场判据双源** duty ∪ 池 occupancy
     // （桥侧 judgeDutyEntry 早已双源，口径对齐）＋**idle_queue 扫面改目标 workspace_roots**（原 rt2.ws
-    // 全库扫＝跨工作区泄漏 task_id，违反 acc-47 暴露阶梯——池席跨项目，落点按目标的 roots 扫）：
-    // **detected（检测级）**：双源（duty ∪ 池 occupancy）查无此人＝桥探活挂印闭环的死实锤面
-    // （judgeDutyEntry 时间窗扳机→probe 探活→isConclusiveDeath("sessionNotFound") 定死→自动挂印）；
-    // **idle_queue（单侧证据级，常政裁主判据）**：目标名下无在飞在干活（!hasInflight）且其
-    // workspace_roots 范围内存在 status==="ready" 未认领超 onlineWindowMs 的躺单，最老一张 id＋躺龄
-    // 附警告。**软警告不拒单**；内存遍历零 token。
+    // 全库扫＝跨工作区泄漏 task_id，违反 acc-47 暴露阶梯——池席跨项目，落点按目标的 roots 扫）；
+    // ⑤常政旨「二类三类开工」升第三级 bridge_stale（detected 已知边界销账）：**detected（检测级）**：
+    // 双源（duty ∪ 池 occupancy）查无此人＝桥探活挂印闭环的死实锤面（judgeDutyEntry 时间窗扳机→
+    // probe 探活→isConclusiveDeath("sessionNotFound") 定死→自动挂印）；**bridge_stale（检测级·第三级）**：
+    // 有活跃条目但可判条目（有 bridge_seen_at）**全部停跳超 bridgeStaleWindowMs**＝宿主侧桥死→6h
+    // 超时自动挂印无人执行→duty 条目时间冻结、detected 抓不到「桥死了的离场」（12-04 晨实锚：全席
+    // bridge_seen_at 停跳隔夜未归）；任一条目心跳新鲜不判（一座活桥在＝单可能被接，与判据受众
+    // 「这单会不会被接」自洽）、零可判条目（旧桥无心跳）不判＝宁漏勿假；**idle_queue（单侧证据级，
+    // 常政裁主判据）**：目标名下无在飞在干活（!hasInflight）且其 workspace_roots 范围内存在
+    // status==="ready" 未认领超 onlineWindowMs 的躺单，最老一张 id＋躺龄附警告。三级互斥单出
+    // （bridge_stale 优先于 idle_queue——停跳是更强的席状态证据）。**软警告不拒单**；内存遍历零 token。
     let targetOfflineWarning: DelegateResult["target_offline_warning"];
     if (target !== undefined) {
       const hasActivePresence = rt2.duty.duty.some((d) => d.agent_id === target.agent_id) || listPools(rt2.home).some((p2) => p2.occupancy.some((o) => o.agent_id === target.agent_id));
       if (!hasActivePresence) {
         targetOfflineWarning = { agent_id: target.agent_id, level: "detected", reason: "no_active_duty" };
       } else {
-        let hasInflight = false;
         const now = nowFn();
-        let oldest: { task_id: string; ageMs: number } | undefined;
-        const scopeCtxs = (target.workspace_roots ?? []).map((r) => rt2.ws.get(normalizeWorkspaceRoot(r).key)).filter((c): c is WorkspaceCtx => c !== undefined);
-        for (const c of scopeCtxs) {
-          for (const t of c.tasks.values()) {
-            if (t.delegatee !== target.agent_id) continue;
-            if (t.status === "claimed" || t.status === "working") { hasInflight = true; break; }
-            if (t.status !== "ready" || t.nudge === true) continue; // 躺单＝派给目标的 ready 实单（催办单/通知单非其接单意愿证据，排除）
-            const ageMs = now - (t.nudge_clock_at ?? t.last_activity_ms);
-            if (ageMs > DEFAULTS.onlineWindowMs && (oldest === undefined || ageMs > oldest.ageMs)) oldest = { task_id: t.task_id, ageMs };
-          }
-          if (hasInflight) break;
+        // 第三级 bridge_stale：收目标全部活跃条目中可判条目（有 bridge_seen_at 的，Date.parse 失败
+        // ＝畸形值也不判）的心跳龄；全部停跳超窗才判，附停龄最长条目 seat/tag/停跳时长
+        const heartbeatEntries: { seat: string; tag: string; seenMs: number }[] = [];
+        for (const d of rt2.duty.duty) {
+          if (d.agent_id !== target.agent_id) continue;
+          const seenMs = d.bridge_seen_at !== undefined ? Date.parse(d.bridge_seen_at) : NaN;
+          if (!Number.isNaN(seenMs)) heartbeatEntries.push({ seat: d.seat, tag: d.tag, seenMs });
         }
-        if (!hasInflight && oldest !== undefined) targetOfflineWarning = { agent_id: target.agent_id, level: "idle_queue", reason: "unclaimed_backlog", oldest_task_id: oldest.task_id, oldest_unclaimed_ms: oldest.ageMs };
+        for (const p2 of listPools(rt2.home)) {
+          for (const o of p2.occupancy) {
+            if (o.agent_id !== target.agent_id) continue;
+            const seenMs = o.bridge_seen_at !== undefined ? Date.parse(o.bridge_seen_at) : NaN;
+            if (!Number.isNaN(seenMs)) heartbeatEntries.push({ seat: o.seat, tag: o.tag ?? o.seat, seenMs });
+          }
+        }
+        const hasFreshHeartbeat = heartbeatEntries.some((e) => now - e.seenMs <= DEFAULTS.bridgeStaleWindowMs);
+        if (heartbeatEntries.length > 0 && !hasFreshHeartbeat) {
+          const stalest = heartbeatEntries.reduce((a, b) => (b.seenMs < a.seenMs ? b : a));
+          targetOfflineWarning = { agent_id: target.agent_id, level: "bridge_stale", reason: "bridge_heartbeat_stale", oldest_entry_seat: stalest.seat, oldest_entry_tag: stalest.tag, stale_for_ms: now - stalest.seenMs };
+        }
+        if (targetOfflineWarning === undefined) {
+          let hasInflight = false;
+          let oldest: { task_id: string; ageMs: number } | undefined;
+          const scopeCtxs = (target.workspace_roots ?? []).map((r) => rt2.ws.get(normalizeWorkspaceRoot(r).key)).filter((c): c is WorkspaceCtx => c !== undefined);
+          for (const c of scopeCtxs) {
+            for (const t of c.tasks.values()) {
+              if (t.delegatee !== target.agent_id) continue;
+              if (t.status === "claimed" || t.status === "working") { hasInflight = true; break; }
+              if (t.status !== "ready" || t.nudge === true) continue; // 躺单＝派给目标的 ready 实单（催办单/通知单非其接单意愿证据，排除）
+              const ageMs = now - (t.nudge_clock_at ?? t.last_activity_ms);
+              if (ageMs > DEFAULTS.onlineWindowMs && (oldest === undefined || ageMs > oldest.ageMs)) oldest = { task_id: t.task_id, ageMs };
+            }
+            if (hasInflight) break;
+          }
+          if (!hasInflight && oldest !== undefined) targetOfflineWarning = { agent_id: target.agent_id, level: "idle_queue", reason: "unclaimed_backlog", oldest_task_id: oldest.task_id, oldest_unclaimed_ms: oldest.ageMs };
+        }
       }
     }
     return { ok: true, task_id: taskId, state_digest: buildSK(p, [ctx.key]), ...(targetOfflineWarning !== undefined ? { target_offline_warning: targetOfflineWarning } : {}) };

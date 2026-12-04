@@ -67,7 +67,7 @@ export function acquireStartupLock(home: string, port: number): { ok: true; lock
 }
 
 /** 绑定 127.0.0.1:port；被占时探 /healthz——「agent-bus」= 同总线他实例 → 拒绝；陌生进程 → +1 持久化 */
-async function bindWithPortChoice(rt: Runtime, preferred: number): Promise<{ port: number; strangerFallback: boolean }> {
+async function bindWithPortChoice(_rt: Runtime, preferred: number): Promise<{ port: number; strangerFallback: boolean }> {
   let port = preferred;
   for (let attempt = 0; attempt < 20; attempt++) {
     const free = await new Promise<boolean>((resolve) => {

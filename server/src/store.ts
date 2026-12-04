@@ -18,6 +18,7 @@ export const DEFAULTS = {
   scanIntervalMs: 30_000, // 30s 扫描
   taskIdleTtlMs: 3_600_000, // A10 空闲 TTL 3600s
   onlineWindowMs: 600_000, // 在线判定 last_seen < 600s（与 lease TTL 数值独立）
+  bridgeStaleWindowMs: 600_000, // 桥心跳停跳判定窗：bridge_seen_at 停 600s＝桥死高置信（桥 tick 为分钟级，连 miss 十个周期；与 onlineWindowMs 数值同但语义独立——桥存活≠会接单，两窗可分别调）
   maxHops: 4,
   maxConcurrentDelegations: 8, // per delegator
   segmentSizeEvents: 50_000, // 50k 事件/段
@@ -1097,7 +1098,7 @@ export class HooksLog {
     }
     if (size < this.maxBytes) return;
     try {
-      fs.openSync(this.rotatingMarker, "wx"); // 抢占轮转权（句柄未 close＝既有泄漏面，2026-12-03 挂账另立修单，本单只消告警）
+      fs.closeSync(fs.openSync(this.rotatingMarker, "wx")); // 抢占轮转权：wx 的存在性检查即全部目的，句柄用毕即闭（2026-12-03 挂账 fd 泄漏销账）
     } catch {
       return; // 别的进程在滚：继续 append
     }

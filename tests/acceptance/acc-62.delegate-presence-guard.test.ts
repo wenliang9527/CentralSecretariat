@@ -1,13 +1,16 @@
-// acc-62.delegate-presence-guard.test.ts — 派单面失位守卫·两级判据（2026-12-04 常政批「批准」；
-// 判据两改同日：①质询「只能靠时间默认？不对吧」升检测级；②裁「10 分钟没接单来判断比较合适」
+// acc-62.delegate-presence-guard.test.ts — 派单面失位守卫·三级判据（2026-12-04 常政批「批准」；
+// 判据三改同日：①质询「只能靠时间默认？不对吧」升检测级；②裁「10 分钟没接单来判断比较合适」
 // 淘汰在线钟推断级——在线钟判「人活着」，人活着≠会接这张单（忙别的/没看总线＝假阴性），
-// **目标名下的躺单才是「不接单」的直接证据**）。
+// **目标名下的躺单才是「不接单」的直接证据**；③常政旨「二类三类开工」升第三级 bridge_stale）。
 //
-// 背景：t-0427（2026-12-03 蓝屏全席离场）钓出 bus_delegate 投单零在场校验。守卫两级：
+// 背景：t-0427（2026-12-03 蓝屏全席离场）钓出 bus_delegate 投单零在场校验。守卫三级：
 // **detected（检测级）**＝target 在当值表（duty）零活跃条目——桥侧 judgeDutyEntry→probe 探活→
-// isConclusiveDeath("sessionNotFound")→自动挂印 superseded 闭环的死实锤面；**idle_queue（单侧
-// 证据级，常政裁主判据）**＝目标名下有超 onlineWindowMs 无人认领的躺单（催办/通知单排除——
-// 非其接单意愿证据）。**软警告不拒单**；内存遍历零 token。锚＝mut-acc62 两发。
+// isConclusiveDeath("sessionNotFound")→自动挂印 superseded 闭环的死实锤面；**bridge_stale（检测
+// 级·第三级）**＝有活跃条目但桥心跳（bridge_seen_at）全停跳超窗——桥死则 6h 超时挂印无人执行、
+// duty 时间冻结，detected 抓不到「桥死了的离场」（12-04 晨实锚）；**idle_queue（单侧证据级，
+// 常政裁主判据）**＝目标名下有超 onlineWindowMs 无人认领的躺单（催办/通知单排除——非其接单
+// 意愿证据）。三级互斥单出（bridge_stale 优先）。**软警告不拒单**；内存遍历零 token。
+// 锚＝mut-acc62 三发。
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { setupAccEnv, cleanupAccEnv, T0, type AccEnv } from "./helpers.js";
@@ -39,10 +42,10 @@ const WS = (): string => env.ws("ws1");
 /** 造 B 的活跃当值条目（守卫检测级——有此条目＝「当值在」；无＝桥探活挂印闭环的死实锤面） */
 const checkinB = (): void => {
   env.rt.duty.duty.push({
-    tag: "dsh-20261204-a",
+    tag: "session-tag-demo",
     seat: "左相",
     at: new Date(env.rt.now()).toISOString(),
-    by: "dsh-20261204-a",
+    by: "session-tag-demo",
     session_id: "session-acc62-b",
     agent_id: "B",
   });
@@ -172,4 +175,29 @@ test("acc-62⑥ 常政补裁：名下有在飞在干活（claimed）→ 躺单�
   const res = env.rt.opDelegate(A, { to: "B", intent: "守卫锚：派给在飞干活席位", workspace_root: WS() });
   assert.equal(res.ok, true);
   assert.equal(res.target_offline_warning, undefined, "在飞在干活＝躺单是排队不警（常政补裁）");
+});
+
+test("acc-62⑨ 检测级·第三级 bridge_stale：当值在但桥心跳停跳超窗 → 警告附停龄最长条目 seat/tag/停跳时长（互斥单出优先于 idle_queue）", () => {
+  checkinB();
+  env.rt.duty.duty[0]!.bridge_seen_at = new Date(env.rt.now() - 700_000).toISOString(); // 心跳停 11.6min（>600s 窗）＝桥死→6h 挂印无人执行→duty 冻结，detected 抓不到（12-04 晨实锚形态）
+  plantStaleTask(700_000); // 名下躺单也超窗——验证 bridge_stale 优先（更强的席状态证据）
+  const res = env.rt.opDelegate(A, { to: "B", intent: "守卫锚：桥心跳停跳", workspace_root: WS() });
+  assert.equal(res.ok, true, "软警告不拒单");
+  assert.equal(res.target_offline_warning!.level, "bridge_stale", "第三级（detected 已知边界销账）");
+  assert.equal(res.target_offline_warning!.reason, "bridge_heartbeat_stale");
+  assert.equal(res.target_offline_warning!.oldest_entry_seat, "左相", "停龄最长条目 seat 附告");
+  assert.equal(res.target_offline_warning!.oldest_entry_tag, "session-tag-demo", "tag 附告");
+  assert.ok(res.target_offline_warning!.stale_for_ms! > 600_000, "停跳时长超窗");
+  assert.equal(res.target_offline_warning!.oldest_task_id, undefined, "互斥单出：bridge_stale 优先，不再附 idle_queue 字段");
+});
+
+test("acc-62⑩ bridge_stale 双不判面：任一条目心跳新鲜不判（一座活桥在＝单可能被接）；心跳键缺省（旧条目）不判＝宁漏勿假", () => {
+  checkinB();
+  env.rt.duty.duty[0]!.bridge_seen_at = new Date(env.rt.now() - 30_000).toISOString(); // 心跳新鲜（30s 前 tick）
+  const res1 = env.rt.opDelegate(A, { to: "B", intent: "守卫锚：心跳新鲜", workspace_root: WS() });
+  assert.equal(res1.ok, true);
+  assert.equal(res1.target_offline_warning, undefined, "心跳新鲜 → 桥活 → 不判 bridge_stale");
+  env.rt.duty.duty[0]!.bridge_seen_at = undefined; // 旧桥没写过心跳（缺键＝零可判条目）
+  const res2 = env.rt.opDelegate(A, { to: "B", intent: "守卫锚：无心跳数据", workspace_root: WS() });
+  assert.equal(res2.target_offline_warning, undefined, "零可判条目 → 不判（宁漏勿假——缺数据不推断）");
 });

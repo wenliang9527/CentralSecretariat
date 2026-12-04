@@ -1,6 +1,6 @@
 # 验收矩阵索引（acc-1~62 · 53 卷）
 
-> 机器生成（单丙 乙4，2026-12-03；acc-61 行随甲案批补，acc-62 行随派单守卫批补 2026-12-04 两级升＋在飞前置同日）：每卷＝一个验收主题。用例数＝**静态粗计**（`grep -rc "test(" tests/acceptance/*.test.ts`，2026-12-04 派单守卫批重算＝397（宽松 grep **按行计**——一行多个 test( 只算 1；本行式子为准；严格 ^s*test( 口径 353 并存注明——两口径天然不等勿互改））——**运行时总数以 `server npm test` 汇总为准**（376，2026-12-04 实测；静态数与运行时数天然不等＝helpers/注参形态差异，勿再互改）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
+> 机器生成（单丙 乙4，2026-12-03；acc-61 行随甲案批补，acc-62 行随派单守卫批补 2026-12-04 两级升＋在飞前置＋三级 bridge_stale 同日）：每卷＝一个验收主题。用例数＝**静态粗计**（`grep -rc "test(" tests/acceptance/*.test.ts`，2026-12-04 三级升批重算＝401（宽松 grep **按行计**——一行多个 test( 只算 1；本行式子为准；严格 ^s*test( 口径 357 并存注明——两口径天然不等勿互改）；表列合计与静态粗计天然不等＝描述行 grep 误计，勿互改）——**运行时总数以 `server npm test` 汇总为准**（380，2026-12-04 实测；静态数与运行时数天然不等＝helpers/注参形态差异，勿再互改）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
 
 | 卷 | 首个用例主题 | 用例数 |
 |---|---|---|
@@ -56,4 +56,4 @@
 | [`acc-59.acceptance-task-field.test.ts`](acc-59.acceptance-task-field.test.ts) | 锚① 普通单 acceptance 落 task 面且 claim 投影可见（修复前：静默丢弃键不存在）… | 4 |
 | [`acc-60.with-seats.test.ts`](acc-60.with-seats.test.ts) | 样例编制生成校验… | 4 |
 | [`acc-61.directed-nudge.test.ts`](acc-61.directed-nudge.test.ts) | acc-61① 定向单 30min 催办＋阈值阶梯＋撤销面；②每受方在飞 ≤2 防洪水闸；③断租双通报＋emit 顶层 lease_notice 锚… | 4 |
-| [`acc-62.delegate-presence-guard.test.ts`](acc-62.delegate-presence-guard.test.ts) | acc-62① 派单面失位守卫两级（常政裁「10 分钟没接单」＋补裁「前提是没有正在处理任务」）：①detected 检测级（当值表零活跃条目＝桥探活挂印死实锤）且单照建；②idle_queue 单侧证据级（名下超窗躺单附最老 id＋躺龄）；③躺单未超窗不判；④催办单不算证据；⑤干净席零字段；⑥名下有在飞在干活→躺单只是排队不判；锚＝mut-acc62 两发… | 6 |
+| [`acc-62.delegate-presence-guard.test.ts`](acc-62.delegate-presence-guard.test.ts) | acc-62① 派单面失位守卫三级（常政裁「10 分钟没接单」＋补裁「前提是没有正在处理任务」＋三级 bridge_stale）：①detected 检测级（当值表零活跃条目＝桥探活挂印死实锤）且单照建；②idle_queue 单侧证据级（名下超窗躺单附最老 id＋躺龄）；③躺单未超窗不判；④催办单不算证据；⑤干净席零字段；⑥名下有在飞在干活→躺单只是排队不判；⑦池席双源（左相 P1-1）；⑧跨区范围外不可见（左相 P2-1）；⑨bridge_stale 桥心跳停跳附 seat/tag/停跳时长（互斥单出）；⑩心跳新鲜/缺键双不判面；锚＝mut-acc62 三发… | 10 |

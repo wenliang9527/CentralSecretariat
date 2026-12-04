@@ -413,12 +413,25 @@ export interface DelegateResult {
    * 同日按常政裁「10 分钟没接单来判断比较合适」改单侧；左相 t-0436 P1-1 修池席恒假——**检测
    * 双源 duty ∪ 池 occupancy**）：**detected（检测级）**：to 的 agent_id 在双源（当值表＋池
    * occupancy）零活跃条目＝桥探活挂印闭环（isConclusiveDeath("sessionNotFound")→自动挂印
-   * superseded）的死实锤面；**idle_queue（单侧证据级）**：目标名下**无在飞在干活**（常政补裁
+   * superseded）的死实锤面；**bridge_stale（检测级·第三级，2026-12-04 常政旨「二类三类开工」）**：
+   * 有活跃条目但可判条目（有 bridge_seen_at）**全部停跳超 bridgeStaleWindowMs**＝桥死→6h 超时
+   * 自动挂印无人执行→duty 条目时间冻结、detected 抓不到「桥死了的离场」（12-04 晨实锚：全席
+   * bridge_seen_at 停跳隔夜）；附停龄最长条目的 seat/tag/停跳时长；任一条目心跳新鲜或零可判
+   * （旧条目无心跳）不判＝宁漏勿假；**idle_queue（单侧证据级）**：目标名下**无在飞在干活**（常政补裁
    * 「没接单的前提是没有正在处理任务」——有 claimed/working＝躺单只是排队）且其 workspace_roots
    * 范围内有超 onlineWindowMs 无人认领的躺单（「没接单」的直接事实——扫面按目标 roots 非全库，
-   * 防跨工作区泄漏 task_id）。**单照投不拒**（「提前派给将到场者」合法场景）；字段缺键
-   * （旧数据）不判＝宁缺毋错。 */
-  target_offline_warning?: { agent_id: string; level: "detected" | "idle_queue"; reason: "no_active_duty" | "unclaimed_backlog"; oldest_task_id?: string; oldest_unclaimed_ms?: number };
+   * 防跨工作区泄漏 task_id）。三级互斥单出（bridge_stale 优先于 idle_queue——停跳是更强的席状态
+   * 证据）。**单照投不拒**（「提前派给将到场者」合法场景）；字段缺键（旧数据）不判＝宁缺毋错。 */
+  target_offline_warning?: {
+    agent_id: string;
+    level: "detected" | "bridge_stale" | "idle_queue";
+    reason: "no_active_duty" | "bridge_heartbeat_stale" | "unclaimed_backlog";
+    oldest_task_id?: string;
+    oldest_unclaimed_ms?: number;
+    oldest_entry_seat?: string;
+    oldest_entry_tag?: string;
+    stale_for_ms?: number;
+  };
 }
 export interface ClaimResult {
   ok: true;
@@ -549,7 +562,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     dutyMtime: dutyMtimeOf(home),
     /** 本进程认知的 principals.json mtime（findPrincipal miss 重载的比对基准——bus init 常驻期补铸身份） */
     principalsMtime: principalsMtimeOf(home),
-    /** crashPoint 测试钩子（startCrashAtLedger 置位，emit 落事件后模拟崩） */
+    /** crashAfterEvent 测试钩子（startCrashAtLedger 置位，emit 落事件后模拟崩） */
     crashAfterEvent: false,
   };
   for (const line of st.dutyMigration.lines) console.log(`[agent-bus] P-0 迁移：${line}`);
@@ -988,7 +1001,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       // 去重）＝回退被 persist 固化的结构性成因；封段/归档行的高水位并入后，恢复取真实水位
       if (maxRawSeq > maxSeqSeen.v) maxSeqSeen.v = maxRawSeq;
       // 批 1（v4 §四⑲）：**接续单补建**（崩溃窗口自愈）——终态事件落在「台账未落／接续单未建」
-      // 之间时（crashPoint），重启重放只有终态行没有接续单，链会静默断。判据＝终态 payload 里的
+      // 之间时（崩溃窗口），重启重放只有终态行没有接续单，链会静默断。判据＝终态 payload 里的
       // chain_next（opComplete 落的声明），幂等键 existingLinkOf（chain_via.from）保证只建一张。
       {
         let rebuiltLinks = 0;

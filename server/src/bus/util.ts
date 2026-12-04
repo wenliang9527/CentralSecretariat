@@ -30,7 +30,7 @@ export type TaskPublic = Omit<Task, "lease_expires" | "last_activity_ms" | "owne
   lease_expires?: string;
 };
 
-export function toPublicTask(t: Task, rt: Runtime): TaskPublic {
+export function toPublicTask(t: Task, _rt: Runtime): TaskPublic {
   const { lease_expires, last_activity_ms: _la, owner_history: _oh, ttl: _ttl, ...rest } = t;
   void _la;
   void _oh;

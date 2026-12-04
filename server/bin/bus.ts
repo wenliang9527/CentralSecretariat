@@ -68,8 +68,9 @@ function printHelp(): void {
                                           预注册 principal 并输出配置片段（幂等）；--with-seats＝按刚铸身份
                                           生成过 V0–V10 校验的样例编制 ~/.agent-bus/seats.json（已有不覆盖）
   bus doctor [--check] [--full]           静态路径表 / 运行时校验 / --full＝只读全诊断（server·桥·面板·hook·台账，三档输出）
-  bus log [--all] [--json] [--workspace <root>]（--since 已声明未实现，传了静默无效——左相 t-0436 P2-5 标注）
-                                          聚合各工作区事件（--all 含归档段与台账）
+  bus log [--all] [--json] [--workspace <root>] [--since <iso|30m|2h|1d>]
+                                          聚合各工作区事件（--all 含归档段与台账）；--since 只显该时刻
+                                          之后的事件（ISO 8601 或相对时长 m/h/d），解析败显式报错 exit 2
   bus check-staged --files <a,b,c> [--workspace_root <root>]
                                           pre-commit 冲突检测（warn-only；BUS_STRICT=1 才拒绝）
   bus forget <workspace-key|路径> [--dry-run] [--force] [--purge-data]
@@ -369,6 +370,24 @@ async function cmdDoctor(home: string, argv: string[]): Promise<void> {
   printStaticPaths();
 }
 
+/** --since 解析（2026-12-04 常政旨「三类开工」销账——原仅 parseArgs 声明零消费、传了静默无效）：
+ *  接受 ISO 8601 时间戳或相对时长（30m/2h/1d）；解析败显式报错 exit 2（静默丢参比报错危险——
+ *  「以为过滤了其实全量」比「报错重敲」贵）。 */
+function parseSinceMs(raw: string | undefined, nowMs: number): number | undefined {
+  if (raw === undefined) return undefined;
+  const rel = raw.match(/^(\d+)([mhd])$/);
+  if (rel !== null) {
+    const unitMs = rel[2] === "m" ? 60_000 : rel[2] === "h" ? 3_600_000 : 86_400_000;
+    return nowMs - Number(rel[1]) * unitMs;
+  }
+  const t = Date.parse(raw);
+  if (Number.isNaN(t)) {
+    console.error(`[bus log] --since 无法解析：${raw}（接受 ISO 8601 时间戳或相对时长如 30m/2h/1d）`);
+    process.exit(2);
+  }
+  return t;
+}
+
 function cmdLog(home: string, argv: string[]): void {
   const { values } = parseArgs({
     args: argv.slice(1),
@@ -380,6 +399,8 @@ function cmdLog(home: string, argv: string[]): void {
     },
   });
   const asJson = values.json === true;
+  const sinceMs = parseSinceMs(values.since, Date.now());
+  const inWindow = (iso: string): boolean => sinceMs === undefined || Date.parse(iso) >= sinceMs;
   const registry = loadWorkspacesFile(home);
   const filterWs = values.workspace;
   for (const w of registry.workspaces) {
@@ -389,22 +410,26 @@ function cmdLog(home: string, argv: string[]): void {
     console.log(`\n=== ${w.root} ===`);
     const rows: { kind: string; text: string }[] = [];
     const cur = readJsonl<BusEvent>(path.join(busDir, "events.jsonl"));
-    for (const e of cur.rows) rows.push(asJson ? { kind: e.kind, text: JSON.stringify(e) } : { kind: e.kind, text: formatEvent(e, false) });
+    for (const e of cur.rows) {
+      if (!inWindow(e.ts)) continue;
+      rows.push(asJson ? { kind: e.kind, text: JSON.stringify(e) } : { kind: e.kind, text: formatEvent(e, false) });
+    }
     if (values.all) {
       for (const f of fs.readdirSync(busDir).filter((f) => /^events-\d+\.jsonl$/.test(f))) {
         const r = readJsonl<BusEvent>(path.join(busDir, f));
-        for (const e of r.rows) rows.push(...eventLines(e));
+        for (const e of r.rows) if (inWindow(e.ts)) rows.push(...eventLines(e));
       }
       const archiveDir = path.join(busDir, "archive");
       if (fs.existsSync(archiveDir)) {
         for (const f of fs.readdirSync(archiveDir).filter((f) => f.endsWith(".jsonl.gz"))) {
           void readJsonlGz<BusEvent>(path.join(archiveDir, f)).then((r) => {
-            for (const e of r.rows) console.log(formatEvent(e, asJson));
+            for (const e of r.rows) if (inWindow(e.ts)) console.log(formatEvent(e, asJson));
           });
         }
       }
       const ledger: LedgerRow[] = readJsonl<LedgerRow>(path.join(busDir, "ledger.jsonl")).rows;
       for (const row of ledger) {
+        if (!inWindow(row.at)) continue;
         console.log(`[ledger] seq=${row.seq} ${row.task_id} ${row.terminal}${row.result_ref ? ` result_ref=${row.result_ref}` : ""}${row.reason ? ` reason=${row.reason}` : ""}`);
       }
     }

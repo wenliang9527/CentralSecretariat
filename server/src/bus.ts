@@ -410,12 +410,15 @@ export interface DelegateResult {
   ok: true;
   task_id: string;
   state_digest: SkeletonDigest;
-  /** 派单面失位守卫（2026-12-04 常政批——t-0427 蓝屏全席离场钓出投单零在场校验）：**两级判据**
-   * ——detected（检测级）：to 的 agent_id 在当值表（duty）零活跃条目＝桥探活挂印闭环（桥侧
-   * isConclusiveDeath("sessionNotFound")→自动挂印 superseded）的死实锤面；inferred（推断级）：
-   * 当值条目在但 last_active_ms（12-03 失位闸个体源）超 onlineWindowMs。**单照投不拒**（「提前
-   * 派给将到场者」合法场景）；检测级字段缺键（旧数据）不判＝宁缺毋错。 */
-  target_offline_warning?: { agent_id: string; level: "detected" | "inferred"; reason: "no_active_duty" | "stale_activity"; last_active_ms?: number; stale_ms?: number };
+  /** 派单面失位守卫（2026-12-04 常政批——t-0427 蓝屏全席离场钓出投单零在场校验；判据两级，同日
+   * 按常政裁「10 分钟没接单来判断比较合适」改单侧）：**detected（检测级）**：to 的 agent_id 在
+   * 当值表（duty）零活跃条目＝桥探活挂印闭环（isConclusiveDeath("sessionNotFound")→自动挂印
+   * superseded）的死实锤面；**idle_queue（单侧证据级）**：目标名下**无在飞在干活**（常政补裁
+   * 「没接单的前提是没有正在处理任务」——有 claimed/working＝躺单只是排队）且有超 onlineWindowMs
+   * 无人认领的躺单（「没接单」的直接事实——在线钟判「人活着」，单侧判「不接单」，后者才是派单成败
+   * 真证据，常政裁淘汰在线钟推断级）。**单照投不拒**（「提前派给将到场者」合法场景）；字段缺键
+   * （旧数据）不判＝宁缺毋错。 */
+  target_offline_warning?: { agent_id: string; level: "detected" | "idle_queue"; reason: "no_active_duty" | "unclaimed_backlog"; oldest_task_id?: string; oldest_unclaimed_ms?: number };
 }
 export interface ClaimResult {
   ok: true;

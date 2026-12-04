@@ -392,23 +392,35 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
       ...(chainCfg !== null ? { chain: chainCfg } : {}),
       payload: { intent: args.intent, ...(args.context_ref !== undefined ? { context_ref: args.context_ref } : {}), ...(args.acceptance !== undefined && args.acceptance.length > 0 ? { acceptance: args.acceptance.slice() } : {}), to: target.agent_id, ...(targetSid !== undefined ? { to_sid: targetSid } : {}), ttl_ms: ttlMs, depth, ...(parentId !== undefined ? { parent_id: parentId } : {}), ...(args.cross_project === true ? { cross_project: true } : {}), ...(args.review_tier !== undefined ? { review_tier: args.review_tier } : {}), ...(args.verdict_required === true ? { verdict_required: true } : {}), ...(chainCfg !== null ? { chain: chainCfg } : {}) },
     });
-    // 派单面失位守卫（2026-12-04 常政批「批准」；两级判据同日升——常政质询「只能靠时间默认？不对吧」）：
-    // **第二级 detected（检测）**：target 在当值表（rt2.duty.duty）零活跃条目＝桥探活挂印闭环的死
-    // 实锤面（桥侧 judgeDutyEntry 时间窗扳机→probe 探活→isConclusiveDeath("sessionNotFound")
-    // 定死→自动挂印 superseded——duty 活跃表查无此人即「已证死」，非时间推断）；**第一级 inferred
-    // （推断）**：当值条目在但 last_active_ms 超 onlineWindowMs（人挂着 tag 却久无动作——值守器
-    // 探活间隙的盲窗，时间扳机级）。**软警告不拒单**：「提前派给将到场者」合法；检测级零字段成本
-    // （duty 查询是内存遍历）；detected 时 last_active_ms 附带如实（有则带无则缺＝宁缺毋错）。
+    // 派单面失位守卫（2026-12-04 常政批「批准」；判据三改——①质询「只能靠时间默认？不对吧」升检测级；
+    // ②裁「10 分钟没接单来判断比较合适」淘汰在线钟推断级（在线钟判「人活着」，人活着≠会接这张单）；
+    // ③补裁「没接单的前提是没有正在处理任务」——名下有 claimed/working 在飞＝他在干活、躺单只是排队，
+    // 不构成「不接单」证据，idle_queue 判据前置 !hasInflight）：
+    // **detected（检测级）**：target 在当值表（rt2.duty.duty）零活跃条目＝桥探活挂印闭环的死实锤面
+    // （桥侧 judgeDutyEntry 时间窗扳机→probe 探活→isConclusiveDeath("sessionNotFound") 定死→自动
+    // 挂印 superseded——duty 活跃表查无此人即「已证死」）；**idle_queue（单侧证据级，常政裁主判据）**：
+    // 目标名下无在飞在干活（!hasInflight）且存在 status==="ready" 未认领超 onlineWindowMs 的躺单
+    // （跨工作区全扫——池席跨项目接单场景），最老一张的 id＋躺龄附警告。**软警告不拒单**；内存遍历零 token。
     let targetOfflineWarning: DelegateResult["target_offline_warning"];
     if (target !== undefined) {
       const hasActiveDuty = rt2.duty.duty.some((d) => d.agent_id === target.agent_id);
       if (!hasActiveDuty) {
-        targetOfflineWarning = typeof target.last_active_ms === "number"
-          ? { agent_id: target.agent_id, level: "detected", reason: "no_active_duty", last_active_ms: target.last_active_ms, stale_ms: nowFn() - target.last_active_ms }
-          : { agent_id: target.agent_id, level: "detected", reason: "no_active_duty" };
-      } else if (typeof target.last_active_ms === "number") {
-        const staleMs = nowFn() - target.last_active_ms;
-        if (staleMs > DEFAULTS.onlineWindowMs) targetOfflineWarning = { agent_id: target.agent_id, level: "inferred", reason: "stale_activity", last_active_ms: target.last_active_ms, stale_ms: staleMs };
+        targetOfflineWarning = { agent_id: target.agent_id, level: "detected", reason: "no_active_duty" };
+      } else {
+        let hasInflight = false;
+        const now = nowFn();
+        let oldest: { task_id: string; ageMs: number } | undefined;
+        for (const c of rt2.ws.values()) {
+          for (const t of c.tasks.values()) {
+            if (t.delegatee !== target.agent_id) continue;
+            if (t.status === "claimed" || t.status === "working") { hasInflight = true; break; }
+            if (t.status !== "ready" || t.nudge === true) continue; // 躺单＝派给目标的 ready 实单（催办单/通知单非其接单意愿证据，排除）
+            const ageMs = now - (t.nudge_clock_at ?? t.last_activity_ms);
+            if (ageMs > DEFAULTS.onlineWindowMs && (oldest === undefined || ageMs > oldest.ageMs)) oldest = { task_id: t.task_id, ageMs };
+          }
+          if (hasInflight) break;
+        }
+        if (!hasInflight && oldest !== undefined) targetOfflineWarning = { agent_id: target.agent_id, level: "idle_queue", reason: "unclaimed_backlog", oldest_task_id: oldest.task_id, oldest_unclaimed_ms: oldest.ageMs };
       }
     }
     return { ok: true, task_id: taskId, state_digest: buildSK(p, [ctx.key]), ...(targetOfflineWarning !== undefined ? { target_offline_warning: targetOfflineWarning } : {}) };

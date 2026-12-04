@@ -65,13 +65,14 @@ async function stateStatus(port: number, token: string): Promise<number> {
   return r.status;
 }
 
-test("acc-63① 开关缺省＝开：无 bootstrap_enabled 键 → /bootstrap 200 正铸（向后兼容，acc-58 形态不变）且 config_flags 显 bootstrap=on", async () => {
+test("acc-63① 开关缺省＝开：无 bootstrap_enabled 键 → /bootstrap 200 正铸（向后兼容，acc-58 形态不变）且默认态 config_flags 零增量（boot 段不显）", async () => {
   const { root, home } = tmpHome("a");
   let srv: StartResult | null = null;
   try {
     saveConfig(home, PORT_BASE + 50);
     srv = await startServer({ home, port: PORT_BASE + 50 });
-    assert.match(srv.runtime.configFlags, /(^| )bootstrap=on( |$)/, "骨架档恒显（防静默关——六①修法 3 同款）");
+    assert.doesNotMatch(srv.runtime.configFlags, /boot=/, "默认态 boot 段不显（零增量守 acc-50⑭ 预算——CI 实锚 +14B 破线）；on 的在场由 /bootstrap 可达性自证");
+    assert.match(srv.runtime.configFlags, /auto_chain=on/, "既有五段形态不变（acc-46 锚面全保）");
     const r = await bootstrap(PORT_BASE + 50, { ide: "cursor", name: "bus-cursor" });
     assert.equal(r.status, 200, "缺键＝合法缺省零噪音");
     assert.equal(r.json.created, true);
@@ -81,13 +82,13 @@ test("acc-63① 开关缺省＝开：无 bootstrap_enabled 键 → /bootstrap 20
   }
 });
 
-test("acc-63② 开关关：bootstrap_enabled:false → /bootstrap 404 掩存在性（config_flags 显 bootstrap=off；改配置免重启——请求现读盘）", async () => {
+test("acc-63② 开关关：bootstrap_enabled:false → /bootstrap 404 掩存在性（config_flags 显 boot=off 防静默关；改配置免重启——请求现读盘）", async () => {
   const { root, home } = tmpHome("b");
   let srv: StartResult | null = null;
   try {
     writeConfig(home, PORT_BASE + 50, { bootstrap_enabled: false });
     srv = await startServer({ home, port: PORT_BASE + 50 });
-    assert.match(srv.runtime.configFlags, /bootstrap=off/, "骨架档恒显 bootstrap=off");
+    assert.match(srv.runtime.configFlags, /boot=off/, "off 必显（防静默关——修法 3 精神；on 缺省不显）");
     const r = await bootstrap(PORT_BASE + 50, { ide: "cursor", name: "bus-cursor" });
     assert.equal(r.status, 404, "404 与未知路径同响应＝探不到端点存在");
     assert.equal(r.json.error, "NOT_FOUND");

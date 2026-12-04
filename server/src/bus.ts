@@ -569,7 +569,12 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
   // 配置严格校验（2026-11-25 外审判读-T3Code 六①修法 1/3 整批）：一次读取＋校验——写了但非法
   // 按安全向生效并报警，缺键零噪音；现役开关显进骨架档（config_flags），与修法 1 同批防「静默开」变「静默关」
   const cfgLoad = loadConfigChecked(home);
-  const configFlags = `auto_chain=${cfgLoad.cfg.auto_chain === false ? "off" : "on"} strict=${cfgLoad.cfg.strict_session === true ? "on" : "off"} resolve_ws=${cfgLoad.cfg.resolve_ws_auto === true ? "on" : "off"} as_tag=${cfgLoad.cfg.as_tag_infer !== false ? "on" : "off"} bootstrap=${cfgLoad.cfg.bootstrap_enabled === false ? "off" : "on"} port=${cfgLoad.cfg.port}`;
+  // config_flags 形态（六①修法 3「一眼看见总线实际执行什么」）＋预算两全（acc-50⑭ DT≤2048）：
+  // boot 段**仅 off 时显**（" boot=off"）——on 是默认语义，缺省不显＝默认态零增量（+14B 的段
+  // 曾把三工作区 overlap 形态 DT 顶到 2061B 破线，CI 双 job 实锚；off 必显守「防静默关」本质，
+  // on 的在场由 /bootstrap 端点可达性自证）。
+  const bootSeg = cfgLoad.cfg.bootstrap_enabled === false ? " boot=off" : "";
+  const configFlags = `auto_chain=${cfgLoad.cfg.auto_chain === false ? "off" : "on"} strict=${cfgLoad.cfg.strict_session === true ? "on" : "off"} resolve_ws=${cfgLoad.cfg.resolve_ws_auto === true ? "on" : "off"} as_tag=${cfgLoad.cfg.as_tag_infer !== false ? "on" : "off"}${bootSeg} port=${cfgLoad.cfg.port}`;
   const rt: Runtime = {
     home,
     status: "starting",
@@ -793,7 +798,8 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     rt.asTagInfer = cl.cfg.as_tag_infer !== false;
     rt.autoChain = cl.cfg.auto_chain !== false;
     rt.configWarnings = cl.warnings;
-    rt.configFlags = `auto_chain=${cl.cfg.auto_chain === false ? "off" : "on"} strict=${cl.cfg.strict_session === true ? "on" : "off"} resolve_ws=${cl.cfg.resolve_ws_auto === true ? "on" : "off"} as_tag=${cl.cfg.as_tag_infer !== false ? "on" : "off"} bootstrap=${cl.cfg.bootstrap_enabled === false ? "off" : "on"} port=${cl.cfg.port}`;
+    const bootSeg = cl.cfg.bootstrap_enabled === false ? " boot=off" : ""; // boot 段仅 off 显（同 :572 注——默认态零增量守 acc-50⑭ 预算）
+    rt.configFlags = `auto_chain=${cl.cfg.auto_chain === false ? "off" : "on"} strict=${cl.cfg.strict_session === true ? "on" : "off"} resolve_ws=${cl.cfg.resolve_ws_auto === true ? "on" : "off"} as_tag=${cl.cfg.as_tag_infer !== false ? "on" : "off"}${bootSeg} port=${cl.cfg.port}`;
     { const v = cl.cfg.chain_to_sid_timeout_ms; rt.chainToSidTimeoutMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainToSidTimeoutMs; }
     { const v = cl.cfg.chain_nudge_timeout_ms; rt.chainNudgeTimeoutMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeTimeoutMs; }
     { const v = cl.cfg.chain_nudge_interval_ms; rt.chainNudgeIntervalMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeIntervalMs; }

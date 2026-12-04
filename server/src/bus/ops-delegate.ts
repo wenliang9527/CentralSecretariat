@@ -392,7 +392,17 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
       ...(chainCfg !== null ? { chain: chainCfg } : {}),
       payload: { intent: args.intent, ...(args.context_ref !== undefined ? { context_ref: args.context_ref } : {}), ...(args.acceptance !== undefined && args.acceptance.length > 0 ? { acceptance: args.acceptance.slice() } : {}), to: target.agent_id, ...(targetSid !== undefined ? { to_sid: targetSid } : {}), ttl_ms: ttlMs, depth, ...(parentId !== undefined ? { parent_id: parentId } : {}), ...(args.cross_project === true ? { cross_project: true } : {}), ...(args.review_tier !== undefined ? { review_tier: args.review_tier } : {}), ...(args.verdict_required === true ? { verdict_required: true } : {}), ...(chainCfg !== null ? { chain: chainCfg } : {}) },
     });
-    return { ok: true, task_id: taskId, state_digest: buildSK(p, [ctx.key]) };
+    // 派单面失位守卫（2026-12-04 常政批「批准」——t-0427 蓝屏全席离场钓出：bus_delegate 投单零
+    // 在场校验，判据源 last_active_ms（12-03 失位闸个体化产物）此处接线消费。**软警告不拒单**：
+    // 「提前派给将到场者」（跨时区/休息归来）是合法场景，派单方当场知情即可。阈值复用
+    // DEFAULTS.onlineWindowMs（在线判定现成键，store.ts:20）；last_active_ms 缺键（旧数据/从未
+    // 活动）不判＝宁缺毋错（12-03 失位闸同款原则）。
+    let targetOfflineWarning: DelegateResult["target_offline_warning"];
+    if (target !== undefined && typeof target.last_active_ms === "number") {
+      const staleMs = nowFn() - target.last_active_ms;
+      if (staleMs > DEFAULTS.onlineWindowMs) targetOfflineWarning = { agent_id: target.agent_id, last_active_ms: target.last_active_ms, stale_ms: staleMs };
+    }
+    return { ok: true, task_id: taskId, state_digest: buildSK(p, [ctx.key]), ...(targetOfflineWarning !== undefined ? { target_offline_warning: targetOfflineWarning } : {}) };
   }
   return { sidOfTag, spawnChainLink, opDelegate };
 }

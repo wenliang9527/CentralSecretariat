@@ -410,6 +410,10 @@ export interface DelegateResult {
   ok: true;
   task_id: string;
   state_digest: SkeletonDigest;
+  /** 派单面失位守卫（2026-12-04 常政批——t-0427 蓝屏全席离场钓出投单零在场校验）：to 为已知
+   * agent 且其 last_active_ms（12-03 失位闸个体源）超 onlineWindowMs → 附警告；**单照投不拒**
+   * （「提前派给将到场者」合法场景）；last_active_ms 缺键（旧数据/从未活动）不判＝宁缺毋错。 */
+  target_offline_warning?: { agent_id: string; last_active_ms: number; stale_ms: number };
 }
 export interface ClaimResult {
   ok: true;

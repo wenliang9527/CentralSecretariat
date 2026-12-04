@@ -177,3 +177,33 @@ export function snippetFor(ide: string, name: string, token: string, port: numbe
       return [`# ${ide}：通用 Streamable HTTP 配置`, `url = "${url}"`, `header = "${header}"`].join("\n");
   }
 }
+
+/** 身份吊销即时面（2026-12-04 常政旨「继续开工」，SECURITY §3「吊销无即时面」销账）：
+ *  盘面三处同步删——principals.json 双表（`principals` 认证主表［findPrincipal 的 hash 比对源，
+ *  不删＝吊销不成立；acc-63④ 首跑实锚］＋`issued` 签发记录表）＋tokens.json（值.agent_id 匹配
+ *  的键全删）。运行中 server 的内存态由调用方（POST /revoke 路由）同步删（findPrincipal 先查
+ *  内存命中，只删盘＝已热身份仍可用——SECURITY §3 缺口本体）。返回删除计数；三面全零＝查无
+ *  此 agent_id（显式报错不静默）。 */
+export function revokePrincipal(home: string, agentId: string): { ok: true; issuedRemoved: number; tokensRemoved: number; principalsRemoved: number } | { ok: false; message: string } {
+  const data = loadPrincipals(home);
+  const issuedBefore = data.issued.length;
+  data.issued = data.issued.filter((i) => i.agent_id !== agentId);
+  const issuedRemoved = issuedBefore - data.issued.length;
+  const principalsBefore = data.principals.length;
+  data.principals = data.principals.filter((p) => p.agent_id !== agentId);
+  const principalsRemoved = principalsBefore - data.principals.length;
+  const tf = loadTokensFile(home);
+  let tokensRemoved = 0;
+  for (const key of Object.keys(tf.tokens)) {
+    if (tf.tokens[key]!.agent_id === agentId) {
+      delete tf.tokens[key];
+      tokensRemoved++;
+    }
+  }
+  if (issuedRemoved === 0 && principalsRemoved === 0 && tokensRemoved === 0) {
+    return { ok: false, message: `查无此 agent_id：${agentId}（bus_seats/duty 可查在编名单）` };
+  }
+  if (issuedRemoved > 0 || principalsRemoved > 0) savePrincipals(home, data);
+  if (tokensRemoved > 0) saveTokensFile(home, tf);
+  return { ok: true, issuedRemoved, tokensRemoved, principalsRemoved };
+}

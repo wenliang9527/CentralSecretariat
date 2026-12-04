@@ -14,6 +14,7 @@
 
 ### Added
 
+- **SECURITY 件·铸造开口开关＋身份吊销即时面（2026-12-04 常政旨「继续开工」，SECURITY §3 两处承诺销账）**：①`config.json` 新键 `bootstrap_enabled`（默认开＝向后兼容；`false` → `POST /bootstrap` 404 掩存在性，改配置免重启即生效——请求现读 config；非法类型安全向回落开＋报警防误配静默关断新人自铸通道；骨架档 config_flags 恒显 `bootstrap=off/on` 防静默关）——销「当前无开关，可在反代/防火墙层拦」；②`bus revoke --agent <agent_id>`＝`POST /revoke`（Bearer 必须，破坏性操作不进无 Bearer 面）——内存双表（`principals` 认证主表＝findPrincipal 的 hash 比对源＋`issued` 签发记录）＋盘面三处（principals 双表＋tokens.json）同步删，吊销后该身份全部 token **立即 401**——销「吊销无即时面：stop→改盘→up 三步才干净」；查无此 agent 显式 404；吊销自己＝轮换语义（self_revoked 提示，吊完即死不豁免）；server 未跑时 CLI 给两路（up 后重试／老三步）不静默改盘；当值/池占用清场走既有桥探活闭环（文档如实）。审计＝server stdout `[revoke]` 行（含 by）。acc-63 八锚＋变异 MUT-63-1 开关短路／MUT-63-2 认证主表假删双红——**MUT-63-2 判据首跑即钓出真洞**（初版只删 issued 签发表漏删 principals 认证主表，④ 吊销后仍 200＝测试咬住，三面删才成立）。
 - **派单面失位守卫（2026-12-04 常政批「批准」，t-0427 蓝屏全席离场钓出投单零在场校验；三裁演进 e1c4694）**：bus_delegate 返回附 `target_offline_warning` 软警告不拒单——`detected`（当值表∪池 occupancy 双源零活跃＝桥探活挂印闭环死实锤；初版只查 duty 对池席恒假，左相 t-0436 P1-1 修）＋`idle_queue`（名下无在飞在干活且有超 onlineWindowMs 躺单——常政裁「10 分钟没接单」单侧语义＋补裁「前提是没有正在处理任务」；nudge 单排除；扫面按目标 workspace_roots 防跨区泄漏 task_id，t-0436 P2-1 修）＋**`bridge_stale` 检测级第三级（2026-12-04 常政旨「二类三类开工」，detected 已知边界销账）**：有活跃条目但桥心跳（bridge_seen_at）全停跳超 `bridgeStaleWindowMs`（600s）＝宿主侧桥死→6h 超时自动挂印无人执行→duty 条目时间冻结、detected 抓不到「桥死了的离场」（12-04 晨全席停跳隔夜实锚）；任一条目心跳新鲜或零可判条目（旧桥无心跳）不判＝宁漏勿假；三级互斥单出（bridge_stale 优先于 idle_queue）。acc-62 十用例＋mut-acc62 三发。
 
 

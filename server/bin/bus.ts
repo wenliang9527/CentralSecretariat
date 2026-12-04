@@ -5,7 +5,7 @@ import process from "node:process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readJson, loadConfig, loadPrincipals, loadWorkspacesFile, readJsonl, readJsonlGz, releaseBusLock, type BusEvent, type BusLockContent, type LedgerRow } from "../src/store.js";
+import { readJson, loadConfig, loadConfigChecked, loadPrincipals, loadTokensFile, loadWorkspacesFile, readJsonl, readJsonlGz, releaseBusLock, type BusEvent, type BusLockContent, type LedgerRow } from "../src/store.js";
 import { mintPrincipal, snippetFor, writeMarkedSection } from "../src/deploy.js";
 import { printStaticPaths, checkRuntime, homeOf } from "../src/doctor.js";
 import { normalizeWorkspaceRoot } from "../src/workspace.js";
@@ -43,6 +43,9 @@ async function main(): Promise<void> {
     case "log":
       cmdLog(home, argv);
       break;
+    case "revoke":
+      await cmdRevoke(home, argv);
+      break;
     case "check-staged":
       await cmdCheckStaged(home, argv);
       break;
@@ -71,6 +74,8 @@ function printHelp(): void {
   bus log [--all] [--json] [--workspace <root>] [--since <iso|30m|2h|1d>]
                                           聚合各工作区事件（--all 含归档段与台账）；--since 只显该时刻
                                           之后的事件（ISO 8601 或相对时长 m/h/d），解析败显式报错 exit 2
+  bus revoke --agent <agent_id>           身份吊销即时面（内存＋principals＋tokens 三面同步删，吊销后
+                                          该身份全部 token 立即 401；server 未跑时给两路提示）
   bus check-staged --files <a,b,c> [--workspace_root <root>]
                                           pre-commit 冲突检测（warn-only；BUS_STRICT=1 才拒绝）
   bus forget <workspace-key|路径> [--dry-run] [--force] [--purge-data]
@@ -368,6 +373,65 @@ async function cmdDoctor(home: string, argv: string[]): Promise<void> {
     return;
   }
   printStaticPaths();
+}
+
+/** bus revoke --agent <agent_id>：身份吊销即时面 CLI（2026-12-04 SECURITY 件，SECURITY §3
+ *  「吊销无即时面（stop→改盘→up 三步）」销账）。POST /revoke（Bearer 必须——读 tokens.json
+ *  取被吊销者明文，无则取任意一枚；单机单用户假设＝能读 tokens.json 本就能改盘，同信任级）。
+ *  server 未运行时显式报错并给两路（bus up 后重试／老三步仍可用）——静默改盘会把「内存未清」
+ *  的半吊销状态伪装成成功（SECURITY §3 既有课）。 */
+async function cmdRevoke(home: string, argv: string[]): Promise<void> {
+  const { values } = parseArgs({
+    args: argv.slice(1),
+    options: {
+      agent: { type: "string" },
+    },
+  });
+  const agentId = values.agent;
+  if (!agentId || agentId.trim() === "") {
+    console.error("用法：bus revoke --agent <agent_id>（在编名单看 bus_seats / bus doctor --check）");
+    process.exit(2);
+  }
+  const cl = loadConfigChecked(home);
+  if (cl.portUntrusted) {
+    console.error(`[revoke] ✗ ${cl.warnings[0] ?? "config.json 不可信赖"}——修好 config.json 后重试`);
+    process.exit(2);
+  }
+  const tf = loadTokensFile(home);
+  const entries = Object.values(tf.tokens);
+  const pick = entries.find((e) => e.agent_id === agentId) ?? entries[0];
+  if (!pick || typeof pick.token !== "string" || pick.token === "") {
+    console.error("[revoke] ✗ tokens.json 无可用凭据——运行中吊销须持有效凭据；或老三步 stop→改盘→up（盘面直删仍有效）");
+    process.exit(3);
+  }
+  let res: Response;
+  try {
+    res = await fetch(`http://127.0.0.1:${cl.cfg.port}/revoke`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${pick.token}` },
+      body: JSON.stringify({ agent_id: agentId }),
+    });
+  } catch {
+    console.error(`[revoke] ✗ 端口 ${cl.cfg.port} 无响应：总线未运行。两路：① bus up 后重试（吊销即时生效含内存面）；② 老三步 stop→改盘→up`);
+    process.exit(4);
+  }
+  if (res.status === 401) {
+    console.error("[revoke] ✗ 401：本地凭据与 server 名册不齐（tokens.json 与 principals.json 漂移？）——bus doctor --check 看");
+    process.exit(5);
+  }
+  if (res.status === 404) {
+    const j = (await res.json().catch(() => ({}))) as { message?: string };
+    console.error(`[revoke] ✗ 404：${j.message ?? "查无此 agent_id"}`);
+    process.exit(6);
+  }
+  if (!res.ok) {
+    const j = (await res.json().catch(() => ({}))) as { message?: string };
+    console.error(`[revoke] ✗ HTTP ${res.status}：${j.message ?? res.statusText}`);
+    process.exit(7);
+  }
+  const j = (await res.json().catch(() => ({}))) as { agent_id?: string; issued_removed?: number; tokens_removed?: number; mem_removed?: number; self_revoked?: boolean };
+  console.log(`[revoke] ✓ agent_id=${j.agent_id} issued-=${j.issued_removed} tokens-=${j.tokens_removed} mem-=${j.mem_removed}——该身份全部 token 即时失效`);
+  if (j.self_revoked === true) console.log("[revoke] ⚠ 吊销的是当前 Bearer 身份自身——后续请求将 401（轮换场景：bus init 重铸新身份）");
 }
 
 /** --since 解析（2026-12-04 常政旨「三类开工」销账——原仅 parseArgs 声明零消费、传了静默无效）：

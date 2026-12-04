@@ -1234,7 +1234,7 @@ export function migratePlainTokens(home: string): void {
 /** config.json 已知键集（严格校验面，2026-11-25 外审判读-T3Code 六①）：写了但类型非法→按安全向生效＋报警；
  *  缺键＝合法缺省零噪音（现役配置就没有 auto_chain 键）；未知键点名提醒（_flag_notes 惯例登记键豁免）。 */
 export const CONFIG_KNOWN_KEYS: ReadonlySet<string> = new Set([
-  "schema_version", "port", "strict_session", "resolve_ws_auto", "as_tag_infer", "auto_chain",
+  "schema_version", "port", "strict_session", "resolve_ws_auto", "as_tag_infer", "auto_chain", "bootstrap_enabled",
   "chain_to_sid_timeout_ms", "chain_nudge_timeout_ms", "chain_nudge_interval_ms", "directed_nudge_timeout_ms", "_flag_notes",
 ]);
 
@@ -1245,6 +1245,7 @@ export interface LoadedConfig {
   resolve_ws_auto?: boolean;
   as_tag_infer?: boolean;
   auto_chain?: boolean;
+  bootstrap_enabled?: boolean; // 2026-12-04 SECURITY 件：POST /bootstrap 无 Bearer 铸造开口的关闭开关（默认开；false＝端点 404 掩存在性）
   chain_to_sid_timeout_ms?: number;
   chain_nudge_timeout_ms?: number;
   chain_nudge_interval_ms?: number;
@@ -1311,11 +1312,12 @@ export function loadConfigChecked(home: string): ConfigLoad {
     portOnDisk = cfg.port;
   }
   // 布尔族统一校验（不只 auto_chain——K 案：strict_session 写字符串 "true" 也静默关，同病同治）
-  const boolFlags: { key: "auto_chain" | "strict_session" | "resolve_ws_auto" | "as_tag_infer"; safe: boolean | undefined; label: string }[] = [
+  const boolFlags: { key: "auto_chain" | "strict_session" | "resolve_ws_auto" | "as_tag_infer" | "bootstrap_enabled"; safe: boolean | undefined; label: string }[] = [
     { key: "auto_chain", safe: false, label: "总闸按「关」（默认开，非法必须显式按关防静默开）" },
     { key: "strict_session", safe: undefined, label: "按「关」" },
     { key: "resolve_ws_auto", safe: undefined, label: "按「关」" },
     { key: "as_tag_infer", safe: undefined, label: "按默认「开」" },
+    { key: "bootstrap_enabled", safe: undefined, label: "按默认「开」（SECURITY §3 铸造开口开关——非法删键回落开，防误配静默关断新人自铸通道）" },
   ];
   for (const f of boolFlags) {
     const v = cfg[f.key];

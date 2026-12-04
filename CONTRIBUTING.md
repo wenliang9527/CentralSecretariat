@@ -29,7 +29,7 @@
 一键全矩阵（含哨兵前置清障）：
 
 ```
-node tools/test-all.mjs          # 五套件顺序跑，汇总退出码
+node tools/test-all.mjs          # 22 套件矩阵顺序跑，汇总退出码
 node tools/test-all.mjs --fail-fast   # 首败即停
 ```
 

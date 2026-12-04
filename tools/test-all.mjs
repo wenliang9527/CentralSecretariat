@@ -1,6 +1,6 @@
 // test-all.mjs — 一键测试矩阵（#2）
 //
-// 顺序跑全部五套件，汇总退出码。用法：node tools/test-all.mjs [--skip-sentinel]
+// 顺序跑全部 22 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--skip-sentinel]
 // 退出码：任一套件非 0 即非 0（首败即停可用 --fail-fast）。
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";

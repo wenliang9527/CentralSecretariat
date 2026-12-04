@@ -6,7 +6,7 @@
 
 ## §0 五分钟总览
 
-**前置**：Node ≥ 20（`server/package.json` engines）；本仓库克隆到本地；一个支持 MCP（stdio 或 HTTP）的 IDE/agent。
+**前置**：Node ≥ 22.5（`server/package.json` engines）；本仓库克隆到本地；一个支持 MCP（stdio 或 HTTP）的 IDE/agent。
 
 | 步 | 动作 | 说明 |
 |---|---|---|

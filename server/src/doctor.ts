@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfigChecked, loadPrincipals, loadTokensFile, type PrincipalsFile } from "./store.js";
 import { codeFingerprints } from "./codefingerprint.js";
 import { probeLedgerSuite } from "./doctor-ledgers.js";
+import { inspectRuntime } from "./runtime.js";
 export { probeLedgers, probeLedgerInvariants, probeOperationalStats } from "./doctor-ledgers.js";
 
 /** #12 v2 探针明文双读：tokens.json 第一条 → 旧形态 issued[].token 退回 → null */
@@ -59,6 +60,9 @@ export interface CheckResult {
   bin_hash_match?: boolean;
   /** docs 死链数（卫生档：只登记不判 unhealthy——doctor 是卫生员不是闸门；-1＝扫描面不可达） */
   deadlinks?: number;
+  /** 稳定 shim launcher/runtime 指针是否可用 */
+  runtime_ok?: boolean;
+  runtime_message?: string;
   message?: string;
 }
 
@@ -96,6 +100,9 @@ export async function checkRuntime(home: string, opts: { token?: string } = {}):
   }
   if (parsed.name !== "agent-bus") return { healthy: false, message: `/healthz name≠agent-bus：端口被他人占用（config.json 端口应 +1 重选）` };
   const base: CheckResult = { healthy: true, name: parsed.name, version: parsed.version, port: cfg.port, status: parsed.status };
+  const runtime = inspectRuntime(home);
+  base.runtime_ok = runtime.ok;
+  if (!runtime.ok) base.runtime_message = runtime.message;
   if (parsed.status !== "ready") return { ...base, message: `状态 ${parsed.status}（加载中，稍后再测）` };
 
   const disk = codeFingerprints();

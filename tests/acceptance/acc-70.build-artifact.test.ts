@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import net from "node:net";
 import { codeFingerprints } from "../../server/src/codefingerprint.js";
 import { resolveNpmCli } from "../../tools/lib/npm-cli.mjs";
 
@@ -16,6 +18,18 @@ const distDir = path.join(serverDir, "dist");
 
 function build() {
   execFileSync(process.execPath, [buildScript], { cwd: serverDir, stdio: "pipe" });
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const addr = s.address();
+      if (addr === null || typeof addr === "string") { reject(new Error("无空闲端口")); return; }
+      s.close((e) => e ? reject(e) : resolve(addr.port));
+    });
+  });
 }
 
 test("acc-70① 构建元数据：build script＋esbuild＋dist 文件白名单", () => {
@@ -30,27 +44,34 @@ test("acc-70② 构建产物可运行且模板随行；dist 不进入源码指�
   build();
   assert.ok(fs.existsSync(path.join(distDir, "bus.mjs")));
   assert.ok(fs.existsSync(path.join(distDir, "http.mjs")));
+  assert.ok(fs.existsSync(path.join(distDir, "shim.mjs")));
   assert.ok(fs.existsSync(path.join(distDir, "templates", "skill-body.md")));
   assert.ok(fs.existsSync(path.join(distDir, "templates", "skill-brief.md")));
   const map = JSON.parse(fs.readFileSync(path.join(distDir, "bus.mjs.map"), "utf8"));
   assert.equal(map.sourcesContent, undefined, "source map 不得内嵌源码，避免导出泄露扫描误报");
   const help = execFileSync(process.execPath, [path.join(distDir, "bus.mjs"), "--help"], { encoding: "utf8" });
-  assert.match(help, /agent-bus v0.1.1/);
+  assert.match(help, /agent-bus v0.2.0/);
   assert.match(help, /bus setup/);
   assert.deepEqual(codeFingerprints(serverDir), before, "dist 构建不得改变 src/bin 指纹");
 });
 
-test("acc-70③ pack→install 后默认走 dist，隐藏 tsx 仍可运行", () => {
+test("acc-70③ pack→install 后默认走 dist，隐藏 tsx 仍可运行", async () => {
   build();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc70-pack-"));
   try {
     const raw = execFileSync(process.execPath, [resolveNpmCli(), "pack", "--json", "--ignore-scripts", "--pack-destination", tmp], { cwd: serverDir, encoding: "utf8" });
     const info = JSON.parse(raw)[0];
     assert.ok(info.files.some((f: { path: string }) => f.path === "dist/bus.mjs"));
+    assert.ok(info.files.some((f: { path: string }) => f.path === "dist/shim.mjs"));
+    assert.ok(!info.files.some((f: { path: string }) => f.path.startsWith("src/")));
     const prefix = path.join(tmp, "prefix");
     execFileSync(process.execPath, [resolveNpmCli(), "install", "--prefix", prefix, path.join(tmp, info.filename), "--no-audit", "--no-fund"], { stdio: "ignore" });
     const pkg = JSON.parse(fs.readFileSync(path.join(serverDir, "package.json"), "utf8"));
     const pkgDir = path.join(prefix, "node_modules", ...pkg.name.split("/"));
+    for (const dep of ["tsx", "esbuild", "@esbuild"]) {
+      assert.equal(fs.existsSync(path.join(prefix, "node_modules", dep)), false, `隐藏前不应安装 ${dep}`);
+      assert.equal(fs.existsSync(path.join(pkgDir, "node_modules", dep)), false, `包内不应安装 ${dep}`);
+    }
     const moved: string[] = [];
     for (const dir of [path.join(prefix, "node_modules", "tsx"), path.join(pkgDir, "node_modules", "tsx")]) {
       if (!fs.existsSync(dir)) continue;
@@ -60,12 +81,40 @@ test("acc-70③ pack→install 后默认走 dist，隐藏 tsx 仍可运行", () 
     }
     try {
       const help = execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "--help"], { encoding: "utf8" });
-      assert.match(help, /agent-bus v0.1.1/);
+      assert.match(help, /agent-bus v0.2.0/);
       const workspace = path.join(tmp, "workspace");
       fs.mkdirSync(workspace, { recursive: true });
       execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "setup", "--ide", "cursor", "--workspace", workspace, "--yes", "--with-agents"], { stdio: "ignore" });
       assert.ok(fs.existsSync(path.join(workspace, ".cursor", "mcp.json")));
       assert.ok(fs.existsSync(path.join(workspace, "AGENTS.md")));
+      const config = JSON.parse(fs.readFileSync(path.join(workspace, ".cursor", "mcp.json"), "utf8"));
+      assert.match(config.mcpServers["agent-bus"].args[0], /agent-bus-shim\.mjs$/);
+
+      const shimHome = path.join(tmp, "shim-home");
+      fs.mkdirSync(shimHome, { recursive: true });
+      const shimPort = await freePort();
+      fs.writeFileSync(path.join(shimHome, "config.json"), JSON.stringify({ port: shimPort }));
+      const req = createRequire(path.join(serverDir, "package.json"));
+      const { Client } = req("@modelcontextprotocol/client") as typeof import("@modelcontextprotocol/client");
+      const { StdioClientTransport } = req("@modelcontextprotocol/client/stdio") as typeof import("@modelcontextprotocol/client/stdio");
+      const env = { ...process.env, AGENT_BUS_HOME: shimHome };
+      const client = new Client({ name: "acc70-dist-shim", version: "0.1.0" });
+      try {
+        await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(pkgDir, "dist", "shim.mjs"), "--agent", "bus-cursor"], env, stderr: "pipe" }));
+        let last: { isError?: boolean } | undefined;
+        const deadline = Date.now() + 20_000;
+        while (Date.now() < deadline) {
+          last = await client.callTool({ name: "bus_status", arguments: { workspace_root: workspace.replaceAll("\\", "/") } }) as { isError?: boolean };
+          if (!last.isError) break;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        assert.notEqual(last?.isError, true, "dist shim 应能在无 tsx 的发布包中冷启总线并恢复");
+        const health = await fetch(`http://127.0.0.1:${shimPort}/healthz`).then((r) => r.json()) as { status?: string };
+        assert.equal(health.status, "ready");
+      } finally {
+        await client.close().catch(() => {});
+        try { execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "down"], { env, stdio: "ignore" }); } catch {}
+      }
     } finally {
       for (const [dir, off] of moved) fs.renameSync(off, dir);
     }

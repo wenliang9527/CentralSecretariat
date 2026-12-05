@@ -11,13 +11,18 @@ import { normalizeWorkspaceRoot } from "../src/workspace.js";
 import { listPools, poolPathOf } from "../src/pool.js";
 import { cliNodeArgs } from "../src/paths.js";
 
-const VERSION = "0.1.1";
+const VERSION = "0.2.0";
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const cmd = argv[0] ?? "help";
+  const lang: "zh" | "en" = argv.includes("--lang=en") || (argv.includes("--lang") && argv[argv.indexOf("--lang") + 1] === "en") ? "en" : "zh";
   const home = process.env["AGENT_BUS_HOME"] ? path.resolve(process.env["AGENT_BUS_HOME"]) : homeOf();
   fs.mkdirSync(home, { recursive: true });
+  if (cmd === "help" || cmd === "--help" || cmd === "-h" || (cmd === "--lang" && argv.includes("--help"))) {
+    printHelp(lang);
+    return;
+  }
 
   switch (cmd) {
     case "up":
@@ -35,6 +40,29 @@ async function main(): Promise<void> {
     case "setup": {
       const { runSetup } = await import("../src/setup.js");
       await runSetup(argv.slice(1));
+      break;
+    }
+    case "refresh-runtime": {
+      const { values } = parseArgs({ args: argv.slice(1), options: { json: { type: "boolean" } } });
+      const { writeRuntime } = await import("../src/runtime.js");
+      const result = writeRuntime(home);
+      if (values.json) console.log(JSON.stringify({ package_root: result.info.package_root, shim: result.info.shim, version: result.info.version, launcher: result.launcher, runtime: result.runtime }, null, 2));
+      else {
+        console.log(`[runtime] ✓ 稳定 launcher 已刷新：${result.launcher}`);
+        console.log(`[runtime] 包根：${result.info.package_root}`);
+      }
+      break;
+    }
+    case "quickstart": {
+      const { runQuickstart } = await import("../src/quickstart.js");
+      const result = await runQuickstart(argv.slice(1));
+      if (result.terminal === "help") break;
+      if (argv.includes("--json")) console.log(JSON.stringify(result, null, 2));
+      else {
+        console.log(`[quickstart] ✓ ${result.terminal} task=${result.task_id}`);
+        console.log(`[quickstart] 步骤：${result.steps.join(" → ")}`);
+        console.log(`[quickstart] 临时环境已清理：${result.cleaned ? "是" : "否"}`);
+      }
       break;
     }
     case "status": {
@@ -83,11 +111,36 @@ async function main(): Promise<void> {
       cmdWatchEnroll(home, argv);
       break;
     default:
-      printHelp();
+      printHelp(lang);
   }
 }
 
-function printHelp(): void {
+function printHelp(lang: "zh" | "en" = "zh"): void {
+  if (lang === "en") {
+    console.log(`agent-bus v${VERSION} — multi-IDE / multi-agent coordination bus
+
+Usage:
+  bus up                                  Start the local singleton in the foreground
+  bus down                                Stop the running instance
+  bus restart                             Restart after changing server sources
+  bus init --ide <ide> [--name n]          Register an identity for HTTP access
+  bus setup [--ide <ide>] [--workspace <path>] [--dry-run] [--yes] [--with-agents] [--lang en|zh]
+                                          Configure an IDE, optionally write AGENTS.md, then verify in isolation
+  bus refresh-runtime [--json]             Refresh the stable shim launcher pointer
+  bus quickstart [--json]                  Run an isolated demo task lifecycle
+  bus status [--workspace <root>] [--json]  Read-only task and seat overview
+  bus tasks [--workspace <root>] [--json]   Read-only task list
+  bus stats [--json]                       Read-only operational statistics
+  bus doctor [--check] [--full]            Environment and runtime diagnostics
+  bus log [--all] [--json]                 Read aggregated events
+  bus revoke --agent <agent_id>           Revoke an identity
+  bus check-staged --files <a,b,c>         Warn about pre-commit task conflicts
+  bus forget <workspace> [--dry-run]       Remove a workspace from the bus
+  bus watch-enroll --ws <root> --agent <id> --ide <kimi|codex|opencode>
+
+Environment: AGENT_BUS_HOME overrides ~/.agent-bus (for tests).`);
+    return;
+  }
   console.log(`agent-bus v${VERSION} — 多 IDE / 多 Agent 协作总线
 
 用法：
@@ -99,6 +152,8 @@ function printHelp(): void {
                                           生成过 V0–V10 校验的样例编制 ~/.agent-bus/seats.json（已有不覆盖）
   bus setup --ide <ide> --workspace <绝对路径> [--dry-run] [--yes] [--with-agents]
                                           一键写 stdio shim 配置、可选投放 AGENTS.md，并用隔离实例验证
+  bus refresh-runtime [--json]           刷新稳定 shim launcher 与 runtime 指针（升级/换 npm prefix 后）
+  bus quickstart [--json]                隔离环境演示一次完整任务闭环，不接触真实总线
   bus status [--workspace <root>] [--agent <id>] [--all] [--json]
                                           人类只读观账：看任务、席位与当值；不注册工作区、不写台账
   bus tasks [--workspace <root>] [--status <ready|claimed|working|blocked|completed|failed|cancelled|expired>] [--agent <id>] [--all] [--json]
@@ -401,7 +456,8 @@ async function cmdDoctor(home: string, argv: string[]): Promise<void> {
     if (r.healthy) {
       // deadlinks 出口（左相互评 P1-2 实锚：字段算了没出口＝可见面未完成）——healthy 行尾恒显，
       // -1＝扫描面不可达也如实显（不静默）
-      console.log(`[doctor] ✓ agent-bus v${r.version} @ :${r.port} status=${r.status} tools=${r.tools} bus_status=${r.bus_status_ok ? "ok" : "err"} principals=${r.principals} deadlinks=${r.deadlinks ?? "?"}${(r.deadlinks ?? 0) > 0 ? "（⚠ 有死链——node tools/scan-deadlinks.mjs 看明细）" : ""}`);
+      console.log(`[doctor] ✓ agent-bus v${r.version} @ :${r.port} status=${r.status} tools=${r.tools} bus_status=${r.bus_status_ok ? "ok" : "err"} principals=${r.principals} runtime=${r.runtime_ok ? "ok" : "missing"} deadlinks=${r.deadlinks ?? "?"}${(r.deadlinks ?? 0) > 0 ? "（⚠ 有死链——node tools/scan-deadlinks.mjs 看明细）" : ""}`);
+      if (r.runtime_message) console.log(`[doctor] ⚠ ${r.runtime_message}`);
     } else {
       console.error(`[doctor] ✗ ${r.message}`);
       process.exit(4);

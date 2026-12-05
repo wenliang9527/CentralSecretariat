@@ -17,14 +17,17 @@ test("acc-64① 包元数据：private 兜底＋bin 指向 mjs＋files 白名单
   const pkg = JSON.parse(fs.readFileSync(path.join(serverDir, "package.json"), "utf8"));
   assert.equal(pkg.private, true);
   assert.equal(pkg.bin.bus, "bin/bus.mjs");
-  for (const item of ["bin/", "src/", "templates/", "README.md", "dist/"]) {
+  for (const item of ["bin/", "templates/", "README.md", "dist/"]) {
     assert.ok(pkg.files.includes(item), `files 缺 ${item}`);
   }
+  assert.ok(!pkg.files.includes("src/"), "发布包不应携带完整 src/");
+  assert.ok(!pkg.dependencies?.tsx, "tsx 不应是运行时依赖");
+  assert.ok(!pkg.dependencies?.esbuild, "esbuild 不应是运行时依赖");
 });
 
 test("acc-64② JS 启动器可直接运行 help", () => {
   const out = execFileSync(process.execPath, [path.join(serverDir, "bin", "bus.mjs"), "--help"], { encoding: "utf8" });
-  assert.match(out, /agent-bus v0.1.1/);
+  assert.match(out, /agent-bus v0.2.0/);
   assert.match(out, /bus up/);
 });
 
@@ -36,24 +39,35 @@ test("acc-64③ npm pack→install 后 bus.mjs 可运行（覆盖依赖 hoist）
     const info = JSON.parse(raw);
     const files = info[0].files.map((f: { path: string }) => f.path);
     assert.ok(files.includes("bin/bus.mjs"));
+    assert.ok(files.includes("bin/shim-launcher.mjs"));
     assert.ok(files.includes("README.md"));
-    assert.ok(files.includes("src/store.ts"));
+    assert.ok(files.includes("dist/shim.mjs"));
+    assert.ok(!files.includes("src/store.ts"), "发布包不应携带源码树");
     assert.ok(!files.some((f: string) => f.startsWith("node_modules/")));
     const tarball = path.join(tmp, info[0].filename);
     const prefix = path.join(tmp, "prefix");
     execFileSync(process.execPath, [resolveNpmCli(), "install", "--prefix", prefix, tarball, "--no-audit", "--no-fund"], { stdio: "ignore" });
     const pkg = JSON.parse(fs.readFileSync(path.join(serverDir, "package.json"), "utf8"));
     const pkgDir = path.join(prefix, "node_modules", ...pkg.name.split("/"));
+    for (const dep of ["tsx", "esbuild", "@esbuild"]) {
+      assert.equal(fs.existsSync(path.join(prefix, "node_modules", dep)), false, `生产安装不应包含 ${dep}`);
+      assert.equal(fs.existsSync(path.join(pkgDir, "node_modules", dep)), false, `包内不应包含 ${dep}`);
+    }
+    const dirSize = (dir: string): number => fs.readdirSync(dir, { withFileTypes: true }).reduce((sum, ent) => {
+      const p = path.join(dir, ent.name);
+      return sum + (ent.isDirectory() ? dirSize(p) : fs.statSync(p).size);
+    }, 0);
+    assert.ok(dirSize(path.join(prefix, "node_modules")) < 26 * 1024 * 1024, "生产安装体积应 <26MB");
     const help = execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "--help"], { encoding: "utf8" });
-    assert.match(help, /agent-bus v0.1.1/);
+    assert.match(help, /agent-bus v0.2.0/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 
 test("acc-64⑤ CI pack smoke 派生 scope tarball 与安装目录", () => {
-  const raw = JSON.stringify([{ filename: "wenliang9527-agent-bus-0.1.1.tgz" }]);
-  assert.equal(tarballNameFromPackJson(raw), "wenliang9527-agent-bus-0.1.1.tgz");
+  const raw = JSON.stringify([{ filename: "wenliang9527-agent-bus-0.2.0.tgz" }]);
+  assert.equal(tarballNameFromPackJson(raw), "wenliang9527-agent-bus-0.2.0.tgz");
   assert.equal(installedPackageDir("C:/tmp/prefix", "@wenliang9527/agent-bus"), path.join("C:/tmp/prefix", "node_modules", "@wenliang9527", "agent-bus"));
 });
 

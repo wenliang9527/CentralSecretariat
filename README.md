@@ -56,48 +56,33 @@ graph LR
 
 ```bash
 npm install -g @wenliang9527/agent-bus
-bus setup --ide <你的IDE> --workspace <项目根绝对路径> --dry-run   # 先预览，零写入
-bus setup --ide <你的IDE> --workspace <项目根绝对路径> --yes --with-agents   # 写入配置＋可选投放 AGENTS.md
+bus setup --ide <你的IDE> --workspace <项目根绝对路径> --dry-run
+bus setup --ide <你的IDE> --workspace <项目根绝对路径> --yes --with-agents
+bus quickstart
 ```
 
-> `bus setup` 会把 **shim 的绝对路径**写进 IDE 配置：全局安装路径稳定；`npx` 走临时缓存目录，写入的路径可能随 npm 缓存清理失效——**npx 态下 `--yes` 真写入会被拒绝**（fail-closed），只允许 `--dry-run` 预览并给出警告。
+`bus setup` 写入稳定 launcher 与 runtime 指针，IDE 配置不直接绑定 npm 包目录；升级或更换 npm prefix 后运行 `bus refresh-runtime`。`npx` 走临时缓存目录，真实写入会被拒绝，只允许 `--dry-run` 预览。
 
 ### English quick start
 
 ```bash
 npm install -g @wenliang9527/agent-bus
-bus setup --ide cursor --workspace /absolute/project/path --dry-run   # preview only
-bus setup --ide cursor --workspace /absolute/project/path --yes --with-agents
+bus setup --ide cursor --workspace /absolute/project/path --dry-run
+bus setup --ide cursor --workspace /absolute/project/path --yes --with-agents --lang en
+bus quickstart
+bus --help --lang en
 ```
 
-Open a new IDE session, call `bus_status` with `workspace_root`, then say “点卯” (diǎnmǎo, "check in") to select a seat. Glossary: [docs/术语表-v1.md](docs/术语表-v1.md). Note: `npx` runs from a temporary cache — real writes (`--yes`) are rejected there by design; use a global install or `--dry-run`.
+Open a new IDE session, call `bus_status` with `workspace_root`, then say “check in” to select a seat. Glossary: [docs/术语表-v1.md](docs/术语表-v1.md).
 
-### 🤖 让 AI 代装（也可行）
+### 宿主与进阶
 
-你的 AI IDE（Cursor / zcode / Claude Code / cline / kimi…）自带能跑命令的 agent——**复制下面整段发给它**，装完重启 IDE 即可：
+- DSH：setup 自动安装 panel 并追加 cordis patch；bridge 使用插件安装器。
+- MiMo：setup 以标记段合并 JSONC，保留注释。
+- 源码树与 HTTP 直连：见 [接入指南 §5](docs/IDE接入指南-新用户快速上手.md)。
+- 日常委派／认领／点卯：见 [总线使用指南](docs/总线使用指南-框架与流程图-v1.md)。
 
-```text
-请帮我把 agent-bus 总线接入当前 IDE：
-1. 本机没有本仓库副本就先 git clone https://github.com/wenliang9527/CentralSecretariat（已有则用现有路径）
-2. 读 <仓库>/docs/IDE接入指南-新用户快速上手.md，按指南执行：
-   cd server && npm install
-   把指南 §2 里本 IDE 的 stdio shim 配置片段写进该 IDE 的 MCP 配置文件（--agent 用 bus-<当前IDE名> 惯例名）
-3. 完成后列出你改动的文件，并提醒我重启 IDE 生效
-```
-
-> 提示词只动你本机：clone／npm install／写本 IDE 的 MCP 配置文件，全程可审查；细节以指南为准。无需 init 铸身份——shim 首次工具调用会自动拉起总线并自铸身份（幂等复用）。
-
-### 🛠 手动两步（不用 AI 代劳时）
-
-**① 抄配置**：把 [接入指南 §2](docs/IDE接入指南-新用户快速上手.md) 里对应你 IDE 的 **stdio shim 片段**抄进该 IDE 的 MCP 配置（`--agent` 用 `bus-<ide>` 惯例名）→ 重启 IDE。总线不用手动启动、身份不用预铸——首次工具调用自动拉起＋自铸（幂等复用）。你的 IDE 只支持 HTTP 直连？那才需要先 `cd server && npm run init -- --ide <ide> --name bus-<ide>` 拿 token（指南 §1）。
-
-**② 说「点卯」**：新开会话说一声「点卯」——会话读编制、列空缺席位给你选、开始接活。项目根可放 `AGENTS.md`（模板见 `templates/`）；不放也能用（会话里 `bus_status` 显式传 `workspace_root` 即自动注册，零安装）。
-
-> **总线不用手动启动**：shim 首次工具调用发现总线没跑会自动后台拉起；想手动常驻 `npm run up`（默认 :17341，单机单例）。
->
-> **三个词**：**点卯**＝认席入场 · **上朝**＝项目级激活 · **挂印**＝离场释放（会话关闭/心跳超时也会自动挂印）
-
-深入：完整上手/新项目接入/唤醒链/红线速记见 [docs/总线使用指南-框架与流程图-v1.md](docs/总线使用指南-框架与流程图-v1.md)。本快照**已含三件宿主插件**（`plugins/`：DSH 桥／DSH 面板／zcode 面板），测试矩阵真跑非 skip。
+本快照**已含三件宿主插件**（`plugins/`：DSH 桥／DSH 面板／zcode 面板），测试矩阵真跑非 skip。
 
 <details>
 <summary><b>🧪 验证环境</b>（贡献者向，点开）</summary>

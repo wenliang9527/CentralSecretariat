@@ -1,6 +1,6 @@
 {
   "name": "@wenliang9527/agent-bus",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "CentralSecretariat — 多 IDE / 多 Agent 协作总线（MCP Streamable HTTP, 单机单例）",
   "type": "module",
   "private": true,
@@ -13,7 +13,6 @@
   },
   "files": [
     "bin/",
-    "src/",
     "templates/",
     "package.json",
     "README.md",
@@ -23,6 +22,8 @@
     "up": "tsx bin/bus.ts up",
     "init": "tsx bin/bus.ts init",
     "setup": "node bin/setup.mjs",
+    "refresh-runtime": "tsx bin/bus.ts refresh-runtime",
+    "quickstart": "tsx bin/bus.ts quickstart",
     "status": "tsx bin/bus.ts status",
     "tasks": "tsx bin/bus.ts tasks",
     "stats": "tsx bin/bus.ts stats",
@@ -45,12 +46,12 @@
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
-    "tsx": "^4.20.0",
     "zod": "^4.2.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "esbuild": "^0.28.2",
+    "tsx": "^4.20.0",
     "typescript": "^5.9.0"
   }
 }

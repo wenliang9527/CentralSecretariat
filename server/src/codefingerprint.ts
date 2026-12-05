@@ -30,6 +30,8 @@ export interface CodeFingerprints {
   combined: string;
 }
 
+const bundled = path.basename(path.dirname(fileURLToPath(import.meta.url))) === "dist";
+
 function defaultServerDir(): string {
   return path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 }
@@ -54,8 +56,11 @@ export function codeFingerprints(serverDir = defaultServerDir()): CodeFingerprin
     const srcHash = createHash("sha256");
     const binHash = createHash("sha256");
     const combinedHash = createHash("sha256");
+    const srcDir = bundled && path.resolve(serverDir) === path.resolve(defaultServerDir())
+      ? path.join(serverDir, "dist")
+      : path.join(serverDir, "src");
     for (const [dir, prefix, target] of [
-      [path.join(serverDir, "src"), "", srcHash],
+      [srcDir, "", srcHash],
       [path.join(serverDir, "bin"), "bin/", binHash],
     ] as Array<[string, string, ReturnType<typeof createHash>]>) {
       const files: Array<[string, string]> = [];

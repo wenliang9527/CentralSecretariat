@@ -8,16 +8,18 @@ import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { createInterface } from "node:readline/promises";
+import { runtimePaths, writeRuntime, stableShimEntry } from "./runtime.js";
+import { resolveNpmCli } from "./npm-cli.js";
+export { runtimePaths, writeRuntime } from "./runtime.js";
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.resolve(moduleDir, "..");
-const SHIM = path.join(SERVER, "src", "shim.mjs");
 const require = createRequire(import.meta.url);
 const bundled = path.basename(moduleDir) === "dist";
 const TSX = bundled ? "" : path.join(path.dirname(require.resolve("tsx/package.json")), "dist", "cli.mjs");
 const BUS = bundled ? path.join(SERVER, "dist", "bus.mjs") : path.join(SERVER, "bin", "bus.ts");
 const BUS_ARGS = bundled ? [BUS] : [TSX, BUS];
-const AGENTS_TEMPLATE = path.join(SERVER, "templates", "AGENTS-workspace.md");
+const agentsTemplate = (lang: SetupOptions["lang"]) => path.join(SERVER, "templates", lang === "en" ? "AGENTS-workspace.en.md" : "AGENTS-workspace.md");
 
 export const SUPPORTED_IDES = ["zcode", "dsh", "kimi", "codex", "cline", "opencode", "mcode", "mimo", "trae", "cursor", "claude-code"] as const;
 export const UNSUPPORTED_IDES: Record<string, string> = {
@@ -31,11 +33,13 @@ export interface SetupOptions {
   dryRun: boolean;
   yes: boolean;
   withAgents: boolean;
+  profile?: string;
+  lang?: "zh" | "en";
 }
 export interface SetupPlan {
   ide: string;
   workspace: string;
-  mode: "json" | "toml" | "cli" | "guided";
+  mode: "json" | "toml" | "cli" | "dsh" | "jsonc" | "guided";
   configPath?: string;
   configText?: string;
   command?: string[];
@@ -50,14 +54,14 @@ export function assertSupportedNode(version = process.version): void {
   const major = Number(m[1]);
   const minor = Number(m[2]);
   if (major < 22 || (major === 22 && minor < 5)) {
-    throw new Error(`Node >=22.5  required；当前 ${version}。请升级 Node 后重试。`);
+    throw new Error(`Node >=22.5 required / 要求；current / 当前 ${version}。请升级 Node 后重试 / upgrade Node and retry.`);
   }
 }
 
 export function npxCacheWarning(env: NodeJS.ProcessEnv = process.env, entry = process.argv[1]): string | undefined {
   const ua = env.npm_config_user_agent ?? "";
   if (!/\bnpx\b/i.test(ua) && !/[\\/]_npx[\\/]/i.test(entry ?? "")) return undefined;
-  return "检测到 npx 临时缓存运行：写入的 shim 路径可能随 npm 缓存清理失效。建议先 npm install -g @wenliang9527/agent-bus，再运行 bus setup。";
+  return "检测到 npx 临时缓存运行 / npx cache detected：写入的 shim 路径可能随 npm 缓存清理失效。建议先 npm install -g @wenliang9527/agent-bus，再运行 bus setup / install globally before real writes.";
 }
 
 /** npx 态真写入 fail-closed（0.1.1 复核批）：dry-run 只给预览＋警告（零副作用，放行）；
@@ -71,8 +75,8 @@ export function assertNpxRealWriteAllowed(opts: SetupOptions, plan: Pick<SetupPl
   const npx = npxCacheWarning(env, entry);
   if (npx) {
     throw new Error(
-      `拒绝在 npx 临时缓存态写入 IDE 配置（${plan.mode} 模式会落盘）：${npx}\n` +
-      "正路：npm install -g @wenliang9527/agent-bus 后运行 bus setup；预览请加 --dry-run。",
+      `拒绝在 npx 临时缓存态写入 IDE 配置 / refusing to write IDE config from npx cache（${plan.mode} 模式会落盘）：${npx}\n` +
+      "正路：npm install -g @wenliang9527/agent-bus 后运行 bus setup；预览请加 --dry-run。 / Install globally, or use --dry-run.",
     );
   }
 }
@@ -84,15 +88,55 @@ function appDataPath(...parts: string[]): string {
   const base = process.env.APPDATA ?? homePath("AppData", "Roaming");
   return path.join(base, ...parts);
 }
+function dshProfile(opts: SetupOptions): string {
+  return path.resolve(opts.profile ?? path.join(os.homedir(), ".dsh", "profiles", "desktop"));
+}
+function mimoConfigPath(): string {
+  return process.env.MIMOCODE_CONFIG ?? path.join(os.homedir(), ".config", "mimocode", "mimocode.jsonc");
+}
+function dshPanelPluginDir(): string {
+  return bundled
+    ? path.join(SERVER, "dist", "plugins", "dsh-agent-bus-panel")
+    : path.resolve(SERVER, "..", "plugins", "dsh-agent-bus-panel");
+}
+function mimoBlock(agent: string): string {
+  const launcher = runtimePaths().launcher.replaceAll("\\", "/");
+  return [
+    "// >>> agent-bus setup >>>",
+    '"agent-bus": {',
+    '  "type": "stdio",',
+    `  "command": ["node", "${launcher}", "--agent", "${agent}"],`,
+    '  "environment": {},',
+    '  "enabled": true',
+    "}",
+    "// <<< agent-bus setup <<<",
+  ].join("\n");
+}
+function mergeMimoJsonc(old: string, agent: string): string {
+  const block = mimoBlock(agent);
+  if (old.includes("// >>> agent-bus setup >>>")) {
+    return old.replace(/\/\/ >>> agent-bus setup >>>[\s\S]*?\/\/ <<< agent-bus setup <<<\n?/, `${block}\n`);
+  }
+  if (old.trim() === "") return `{\n  "mcp": {\n    ${block}\n  }\n}\n`;
+  const mcp = /["']?mcp["']?\s*:\s*\{/.exec(old);
+  if (mcp) {
+    const at = mcp.index + mcp[0].length;
+    return `${old.slice(0, at)}\n    ${block},${old.slice(at)}`;
+  }
+  const close = old.lastIndexOf("}");
+  if (close >= 0) return `${old.slice(0, close)},\n  "mcp": {\n    ${block}\n  }\n${old.slice(close)}`;
+  throw new Error("MiMo JSONC 结构无法识别；为避免破坏注释，已拒绝写入");
+}
 function entry(agent: string) {
-  return { command: "node", args: [SHIM.replaceAll("\\", "/"), "--agent", agent] };
+  return stableShimEntry(agent);
 }
 function markedToml(agent: string): string {
+  const launcher = runtimePaths().launcher.replaceAll("\\", "/");
   return [
     "# >>> agent-bus setup >>>",
     "[mcp_servers.agent-bus]",
     'command = "node"',
-    `args = ['${SHIM.replaceAll("\\", "/")}', '--agent', '${agent}']`,
+    `args = ['${launcher}', '--agent', '${agent}']`,
     "startup_timeout_sec = 30",
     "# <<< agent-bus setup <<<",
     "",
@@ -132,16 +176,19 @@ export function planSetup(opts: SetupOptions): SetupPlan {
       mode = "toml"; configPath = homePath(".codex", "config.toml"); configText = markedToml(agent); break;
     case "claude-code":
       mode = "cli";
-      command = ["claude", "mcp", "add", "--scope", "user", "--transport", "stdio", "agent-bus", "--", "node", SHIM, "--agent", agent];
+      command = ["claude", "mcp", "add", "--scope", "user", "--transport", "stdio", "agent-bus", "--", "node", runtimePaths().launcher, "--agent", agent];
       notes.push("将调用 claude CLI；同名条目可能被覆盖");
       break;
     case "dsh":
-      mode = "guided";
-      notes.push("DSH 需在 profiles/{web,desktop}/cordis.patch.yml 插入桥/面板 patch；setup 不猜写 YAML");
+      mode = "dsh";
+      configPath = path.join(dshProfile(opts), "package.json");
+      notes.push(`将在 ${dshProfile(opts)} 安装 DSH panel 并追加 cordis patch（bridge 仍用 tools/install-host-plugin.mjs）`);
       break;
     case "mimo":
-      mode = "guided";
-      notes.push("MiMo 使用 JSONC 配置；setup 输出片段，避免破坏注释");
+      mode = "jsonc";
+      configPath = mimoConfigPath();
+      configText = mergeMimoJsonc(fs.existsSync(configPath) ? fs.readFileSync(configPath, "utf8") : "", agent);
+      notes.push("MiMo 使用 JSONC 标记段合并，保留注释；结构无法识别时拒绝写入");
       break;
     default:
       throw new Error(UNSUPPORTED_IDES[opts.ide] ?? `不支持的 IDE：${opts.ide}`);
@@ -162,8 +209,9 @@ export function planSetup(opts: SetupOptions): SetupPlan {
   }
 
   if (configPath) notes.push(fs.existsSync(configPath) ? "配置文件已存在，将备份后合并" : "将新建配置文件");
+  notes.push("将刷新稳定 shim launcher 与 runtime 指针");
   const agentsPath = path.join(workspace, "AGENTS.md");
-  const agentsText = opts.withAgents ? fs.readFileSync(AGENTS_TEMPLATE, "utf8") : undefined;
+  const agentsText = opts.withAgents ? fs.readFileSync(agentsTemplate(opts.lang), "utf8") : undefined;
   if (opts.withAgents) {
     const old = fs.existsSync(agentsPath) ? fs.readFileSync(agentsPath, "utf8") : "";
     if (old.includes("# --- agent-bus begin ---")) notes.push("AGENTS.md 已含 agent-bus 标记段，将跳过");
@@ -181,12 +229,41 @@ function writeWithBackup(file: string, text: string): string | undefined {
   return backup;
 }
 
+function installDshPanel(opts: SetupOptions): { written: string[]; backups: string[] } {
+  const profile = dshProfile(opts);
+  const pluginDir = dshPanelPluginDir();
+  if (!fs.existsSync(pluginDir)) throw new Error(`DSH panel 插件目录不存在：${pluginDir}`);
+  const pkgFile = path.join(profile, "package.json");
+  const patchFile = path.join(profile, "cordis.patch.yml");
+  const pkg = fs.existsSync(pkgFile) ? JSON.parse(fs.readFileSync(pkgFile, "utf8")) : { dependencies: {} };
+  pkg.dependencies ??= {};
+  const pm = fs.existsSync(path.join(profile, "pnpm-lock.yaml")) ? "pnpm" : "npm";
+  pkg.dependencies["@wenliang9527/dsh-agent-bus-panel"] = `${pm === "pnpm" ? "link" : "file"}:${pluginDir.replaceAll("\\", "/")}`;
+  const backups: string[] = [];
+  const pkgBackup = writeWithBackup(pkgFile, JSON.stringify(pkg, null, 2) + "\n");
+  if (pkgBackup) backups.push(pkgBackup);
+  const block = `\n- insert:\n    - id: wenliang9527-agent-bus-panel\n      name: '@wenliang9527/dsh-agent-bus-panel'\n`;
+  const oldPatch = fs.existsSync(patchFile) ? fs.readFileSync(patchFile, "utf8") : "";
+  if (!oldPatch.includes(block.trim())) {
+    const patchBackup = writeWithBackup(patchFile, `${oldPatch}${oldPatch.endsWith("\n") || oldPatch === "" ? "" : "\n"}${block}`);
+    if (patchBackup) backups.push(patchBackup);
+  }
+  if (pm === "npm") execFileSync(process.execPath, [resolveNpmCli(), "install"], { cwd: profile, stdio: "ignore" });
+  else execFileSync(pm, ["install"], { cwd: profile, stdio: "ignore" });
+  return { written: [pkgFile, patchFile], backups };
+}
+
+async function promptLine(question: string): Promise<string> {
+  if (!process.stdin.isTTY) return "";
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try { return (await rl.question(question)).trim(); }
+  finally { rl.close(); }
+}
+
 async function confirm(question: string, yes: boolean): Promise<boolean> {
   if (yes) return true;
   if (!process.stdin.isTTY) return false;
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try { return (await rl.question(`${question} [y/N] `)).trim().toLowerCase() === "y"; }
-  finally { rl.close(); }
+  return (await promptLine(`${question} [y/N] `)).toLowerCase() === "y";
 }
 
 async function freePort(): Promise<number> {
@@ -249,6 +326,8 @@ export async function applySetup(opts: SetupOptions): Promise<{ plan: SetupPlan;
     throw new Error("已取消");
   }
 
+  const runtime = writeRuntime();
+  written.push(runtime.launcher, runtime.runtime);
   if (plan.mode === "json" && plan.configPath && plan.configText !== undefined) {
     const backup = writeWithBackup(plan.configPath, plan.configText);
     if (backup) backups.push(backup);
@@ -261,6 +340,14 @@ export async function applySetup(opts: SetupOptions): Promise<{ plan: SetupPlan;
     const backup = writeWithBackup(plan.configPath, next);
     if (backup) backups.push(backup);
     written.push(plan.configPath);
+  } else if (plan.mode === "jsonc" && plan.configPath && plan.configText !== undefined) {
+    const backup = writeWithBackup(plan.configPath, plan.configText);
+    if (backup) backups.push(backup);
+    written.push(plan.configPath);
+  } else if (plan.mode === "dsh") {
+    const installed = installDshPanel(opts);
+    written.push(...installed.written);
+    backups.push(...installed.backups);
   } else if (plan.mode === "cli" && plan.command) {
     execFileSync(plan.command[0]!, plan.command.slice(1), { stdio: "inherit" });
     written.push("claude mcp CLI");
@@ -284,9 +371,17 @@ export async function applySetup(opts: SetupOptions): Promise<{ plan: SetupPlan;
 }
 
 export async function runSetup(argv: string[]): Promise<void> {
+  const lang: "zh" | "en" = argv.includes("--lang=en") || (argv.includes("--lang") && argv[argv.indexOf("--lang") + 1] === "en") ? "en" : "zh";
   if (argv.includes("--help")) {
-    console.log("用法：bus setup --ide <ide> --workspace <绝对路径> [--dry-run] [--yes] [--with-agents]");
-    console.log("要求：Node >=22.5；npx 缓存态只许 --dry-run 预览，真写入请先 npm install -g @wenliang9527/agent-bus。");
+    if (lang === "en") {
+      console.log("Usage: bus setup [--ide <ide>] [--workspace <absolute-path>] [--dry-run] [--yes] [--with-agents] [--lang en|zh]");
+      console.log("Workspace defaults to the current directory. In an interactive terminal, omitting --ide opens a supported-IDE prompt.");
+      console.log("Requires Node >=22.5. npx cache runs only allow --dry-run; install globally before writing real configuration.");
+    } else {
+      console.log("用法：bus setup [--ide <ide>] [--workspace <绝对路径>] [--dry-run] [--yes] [--with-agents] [--lang en|zh]");
+      console.log("省略 --workspace 时默认当前目录；省略 --ide 时在交互终端中列出支持名单。");
+      console.log("要求：Node >=22.5；npx 缓存态只许 --dry-run 预览，真写入请先 npm install -g @wenliang9527/agent-bus。");
+    }
     return;
   }
   const { values } = parseArgs({
@@ -297,23 +392,43 @@ export async function runSetup(argv: string[]): Promise<void> {
       "dry-run": { type: "boolean" },
       yes: { type: "boolean" },
       "with-agents": { type: "boolean" },
+      profile: { type: "string" },
+      lang: { type: "string" },
     },
   });
-  if (!values.ide || !values.workspace) throw new Error("--ide 与 --workspace 必填");
+  let ide = values.ide;
+  let workspace = values.workspace;
+  if (!ide) {
+    if (!process.stdin.isTTY) throw new Error(lang === "en" ? `--ide is required in a non-interactive terminal. Supported: ${SUPPORTED_IDES.join("/")}` : `--ide 必填（非交互终端）。支持：${SUPPORTED_IDES.join("/")}`);
+    ide = await promptLine(lang === "en" ? `IDE [${SUPPORTED_IDES.join("/")}]: ` : `IDE [${SUPPORTED_IDES.join("/")}]: `);
+    if (!ide) throw new Error(lang === "en" ? "No IDE selected" : "未选择 IDE");
+  }
+  if (!workspace) {
+    const cwd = process.cwd();
+    workspace = process.stdin.isTTY ? (await promptLine(`工作区 [${cwd}]: `) || cwd) : cwd;
+  }
   const result = await applySetup({
-    ide: values.ide,
-    workspace: path.resolve(values.workspace),
+    ide,
+    workspace: path.resolve(workspace),
     dryRun: Boolean(values["dry-run"]),
     yes: Boolean(values.yes),
     withAgents: Boolean(values["with-agents"]),
+    profile: values.profile,
+    lang,
   });
   if (values["dry-run"]) {
     console.log(JSON.stringify(result.plan, null, 2));
     return;
   }
   for (const note of result.plan.notes) console.log(`[setup] ${note}`);
-  console.log(`[setup] ✓ ${result.plan.ide} 接入完成；写入 ${result.written.length} 项，隔离验证 ${result.verified ? "通过" : "未运行"}`);
-  for (const f of result.written) console.log(`  - ${f}`);
-  for (const b of result.backups) console.log(`  备份：${b}`);
-  console.log("下一步：新开会话说「点卯」。");
+  if (lang === "en") {
+    console.log(`[setup] ✓ ${result.plan.ide} configured; ${result.written.length} item(s) written; isolated verification ${result.verified ? "passed" : "skipped"}`);
+    for (const b of result.backups) console.log(`  backup: ${b}`);
+    console.log("Next: open a new IDE session and say \"check in\".");
+  } else {
+    console.log(`[setup] ✓ ${result.plan.ide} 接入完成；写入 ${result.written.length} 项，隔离验证 ${result.verified ? "通过" : "未运行"}`);
+    for (const f of result.written) console.log(`  - ${f}`);
+    for (const b of result.backups) console.log(`  备份：${b}`);
+    console.log("下一步：新开会话说「点卯」。");
+  }
 }

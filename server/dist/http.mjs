@@ -4955,6 +4955,7 @@ import fs12 from "node:fs";
 import path13 from "node:path";
 import { createHash as createHash2 } from "node:crypto";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
+var bundled2 = path13.basename(path13.dirname(fileURLToPath2(import.meta.url))) === "dist";
 function defaultServerDir() {
   return path13.join(path13.dirname(fileURLToPath2(import.meta.url)), "..");
 }
@@ -4972,8 +4973,9 @@ function codeFingerprints(serverDir = defaultServerDir()) {
     const srcHash = createHash2("sha256");
     const binHash = createHash2("sha256");
     const combinedHash = createHash2("sha256");
+    const srcDir = bundled2 && path13.resolve(serverDir) === path13.resolve(defaultServerDir()) ? path13.join(serverDir, "dist") : path13.join(serverDir, "src");
     for (const [dir, prefix, target] of [
-      [path13.join(serverDir, "src"), "", srcHash],
+      [srcDir, "", srcHash],
       [path13.join(serverDir, "bin"), "bin/", binHash]
     ]) {
       const files = [];

@@ -30,8 +30,10 @@ const { values } = parseArgs({ args: process.argv.slice(2), options: { agent: { 
  */
 const importOnly = process.env["AGENT_BUS_SHIM_NO_SERVE"] === "1";
 
-const serverDir = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."); // server/
-const serverSrcDir = path.join(serverDir, "src"); // 指纹口径目录（与 codefingerprint.ts 同）
+const shimDir = path.dirname(fileURLToPath(import.meta.url));
+const bundled = path.basename(shimDir) === "dist";
+const serverDir = bundled ? path.dirname(shimDir) : path.join(shimDir, ".."); // server/ 或发布包根
+const serverSrcDir = bundled ? path.join(serverDir, "dist") : path.join(serverDir, "src"); // dist 发布态以 dist 为源码指纹面
 const serverBinDir = path.join(serverDir, "bin"); // bin 亦入指纹（t-0056 §五.1；与 codefingerprint.ts 同口径）
 const home = process.env["AGENT_BUS_HOME"] ?? path.join(os.homedir(), ".agent-bus");
 
@@ -142,13 +144,14 @@ function healthz(port) {
 }
 
 // ---- 后台拉起 bus up（一次性；真互斥由 bus.lock/A7 保证——双 shim 同时代码也只可能产出一个实例） ----
-const busTs = process.env["AGENT_BUS_ENTRY"] ?? path.join(serverDir, "bin", "bus.ts");
+const busEntry = process.env["AGENT_BUS_ENTRY"] ?? (bundled ? path.join(serverDir, "dist", "bus.mjs") : path.join(serverDir, "bin", "bus.ts"));
 const tsxCli = path.join(serverDir, "node_modules", "tsx", "dist", "cli.mjs");
+const busUpArgs = bundled && !process.env["AGENT_BUS_ENTRY"] ? [busEntry, "up"] : [tsxCli, busEntry, "up"];
 let spawning = false;
 let lastSpawnAt = 0;
 
 function spawnBusUp() {
-  if (spawning || !fs.existsSync(busTs) || !fs.existsSync(tsxCli)) return;
+  if (spawning || !fs.existsSync(busEntry) || (!bundled && !fs.existsSync(tsxCli))) return;
   if (Date.now() - lastSpawnAt < 8000) return; // 冷却：避免错误配置下反复 spawn
   spawning = true;
   lastSpawnAt = Date.now();
@@ -161,12 +164,12 @@ function spawnBusUp() {
   //    Windows 专属（POSIX 上 spawn cmd.exe 必 ENOENT，此即已知限制 #4「shim 冷启失效」真因）。
   const isWin = process.platform === "win32";
   const child = isWin
-    ? spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTs, "up"], {
+    ? spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, ...busUpArgs], {
         stdio: "ignore",
         windowsHide: true,
         env: { ...process.env, AGENT_BUS_HOME: home },
       })
-    : spawn(process.execPath, [tsxCli, busTs, "up"], {
+    : spawn(process.execPath, busUpArgs, {
         stdio: "ignore",
         detached: true, // POSIX：新会话组，父（shim）退出不连带
         env: { ...process.env, AGENT_BUS_HOME: home },

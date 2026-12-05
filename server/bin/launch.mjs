@@ -7,9 +7,19 @@ import { spawn } from "node:child_process";
 export function launch(entry, argv = process.argv.slice(2), distEntry) {
   const require = createRequire(import.meta.url);
   const useDist = distEntry && fs.existsSync(distEntry);
-  const nodeArgs = useDist
-    ? [distEntry, ...argv]
-    : [path.join(path.dirname(require.resolve("tsx/package.json")), "dist", "cli.mjs"), entry, ...argv];
+  let nodeArgs;
+  if (useDist) {
+    nodeArgs = [distEntry, ...argv];
+  } else {
+    let tsx;
+    try {
+      tsx = require.resolve("tsx/package.json");
+    } catch {
+      console.error("[agent-bus] dist 产物缺失，且当前安装未包含开发依赖 tsx。请重新安装或运行 npm run build。");
+      process.exit(1);
+    }
+    nodeArgs = [path.join(path.dirname(tsx), "dist", "cli.mjs"), entry, ...argv];
+  }
   const child = spawn(process.execPath, nodeArgs, {
     stdio: "inherit",
     env: process.env,

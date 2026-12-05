@@ -12,6 +12,16 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- **0.2.0 新手体验收口**：发布包改为 dist-only，`tsx`／`esbuild` 不再运行时安装；新增稳定 shim launcher、runtime 指针与 `bus refresh-runtime`；新增隔离 `bus quickstart`；setup 支持交互式 IDE 选择、workspace 默认当前目录、DSH panel 自动安装与 MiMo JSONC 标记段合并；新增英文 help 与英文 AGENTS 模板；README／IDE 指南统一 npm-first。
+
+### Changed
+
+- **文档入口**：npm 全局安装＋`bus setup`＋`bus quickstart` 作为主路径，源码树与 HTTP 直连移入进阶章节。
+
 ## [0.1.1] - 2026-12-05
 
 ### Changed
@@ -269,6 +279,7 @@
 - server/package.json：`tsx` 从 devDependencies 移入 dependencies——
   `npm install --omit=dev` 安装后 `bus` 命令不再瘫痪。
 
-[Unreleased]: https://github.com/wenliang9527/CentralSecretariat/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/wenliang9527/CentralSecretariat/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.2.0
 [0.1.1]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.1.1
 [0.1.0]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.1.0

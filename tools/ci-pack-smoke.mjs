@@ -22,6 +22,7 @@ export function installedPackageDir(prefix, packageName) {
 
 export function runPackSmoke({ serverDir, tempDir }) {
   fs.mkdirSync(tempDir, { recursive: true });
+  execFileSync(process.execPath, [path.join(serverDir, "scripts", "build.mjs")], { cwd: serverDir, stdio: "ignore" });
   const raw = execFileSync(process.execPath, [resolveNpmCli(), "pack", "--json", "--ignore-scripts", "--pack-destination", tempDir], {
     cwd: serverDir,
     encoding: "utf8",

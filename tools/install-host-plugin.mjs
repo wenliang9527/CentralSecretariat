@@ -5,6 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
+import { resolveNpmCli } from "./lib/npm-cli.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PLUGINS = path.join(ROOT, "plugins");
@@ -95,8 +96,8 @@ function planZcode(opts) {
   return { host: "zcode", plugin: "panel", cli, marketplace, commands, actions: commands.map((c) => c.join(" ")) };
 }
 
-function run(command, args) {
-  const r = spawnSync(command, args, { stdio: "inherit", shell: false });
+function run(command, args, cwd) {
+  const r = spawnSync(command, args, { stdio: "inherit", shell: false, cwd });
   if (r.status !== 0) throw new Error(`命令失败：${command} ${args.join(" ")}`);
 }
 
@@ -119,14 +120,15 @@ function main() {
   if (plan.host === "dsh") {
     const pkgBackup = backup(plan.pkgFile);
     if (pkgBackup) backups.push(pkgBackup);
-    mergePackage(plan.pkgFile, plan.name, `link:${plan.pluginDir.replaceAll("\\", "/")}`);
+    mergePackage(plan.pkgFile, plan.name, `${plan.pm === "pnpm" ? "link" : "file"}:${plan.pluginDir.replaceAll("\\", "/")}`);
     const oldPatch = fs.existsSync(plan.patchFile) ? fs.readFileSync(plan.patchFile, "utf8") : "";
     if (!oldPatch.includes(plan.block.trim())) {
       const patchBackup = backup(plan.patchFile);
       if (patchBackup) backups.push(patchBackup);
       write(plan.patchFile, `${oldPatch}${oldPatch.endsWith("\n") || oldPatch === "" ? "" : "\n"}${plan.block}`);
     }
-    run(plan.pm, ["install"]);
+    if (plan.pm === "npm") run(process.execPath, [resolveNpmCli(), "install"], plan.profile);
+    else run(plan.pm, ["install"], plan.profile);
   } else {
     for (const [cmd, ...args] of plan.commands) run(cmd, args);
   }

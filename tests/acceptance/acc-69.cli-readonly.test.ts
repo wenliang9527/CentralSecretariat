@@ -84,3 +84,17 @@ test("acc-69⑤ stats 复用只读台账扫描", () => {
     assert.equal(typeof stats.claim_median_min, "number");
   } finally { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(ws, { recursive: true, force: true }); }
 });
+
+test("acc-69⑥ refresh-runtime 刷新稳定 launcher 指针且不注册工作区", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc69-runtime-"));
+  try {
+    const out = execFileSync(process.execPath, [tsxCli, path.join(serverDir, "bin", "bus.ts"), "refresh-runtime", "--json"], {
+      env: { ...process.env, AGENT_BUS_HOME: home }, encoding: "utf8",
+    });
+    const doc = JSON.parse(out);
+    assert.equal(doc.package_root, serverDir);
+    assert.ok(fs.existsSync(doc.launcher));
+    assert.ok(fs.existsSync(doc.runtime));
+    assert.equal(fs.existsSync(path.join(home, "workspaces.json")), false);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

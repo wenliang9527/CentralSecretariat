@@ -43,6 +43,10 @@ try {
   });
 
   fs.cpSync(path.join(serverDir, "templates"), path.join(tmpDir, "templates"), { recursive: true });
+  fs.copyFileSync(path.join(serverDir, "src", "shim.mjs"), path.join(tmpDir, "shim.mjs"));
+  for (const name of ["dsh-agent-bus-bridge", "dsh-agent-bus-panel"]) {
+    fs.cpSync(path.join(serverDir, "..", "plugins", name), path.join(tmpDir, "plugins", name), { recursive: true });
+  }
   if (fs.existsSync(outDir)) fs.renameSync(outDir, backupDir);
   try { fs.renameSync(tmpDir, outDir); }
   catch (e) {

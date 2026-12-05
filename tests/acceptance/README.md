@@ -1,4 +1,4 @@
-# 验收矩阵索引（acc-1~acc-70；卷数以本目录 .test.ts 文件为准）
+# 验收矩阵索引（acc-1~acc-71；卷数以本目录 .test.ts 文件为准）
 
 > 机器生成（单丙 乙4，2026-12-03；acc-61 行随甲案批补，acc-62 行随派单守卫批补 2026-12-04 两级升＋在飞前置＋三级 bridge_stale 同日，acc-63 行随 SECURITY 件批补同日）：每卷＝一个验收主题。用例数＝**静态粗计**（`grep -rc "test(" tests/acceptance/*.test.ts`，2026-12-04 第四轮复核重算，12-05 t-0441 三锚随卷＝416（宽松 grep **按行计**——一行多个 test( 只算 1；本行式子为准；严格 ^s*test( 口径 372 并存注明——两口径天然不等勿互改）；表列合计与静态粗计天然不等＝描述行 grep 误计，勿互改）——**运行时总数以 `server npm test` 汇总为准**（不硬编码，避免与新增用例漂移；静态数与运行时数天然不等＝helpers/注参形态差异，勿再互改）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
 
@@ -59,9 +59,10 @@
 | [`acc-62.delegate-presence-guard.test.ts`](acc-62.delegate-presence-guard.test.ts) | acc-62① 派单面失位守卫三级（常政裁「10 分钟没接单」＋补裁「前提是没有正在处理任务」＋三级 bridge_stale）：①detected 检测级（当值表零活跃条目＝桥探活挂印死实锤）且单照建；②idle_queue 单侧证据级（名下超窗躺单附最老 id＋躺龄）；③躺单未超窗不判；④催办单不算证据；⑤干净席零字段；⑥名下有在飞在干活→躺单只是排队不判；⑦池席双源（左相 P1-1）；⑧跨区范围外不可见（左相 P2-1）；⑨bridge_stale 桥心跳停跳附 seat/tag/停跳时长（互斥单出）；⑩心跳新鲜/缺键双不判面；锚＝mut-acc62 三发… | 10 |
 | [`acc-63.bootstrap-gate-revoke.test.ts`](acc-63.bootstrap-gate-revoke.test.ts) | acc-63① SECURITY 件（常政旨「继续开工」§3 两承诺销账）：①开关缺省＝开＋config_flags 恒显 bootstrap=on；②bootstrap_enabled:false → 404 掩存在性＋免重启生效；③非法类型回落开＋报警；④吊销即时面（revoke 后 token 立即 401——内存/盘三面计数齐）；⑤查无 agent 显式 404；⑥无 Bearer 401；⑦吊销自己＝轮换（self_revoked＋吊完即死）；⑧纯函数面 server 未起可用；锚＝mut-acc63 两发… | 8 |
 | [`acc-64.package-bin.test.ts`](acc-64.package-bin.test.ts) | DX-02：private 兜底、npm bin 指向 mjs、pack 内容闭包、bin-only 指纹分级、CI scope 路径派生 | 5 |
-| [`acc-65.setup-wizard.test.ts`](acc-65.setup-wizard.test.ts) | DX-03：支持矩阵、dry-run、JSON/TOML 写入、AGENTS 投放、隔离验证、Node 预检、npx 警告 | 9 |
+| [`acc-65.setup-wizard.test.ts`](acc-65.setup-wizard.test.ts) | DX-03：支持矩阵、dry-run、JSON/TOML/JSONC 写入、AGENTS、隔离验证、Node 预检、npx fail-closed、稳定 launcher、DSH/MiMo 自动化 | 15 |
 | [`acc-66.token-output.test.ts`](acc-66.token-output.test.ts) | DX-04：日志脱敏、HTTP snippet 明文、--mask-token、tokens.json 0600 | 4 |
 | [`acc-67.skill-brief-budget.test.ts`](acc-67.skill-brief-budget.test.ts) | DX-05：tools/list／首次 status 字节预算、brief/full 下发 | 1 |
 | [`acc-68.delegate-preset.test.ts`](acc-68.delegate-preset.test.ts) | DX-06：simple/review/chain preset 与 §8.7 回归 | 5 |
-| [`acc-69.cli-readonly.test.ts`](acc-69.cli-readonly.test.ts) | DX-07：人类 CLI 只读、TaskStatus、未注册提示、JSON | 5 |
-| [`acc-70.build-artifact.test.ts`](acc-70.build-artifact.test.ts) | DX-10：dist 构建、模板随行、pack 默认入口、bench 预算 | 4 |
+| [`acc-69.cli-readonly.test.ts`](acc-69.cli-readonly.test.ts) | DX-07：人类 CLI 只读、TaskStatus、未注册提示、JSON、refresh-runtime | 6 |
+| [`acc-70.build-artifact.test.ts`](acc-70.build-artifact.test.ts) | DX-10：dist-only 构建、无 tsx 发布包、dist shim 冷启、bench 预算 | 4 |
+| [`acc-71.quickstart.test.ts`](acc-71.quickstart.test.ts) | 0.2.0：隔离 quickstart、JSON、setup 默认值、英文 help／AGENTS | 7 |

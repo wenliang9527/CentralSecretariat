@@ -12,6 +12,13 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-05
+
+### Changed
+
+- **`bus setup` npx 态真写入 fail-closed（0.1.1 复核批）**：npx 临时缓存态下 `--yes` 真写入 IDE 配置直接拒绝（dry-run 预览照常放行，guided 模式不写配置不受限）——npx 缓存 shim 路径写进 IDE 配置会随 npm 缓存清理失效且报错难归因，0.1.0 的警告行对不读 notes 的新人不够。正路＝`npm install -g @wenliang9527/agent-bus`（全局路径稳定）。锚 acc-65⑩（判据四态＋端到端零落盘）；README/导出 README 双卷把全局安装升为主推路径、npx 降为 `--dry-run` 试用路径。
+- **术语表加英文列（27 术语全覆盖）**：English quick start 与国际新人指路闭环。
+
 ### Fixed
 
 - **发布评审修复（2026-12-05）**：CI pack 冒烟改为统一脚本，tarball 与 scope 安装目录从真源派生；setup 增加 Node ≥22.5 预检、npx 缓存路径警告与 AGENTS dry-run 提示；澄清 doctor/status 帮助分工，README 增加英文快速开始与全局安装建议。
@@ -262,5 +269,6 @@
 - server/package.json：`tsx` 从 devDependencies 移入 dependencies——
   `npm install --omit=dev` 安装后 `bus` 命令不再瘫痪。
 
-[Unreleased]: https://github.com/wenliang9527/CentralSecretariat/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/wenliang9527/CentralSecretariat/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.1.1
 [0.1.0]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.1.0

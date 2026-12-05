@@ -52,7 +52,27 @@ graph LR
 
 ## 🚀 快速开始
 
-### ⚡ 最快路径：把这段话发给你的 AI，让它自己装（推荐）
+### ⚡ 最快路径：npm 全局安装后 `bus setup` 一键装（推荐）
+
+```bash
+npm install -g @wenliang9527/agent-bus
+bus setup --ide <你的IDE> --workspace <项目根绝对路径> --dry-run   # 先预览，零写入
+bus setup --ide <你的IDE> --workspace <项目根绝对路径> --yes --with-agents   # 写入配置＋可选投放 AGENTS.md
+```
+
+> `bus setup` 会把 **shim 的绝对路径**写进 IDE 配置：全局安装路径稳定；`npx` 走临时缓存目录，写入的路径可能随 npm 缓存清理失效——**npx 态下 `--yes` 真写入会被拒绝**（fail-closed），只允许 `--dry-run` 预览并给出警告。
+
+### English quick start
+
+```bash
+npm install -g @wenliang9527/agent-bus
+bus setup --ide cursor --workspace /absolute/project/path --dry-run   # preview only
+bus setup --ide cursor --workspace /absolute/project/path --yes --with-agents
+```
+
+Open a new IDE session, call `bus_status` with `workspace_root`, then say “点卯” (diǎnmǎo, "check in") to select a seat. Glossary: [docs/术语表-v1.md](docs/术语表-v1.md). Note: `npx` runs from a temporary cache — real writes (`--yes`) are rejected there by design; use a global install or `--dry-run`.
+
+### 🤖 让 AI 代装（也可行）
 
 你的 AI IDE（Cursor / zcode / Claude Code / cline / kimi…）自带能跑命令的 agent——**复制下面整段发给它**，装完重启 IDE 即可：
 

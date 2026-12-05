@@ -10,5 +10,6 @@
     "test:server": "npm --prefix server test",
     "smoke": "node tools/smoke-fresh-install.mjs",
     "docs:check": "node tools/scan-deadlinks.mjs --quiet"
-  }
+  },
+  "version": "0.1.1"
 }

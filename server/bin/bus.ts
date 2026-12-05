@@ -11,7 +11,7 @@ import { normalizeWorkspaceRoot } from "../src/workspace.js";
 import { listPools, poolPathOf } from "../src/pool.js";
 import { cliNodeArgs } from "../src/paths.js";
 
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { applySetup, planSetup, assertSupportedNode, npxCacheWarning, SUPPORTED_IDES, UNSUPPORTED_IDES } from "../../server/src/setup.js";
+import { applySetup, planSetup, assertSupportedNode, assertNpxRealWriteAllowed, npxCacheWarning, SUPPORTED_IDES, UNSUPPORTED_IDES } from "../../server/src/setup.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const serverDir = path.join(repoRoot, "server");
@@ -102,4 +102,42 @@ test("acc-65⑨ dry-run 预告 AGENTS 新建／备份追加／跳过", () => {
     fs.writeFileSync(agents, "# --- agent-bus begin ---\n# --- agent-bus end ---\n");
     assert.ok(planSetup(opts).notes.some((n) => /跳过/.test(n)));
   } finally { fs.rmSync(ws, { recursive: true, force: true }); }
+});
+
+const NPX_ENV = { npm_config_user_agent: "npm/10.9.9 node/v22.5.0 npx/10.9.9" } as NodeJS.ProcessEnv;
+
+test("acc-65⑩ npx 态真写入 fail-closed：dry-run 放行／--yes 拒绝／guided 豁免", async () => {
+  const plan = planSetup({ ide: "cursor", workspace: tmpWorkspace(), dryRun: true, yes: true, withAgents: false });
+  // dry-run 恒放行（含 npx 态）——预览零副作用
+  assert.doesNotThrow(() => assertNpxRealWriteAllowed({ ide: "cursor", workspace: "w", dryRun: true, yes: true, withAgents: false }, plan, NPX_ENV, "/c/_npx/x/bin/bus.mjs"));
+  // 非 dry-run 非 guided：拒绝且报错带正路（全局安装）与出路（--dry-run）
+  try {
+    assertNpxRealWriteAllowed({ ide: "cursor", workspace: "w", dryRun: false, yes: true, withAgents: false }, plan, NPX_ENV, "/c/_npx/x/bin/bus.mjs");
+    assert.fail("npx 态真写入应被拒");
+  } catch (e) {
+    assert.match((e as Error).message, /拒绝在 npx 临时缓存态写入/);
+    assert.match((e as Error).message, /npm install -g @wenliang9527\/agent-bus/);
+    assert.match((e as Error).message, /--dry-run/);
+  }
+  // 非 npx 态真写入放行（判据不误伤正常安装）
+  assert.doesNotThrow(() => assertNpxRealWriteAllowed({ ide: "cursor", workspace: "w", dryRun: false, yes: true, withAgents: false }, plan, {}, "/usr/lib/node_modules/@wenliang9527/agent-bus/bin/bus.mjs"));
+  // guided 模式（dsh/mimo）不写配置文件：npx 态也不拦
+  const guided = planSetup({ ide: "dsh", workspace: tmpWorkspace(), dryRun: true, yes: true, withAgents: false });
+  assert.equal(guided.mode, "guided");
+  assert.doesNotThrow(() => assertNpxRealWriteAllowed({ ide: "dsh", workspace: "w", dryRun: false, yes: true, withAgents: false }, guided, NPX_ENV, "/c/_npx/x/bin/bus.mjs"));
+  // 端到端：临时注入 npx UA——npx 态 --yes 真写入在写入前被拒（零落盘）；还原后同路径正常写入
+  const ws = tmpWorkspace();
+  const savedUa = process.env.npm_config_user_agent;
+  process.env.npm_config_user_agent = NPX_ENV.npm_config_user_agent;
+  try {
+    await assert.rejects(
+      () => applySetup({ ide: "cursor", workspace: ws, dryRun: false, yes: true, withAgents: false }),
+      /拒绝在 npx 临时缓存态写入/,
+    );
+    assert.equal(fs.existsSync(path.join(ws, ".cursor", "mcp.json")), false, "npx 态真写入必须零落盘");
+  } finally {
+    if (savedUa === undefined) delete process.env.npm_config_user_agent;
+    else process.env.npm_config_user_agent = savedUa;
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
 });

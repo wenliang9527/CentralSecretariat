@@ -2038,6 +2038,7 @@ __export(setup_exports, {
   SUPPORTED_IDES: () => SUPPORTED_IDES,
   UNSUPPORTED_IDES: () => UNSUPPORTED_IDES,
   applySetup: () => applySetup,
+  assertNpxRealWriteAllowed: () => assertNpxRealWriteAllowed,
   assertSupportedNode: () => assertSupportedNode,
   npxCacheWarning: () => npxCacheWarning,
   planSetup: () => planSetup,
@@ -2065,6 +2066,17 @@ function npxCacheWarning(env = process.env, entry2 = process.argv[1]) {
   const ua = env.npm_config_user_agent ?? "";
   if (!/\bnpx\b/i.test(ua) && !/[\\/]_npx[\\/]/i.test(entry2 ?? "")) return void 0;
   return "\u68C0\u6D4B\u5230 npx \u4E34\u65F6\u7F13\u5B58\u8FD0\u884C\uFF1A\u5199\u5165\u7684 shim \u8DEF\u5F84\u53EF\u80FD\u968F npm \u7F13\u5B58\u6E05\u7406\u5931\u6548\u3002\u5EFA\u8BAE\u5148 npm install -g @wenliang9527/agent-bus\uFF0C\u518D\u8FD0\u884C bus setup\u3002";
+}
+function assertNpxRealWriteAllowed(opts, plan, env = process.env, entry2 = process.argv[1]) {
+  if (opts.dryRun) return;
+  if (plan.mode === "guided") return;
+  const npx = npxCacheWarning(env, entry2);
+  if (npx) {
+    throw new Error(
+      `\u62D2\u7EDD\u5728 npx \u4E34\u65F6\u7F13\u5B58\u6001\u5199\u5165 IDE \u914D\u7F6E\uFF08${plan.mode} \u6A21\u5F0F\u4F1A\u843D\u76D8\uFF09\uFF1A${npx}
+\u6B63\u8DEF\uFF1Anpm install -g @wenliang9527/agent-bus \u540E\u8FD0\u884C bus setup\uFF1B\u9884\u89C8\u8BF7\u52A0 --dry-run\u3002`
+    );
+  }
 }
 function homePath(...parts) {
   return path13.join(os2.homedir(), ...parts);
@@ -2254,6 +2266,7 @@ async function applySetup(opts) {
   const written = [];
   const backups = [];
   if (opts.dryRun) return { plan, written, backups, verified: false };
+  assertNpxRealWriteAllowed(opts, plan);
   if (!await confirm(`\u5C06\u6309 ${plan.mode} \u6A21\u5F0F\u914D\u7F6E ${plan.ide}\uFF0C\u7EE7\u7EED\uFF1F`, opts.yes)) {
     throw new Error("\u5DF2\u53D6\u6D88");
   }
@@ -2290,7 +2303,7 @@ async function applySetup(opts) {
 async function runSetup(argv) {
   if (argv.includes("--help")) {
     console.log("\u7528\u6CD5\uFF1Abus setup --ide <ide> --workspace <\u7EDD\u5BF9\u8DEF\u5F84> [--dry-run] [--yes] [--with-agents]");
-    console.log("\u8981\u6C42\uFF1ANode >=22.5\uFF1Bnpx \u7F13\u5B58\u8FD0\u884C\u4F1A\u63D0\u793A\u6539\u7528\u5168\u5C40\u5B89\u88C5\u4EE5\u83B7\u5F97\u7A33\u5B9A shim \u8DEF\u5F84\u3002");
+    console.log("\u8981\u6C42\uFF1ANode >=22.5\uFF1Bnpx \u7F13\u5B58\u6001\u53EA\u8BB8 --dry-run \u9884\u89C8\uFF0C\u771F\u5199\u5165\u8BF7\u5148 npm install -g @wenliang9527/agent-bus\u3002");
     return;
   }
   const { values } = parseArgs({
@@ -6628,7 +6641,7 @@ import { parseArgs as parseArgs2 } from "node:util";
 import process2 from "node:process";
 import fs18 from "node:fs";
 import path20 from "node:path";
-var VERSION2 = "0.1.0";
+var VERSION2 = "0.1.1";
 async function main() {
   const argv = process2.argv.slice(2);
   const cmd = argv[0] ?? "help";

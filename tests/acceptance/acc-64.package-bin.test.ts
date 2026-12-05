@@ -24,7 +24,7 @@ test("acc-64① 包元数据：private 兜底＋bin 指向 mjs＋files 白名单
 
 test("acc-64② JS 启动器可直接运行 help", () => {
   const out = execFileSync(process.execPath, [path.join(serverDir, "bin", "bus.mjs"), "--help"], { encoding: "utf8" });
-  assert.match(out, /agent-bus v0\.1\.0/);
+  assert.match(out, /agent-bus v0.1.1/);
   assert.match(out, /bus up/);
 });
 
@@ -45,15 +45,15 @@ test("acc-64③ npm pack→install 后 bus.mjs 可运行（覆盖依赖 hoist）
     const pkg = JSON.parse(fs.readFileSync(path.join(serverDir, "package.json"), "utf8"));
     const pkgDir = path.join(prefix, "node_modules", ...pkg.name.split("/"));
     const help = execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "--help"], { encoding: "utf8" });
-    assert.match(help, /agent-bus v0\.1\.0/);
+    assert.match(help, /agent-bus v0.1.1/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 
 test("acc-64⑤ CI pack smoke 派生 scope tarball 与安装目录", () => {
-  const raw = JSON.stringify([{ filename: "wenliang9527-agent-bus-0.1.0.tgz" }]);
-  assert.equal(tarballNameFromPackJson(raw), "wenliang9527-agent-bus-0.1.0.tgz");
+  const raw = JSON.stringify([{ filename: "wenliang9527-agent-bus-0.1.1.tgz" }]);
+  assert.equal(tarballNameFromPackJson(raw), "wenliang9527-agent-bus-0.1.1.tgz");
   assert.equal(installedPackageDir("C:/tmp/prefix", "@wenliang9527/agent-bus"), path.join("C:/tmp/prefix", "node_modules", "@wenliang9527", "agent-bus"));
 });
 

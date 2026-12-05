@@ -35,7 +35,7 @@ test("acc-70② 构建产物可运行且模板随行；dist 不进入源码指�
   const map = JSON.parse(fs.readFileSync(path.join(distDir, "bus.mjs.map"), "utf8"));
   assert.equal(map.sourcesContent, undefined, "source map 不得内嵌源码，避免导出泄露扫描误报");
   const help = execFileSync(process.execPath, [path.join(distDir, "bus.mjs"), "--help"], { encoding: "utf8" });
-  assert.match(help, /agent-bus v0\.1\.0/);
+  assert.match(help, /agent-bus v0.1.1/);
   assert.match(help, /bus setup/);
   assert.deepEqual(codeFingerprints(serverDir), before, "dist 构建不得改变 src/bin 指纹");
 });
@@ -60,7 +60,7 @@ test("acc-70③ pack→install 后默认走 dist，隐藏 tsx 仍可运行", () 
     }
     try {
       const help = execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "--help"], { encoding: "utf8" });
-      assert.match(help, /agent-bus v0\.1\.0/);
+      assert.match(help, /agent-bus v0.1.1/);
       const workspace = path.join(tmp, "workspace");
       fs.mkdirSync(workspace, { recursive: true });
       execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "setup", "--ide", "cursor", "--workspace", workspace, "--yes", "--with-agents"], { stdio: "ignore" });

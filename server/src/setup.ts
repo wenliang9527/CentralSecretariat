@@ -60,6 +60,23 @@ export function npxCacheWarning(env: NodeJS.ProcessEnv = process.env, entry = pr
   return "检测到 npx 临时缓存运行：写入的 shim 路径可能随 npm 缓存清理失效。建议先 npm install -g @wenliang9527/agent-bus，再运行 bus setup。";
 }
 
+/** npx 态真写入 fail-closed（0.1.1 复核批）：dry-run 只给预览＋警告（零副作用，放行）；
+ *  `--yes` 真写入则直接拒——npx 缓存路径写进 IDE 配置是「首触最顺、最晚炸」的陷阱
+ *  （npm 清缓存/哈希变化后 IDE 报 shim ENOENT，且报错发生在 IDE 里不易归因），
+ *  静默警告不够：新人不会读 notes。fail-closed 把陷阱挡在写入之前，出路＝全局安装。
+ *  只咬「真写入会落盘的」json/toml/cli 模式；guided 模式不写配置文件，不拦。 */
+export function assertNpxRealWriteAllowed(opts: SetupOptions, plan: Pick<SetupPlan, "mode">, env: NodeJS.ProcessEnv = process.env, entry = process.argv[1]): void {
+  if (opts.dryRun) return;
+  if (plan.mode === "guided") return;
+  const npx = npxCacheWarning(env, entry);
+  if (npx) {
+    throw new Error(
+      `拒绝在 npx 临时缓存态写入 IDE 配置（${plan.mode} 模式会落盘）：${npx}\n` +
+      "正路：npm install -g @wenliang9527/agent-bus 后运行 bus setup；预览请加 --dry-run。",
+    );
+  }
+}
+
 function homePath(...parts: string[]): string {
   return path.join(os.homedir(), ...parts);
 }
@@ -227,6 +244,7 @@ export async function applySetup(opts: SetupOptions): Promise<{ plan: SetupPlan;
   const written: string[] = [];
   const backups: string[] = [];
   if (opts.dryRun) return { plan, written, backups, verified: false };
+  assertNpxRealWriteAllowed(opts, plan);
   if (!(await confirm(`将按 ${plan.mode} 模式配置 ${plan.ide}，继续？`, opts.yes))) {
     throw new Error("已取消");
   }
@@ -268,7 +286,7 @@ export async function applySetup(opts: SetupOptions): Promise<{ plan: SetupPlan;
 export async function runSetup(argv: string[]): Promise<void> {
   if (argv.includes("--help")) {
     console.log("用法：bus setup --ide <ide> --workspace <绝对路径> [--dry-run] [--yes] [--with-agents]");
-    console.log("要求：Node >=22.5；npx 缓存运行会提示改用全局安装以获得稳定 shim 路径。");
+    console.log("要求：Node >=22.5；npx 缓存态只许 --dry-run 预览，真写入请先 npm install -g @wenliang9527/agent-bus。");
     return;
   }
   const { values } = parseArgs({

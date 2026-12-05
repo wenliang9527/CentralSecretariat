@@ -5,12 +5,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { writeJsonAtomic } from "../../server/src/store/base.js";
 import { cliStatsView, cliStatusView, cliTasksView, isTaskStatus, resolveCliWorkspace } from "../../server/src/cli-views.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const serverDir = path.join(repoRoot, "server");
+// tsx 由 server/ 持有（tests 目录无依赖）——从 server 侧解析（acc-70 同款 createRequire 手法）
+const tsxCli = path.join(path.dirname(createRequire(path.join(serverDir, "package.json")).resolve("tsx/package.json")), "dist", "cli.mjs");
 
 function fixture() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc69-home-"));
@@ -60,7 +63,10 @@ test("acc-69④ bus tasks 子进程 JSON 输出且不写工作区", () => {
   const { home, ws } = fixture();
   try {
     const before = fs.readFileSync(path.join(home, "workspaces.json"), "utf8");
-    const out = execFileSync(process.execPath, [path.join(serverDir, "bin", "bus.mjs"), "tasks", "--workspace", ws, "--status", "completed", "--json"], {
+    // 直接以 tsx 起源码入口：本测只咬 CLI 投影语义，不咬入口形态——bin/bus.mjs 的 dist-first
+    // 会让本子进程撞上 acc-70 并发 build() 的 rename 窗口（dist 短暂不存在）＝时序假红
+    // （2026-12-05 全矩阵实锚）。入口形态归 acc-70②③ 专测。
+    const out = execFileSync(process.execPath, [tsxCli, path.join(serverDir, "bin", "bus.ts"), "tasks", "--workspace", ws, "--status", "completed", "--json"], {
       env: { ...process.env, AGENT_BUS_HOME: home }, encoding: "utf8",
     });
     const doc = JSON.parse(out);

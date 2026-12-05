@@ -93,11 +93,11 @@ export function readJson<T>(file: string): T | null {
 }
 
 /** temp + rename 原子替换 + fsync（S-c：元数据必须 fsync） */
-export function writeJsonAtomic(file: string, obj: unknown): void {
+export function writeJsonAtomic(file: string, obj: unknown, mode?: number): void {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${crypto.randomBytes(3).toString("hex")}`;
-  const fd = fs.openSync(tmp, "w");
+  const fd = fs.openSync(tmp, "w", mode ?? 0o666);
   try {
     fs.writeSync(fd, JSON.stringify(obj), 0, "utf8");
     fs.fsyncSync(fd);

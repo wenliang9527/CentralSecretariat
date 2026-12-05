@@ -119,7 +119,7 @@ export interface ShimClientHandle {
 }
 
 /** 以 IDE 的方式启动真 shim（stdio 子进程，AGENT_BUS_HOME=home），返回已连接 MCP client */
-export function connectShimProcess(home: string, agent: string): Promise<ShimClientHandle> {
+export function connectShimProcess(home: string, agent: string, shimJs = harnessShimJs): Promise<ShimClientHandle> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (typeof v === "string") env[k] = v;
   env["AGENT_BUS_HOME"] = home;
@@ -127,7 +127,7 @@ export function connectShimProcess(home: string, agent: string): Promise<ShimCli
   const { StdioClientTransport } = harnessClientRequire("@modelcontextprotocol/client/stdio") as typeof import("@modelcontextprotocol/client/stdio");
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [harnessTsxCli, harnessShimJs, "--agent", agent],
+    args: [harnessTsxCli, shimJs, "--agent", agent],
     env,
     stderr: "pipe",
   });

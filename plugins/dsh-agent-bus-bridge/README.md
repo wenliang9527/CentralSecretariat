@@ -62,7 +62,7 @@ zcode ──bus_delegate──▶ <busDir>/events.jsonl
 | `mergedTriggerTemplate` | | 见 `src/config.js` | **合并**触发词（v1.1 B），另加占位 `{n}` `{seqFrom}` `{seqTo}` `{taskIds}` |
 | `promptMode` | | `queue` | 投递走宿主 prompt 入口的模式：`queue`=排下一轮，`steer`=插入当前步之后 |
 | `routeMode` | | `on-duty` | 投递路由来源：`on-duty`＝先读当值表（空表回落 config）；`config`＝只用 `sessionId` |
-| `onDutyPath` | | `<AGENT_BUS_HOME>/on-duty.json` | 当值表路径。**全局文件、非 per-workspace** |
+| `onDutyPath` | | `<AGENT_BUS_HOME>/duty.json` | 当值表路径。**全局文件、非 per-workspace** |
 | `idleSweep` | | `true` | 桥侧自动挂印（上朝制 P-b）：tick 顺手判失位当值条目移 superseded。判据矩阵见 `src/idle.js` 文件头 |
 | `idleThresholdMs` | | `21600000`（6h） | `bridge_seen_at` 心跳超阈值即挂印；下限 60000 |
 | `kimiEnabled` | | `false` | **kimi 通道（v0.9 推启动）**：`payload.to` 命中 `kimiAgentId` 的候选直投 kimi desktop 内嵌 server（`POST /api/v1/sessions/{sid}/prompts`，推启动开轮）；服务不在 → 回落 kimi 侧 hook 唤醒环，不丢单。详见《总线唤醒-kimi推启动-需求单-v1》 |
@@ -121,7 +121,7 @@ zcode ──bus_delegate──▶ <busDir>/events.jsonl
 
 一句话：**桥叫醒谁，从「config 写死一个 sessionId」变成「先看当值表」**。
 
-读 `~/.agent-bus/on-duty.json`（全局文件，非 per-workspace），两级规则：
+读 `~/.agent-bus/duty.json`（全局文件，非 per-workspace），两级规则：
 
 | 当值表状态 | 行为 |
 |---|---|

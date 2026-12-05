@@ -77,11 +77,9 @@ function currentPort() {
 // 目的：上游总线是独立长命进程，可能跑着旧代码。shim 与上游指纹不一致时明确报
 // 「上游是旧代码，请 bus restart」，而不是让工具调用莫名报 `Tool xxx not found`。
 //
-// ⚠️ 双份同步纪律：本函数与 server/src/codefingerprint.ts 的 codeFingerprint() 必须
-// 口径完全一致（同为「src＋bin 目录 .ts/.mjs **递归全体**，按相对路径排序，逐文件喂
-// 相对路径+NUL 与文件内容，sha256 前 12 位」——bin 入口径系 t-0056 §五.1；**递归口径系
-// 2026-12-03 左相 t-0423 实证**：非递归时 server/src/bus/ 子目录是盲区，改子目录文件
-// 指纹纹丝不动＝错配保护对拆分面失效）。
+// ⚠️ 双份同步纪律：本函数与 server/src/codefingerprint.ts 的 codeFingerprints() 必须
+// 口径完全一致（src/bin 目录 .ts/.mjs **递归全体**，按相对路径排序，逐文件喂
+// 相对路径+NUL 与文件内容，sha256 前 12 位）。src 主指纹不一致阻断；bin 辅助指纹只提示。
 // 2026-11-25 御批改内容哈希（原 mtime+size）：旧口径把「内容不变 mtime 变」判成旧码，
 // 变异还原/checkout/重存全假红。漂移由 acc-17 B1-b 一致性断言钉死。
 const { createHash } = await import("node:crypto");
@@ -96,25 +94,34 @@ function collectCodeFilesLocal(dir, relBase, out) {
   }
 }
 
-function codeFingerprintLocal() {
+function codeFingerprintsLocal() {
   try {
-    const h = createHash("sha256");
-    for (const [dir, prefix] of [
-      [serverSrcDir, ""],
-      [serverBinDir, "bin/"],
+    const srcHash = createHash("sha256");
+    const binHash = createHash("sha256");
+    const combinedHash = createHash("sha256");
+    for (const [dir, prefix, target] of [
+      [serverSrcDir, "", srcHash],
+      [serverBinDir, "bin/", binHash],
     ]) {
       const files = []; // [绝对路径, 相对路径]
       collectCodeFilesLocal(dir, prefix, files);
       files.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
       for (const [full, rel] of files) {
-        h.update(`${rel}\0`, "utf8");
-        h.update(fs.readFileSync(full));
-        h.update("\0", "utf8");
+        const content = fs.readFileSync(full);
+        for (const h of [target, combinedHash]) {
+          h.update(`${rel}\0`, "utf8");
+          h.update(content);
+          h.update("\0", "utf8");
+        }
       }
     }
-    return h.digest("hex").slice(0, 12);
+    return {
+      src: srcHash.digest("hex").slice(0, 12),
+      bin: binHash.digest("hex").slice(0, 12),
+      combined: combinedHash.digest("hex").slice(0, 12),
+    };
   } catch {
-    return "unknown";
+    return { src: "unknown", bin: "unknown", combined: "unknown" };
   }
 }
 
@@ -261,8 +268,8 @@ async function waitReady(timeoutMs = 6000) {
 // zod 对未知键静默剥除，漏改＝该参数（如 as_tag）经 shim 时被静默丢弃。
 // 一致性由 tests/acceptance 的双 schema 一致性断言钉住（断言失败必须真红）。
 const schemas = {
-  bus_status: z.object({ since: z.number().int().nonnegative().optional(), presence: z.boolean().optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
-  bus_delegate: z.object({ to: z.string(), intent: z.string(), context_ref: z.string().optional(), ttl: z.number().optional(), parent_id: z.string().optional(), workspace_root: z.string().optional(), as_tag: z.string().optional(), cross_project: z.boolean().optional(), review_tier: z.enum(["L0-self", "L1-lead", "L2-second"]).optional(), verdict_required: z.boolean().optional(), auto_next: z.boolean().optional(), reviewer: z.object({ to: z.string(), tier: z.enum(["L0-self", "L1-lead", "L2-second"]).optional() }).optional(), acceptance: z.array(z.string()).optional() }),
+  bus_status: z.object({ since: z.number().int().nonnegative().optional(), presence: z.boolean().optional(), skill: z.enum(["brief", "full"]).optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
+  bus_delegate: z.object({ to: z.string(), intent: z.string(), preset: z.enum(["simple", "review", "chain"]).optional(), context_ref: z.string().optional(), ttl: z.number().optional(), parent_id: z.string().optional(), workspace_root: z.string().optional(), as_tag: z.string().optional(), cross_project: z.boolean().optional(), review_tier: z.enum(["L0-self", "L1-lead", "L2-second"]).optional(), verdict_required: z.boolean().optional(), auto_next: z.boolean().optional(), reviewer: z.object({ to: z.string(), tier: z.enum(["L0-self", "L1-lead", "L2-second"]).optional() }).optional(), acceptance: z.array(z.string()).optional() }),
   bus_claim: z.object({ task_id: z.string(), lease_ms: z.number().int().positive().max(3_600_000).optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
   bus_progress: z.object({ task_id: z.string(), summary: z.string().optional(), artifact_ref: z.string().optional(), files_touched: z.array(z.string()).optional(), status: z.enum(["blocked"]).optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
   bus_complete: z.object({ task_id: z.string(), result_ref: z.string(), summary: z.string().optional(), verdict: z.enum(["pass", "revise", "reject"]).optional(), findings: z.array(z.object({ level: z.enum(["P0", "P1", "P2"]), text: z.string(), ref: z.string().optional() })).optional(), next: z.union([z.object({ kind: z.literal("review") }), z.object({ kind: z.literal("rework"), intent: z.string().optional() })]).optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
@@ -291,7 +298,8 @@ for (const [name, s] of Object.entries(schemas)) schemas[name] = withClientCwd(s
 // 都会废掉所有活会话的 shim（「本 shim=旧 hash」连环撞，当日四次），要人逐 IDE 树杀重拉。
 // 现算成本＝~20 文件 stat，亚毫秒级；现算后 shim 恒等于盘上源码，「shim 旧」方向消失，
 // 只剩「server 旧」一个真危险方向——报错文案的处置（bus restart）在该方向上永远正确。
-let lastMismatchNotice = ""; // 只报一次，避免刷屏（同一上游持续不符时）
+let lastMismatchNotice = ""; // 同一 upstream+disk 组合只报一次；匹配轮清空，允许后续再次错配重新提示
+let lastBinMismatchNotice = ""; // bin-only 错配只提示一次，不阻断
 
 /**
  * @returns {Promise<string|null>} null＝一致可转发；否则返回给模型的可读错误文案
@@ -300,24 +308,40 @@ async function checkUpstreamCode(port) {
   const info = await healthzInfo(port);
   if (info === null) return null; // 探不到（未就绪/正在起）——交给原流程的错误处理
   const upHash = typeof info.code_hash === "string" ? info.code_hash : null;
-  if (upHash === null) {
-    // 旧上游没有该字段：它一定早于本次改动，即确凿的旧代码。
+  const upSrcHash = typeof info.src_hash === "string" ? info.src_hash : null;
+  const upBinHash = typeof info.bin_hash === "string" ? info.bin_hash : null;
+  if (upHash === null && upSrcHash === null) {
+    // 旧上游没有指纹字段：它一定早于本次改动，即确凿的旧代码。
     return (
-      `上游总线是旧代码（/healthz 无 code_hash，说明该进程启动早于 2026-11-16 的代码指纹支持）。\n` +
+      `上游总线是旧代码（/healthz 无 code_hash/src_hash，说明该进程启动早于代码指纹支持）。\n` +
       `它缺少新工具/新参数（如 bus_seats），所以本调用会失败。\n` +
       `处置：在终端运行 bus restart（或 bus down 后 bus up）重启总线，再重试。`
     );
   }
-  const myHash = codeFingerprintLocal(); // 每次现算：shim 永远反映盘上源码，不随进程寿命烙死
-  if (upHash === myHash) return null;
-  if (lastMismatchNotice === upHash) return null; // 已提示过同一上游，不重复阻断（避免死循环）
-  lastMismatchNotice = upHash;
-  return (
-    `上游总线代码与磁盘源码不一致（上游 code_hash=${upHash}，磁盘=${myHash}）。\n` +
-    `总线是独立长命进程，大概率跑着旧代码：新工具/新参数会失效。\n` +
-    `处置：先在终端运行 bus restart 重启总线再重试；若 restart 后仍报（上游已与盘上一致），\n` +
-    `则是本侧 shim 陈旧——重开当前 IDE 会话（或杀该 shim 进程）即愈。`
-  );
+  const mine = codeFingerprintsLocal(); // 每次现算：shim 永远反映盘上源码，不随进程寿命烙死
+  const srcMatch = upSrcHash !== null ? upSrcHash === mine.src : upHash === mine.combined;
+  if (!srcMatch) {
+    const noticeKey = `${upSrcHash ?? upHash}:${mine.src}`;
+    if (lastMismatchNotice === noticeKey) return null; // 同一错配组合不重复阻断（避免死循环）
+    lastMismatchNotice = noticeKey;
+    return (
+      `上游总线源码与磁盘源码不一致（上游 ${upSrcHash !== null ? "src_hash" : "code_hash"}=${upSrcHash ?? upHash}，磁盘 src=${mine.src}）。\n` +
+      `总线是独立长命进程，大概率跑着旧代码：新工具/新参数会失效。\n` +
+      `处置：先在终端运行 bus restart 重启总线再重试；若 restart 后仍报（上游已与盘上一致），\n` +
+      `则是本侧 shim 陈旧——重开当前 IDE 会话（或杀该 shim 进程）即愈。`
+    );
+  }
+  lastMismatchNotice = "";
+  if (upBinHash !== null && upBinHash !== mine.bin) {
+    const binKey = `${upBinHash}:${mine.bin}`;
+    if (lastBinMismatchNotice !== binKey) {
+      lastBinMismatchNotice = binKey;
+      console.error(`[shim] 上游 bin 指纹=${upBinHash} 与磁盘 bin=${mine.bin} 不一致；CLI 可能仍是旧版本，工具转发继续（择机 bus restart 即可）。`);
+    }
+  } else {
+    lastBinMismatchNotice = "";
+  }
+  return null;
 }
 
 function makeFactory() {

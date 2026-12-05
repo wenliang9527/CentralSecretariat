@@ -1,7 +1,9 @@
 // test-all.mjs — 一键测试矩阵（#2）
 //
-// 顺序跑全部 24 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--skip-sentinel] [--fail-fast] [--platform all|windows|linux]
-// --platform linux 只替换 server 套件为 POSIX 安全子集；套件注册表仍是同一份，CI 不手抄清单。
+// 顺序跑全部 25 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--profile full|quick] [--skip-sentinel] [--fail-fast] [--platform all|windows|linux|darwin]
+// --profile quick 固定四件：typecheck／facade／doc-anchors／smoke --skip-install；不替代全矩阵。
+// 默认 Windows 跑全套，Linux/macOS 跑各自 POSIX 安全子集；显式 --platform all 可强制全套。
+// --platform linux/darwin 只替换 server 套件；套件注册表仍是同一份，CI 不手抄清单。
 // 退出码：任一套件非 0 即非 0（首败即停可用 --fail-fast）。
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -14,9 +16,21 @@ const npmCli = resolveNpmCli();
 const failFast = process.argv.includes("--fail-fast");
 const skipSentinel = process.argv.includes("--skip-sentinel");
 const platformIdx = process.argv.indexOf("--platform");
-const platform = platformIdx >= 0 ? process.argv[platformIdx + 1] : "all";
-if (!["all", "windows", "linux"].includes(platform)) {
-  console.error(`未知 --platform：${platform ?? "（缺值）"}（all|windows|linux）`);
+const platform = platformIdx >= 0 ? process.argv[platformIdx + 1] : process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux";
+if (!["all", "windows", "linux", "darwin"].includes(platform)) {
+  console.error(`未知 --platform：${platform ?? "（缺值）"}（all|windows|linux|darwin）`);
+  process.exit(2);
+}
+const profileIdx = process.argv.indexOf("--profile");
+const profile = profileIdx >= 0 ? process.argv[profileIdx + 1] : "full";
+if (!["full", "quick"].includes(profile)) {
+  console.error(`未知 --profile：${profile ?? "（缺值）"}（full|quick）`);
+  process.exit(2);
+}
+const relatedIdx = process.argv.indexOf("--related");
+const relatedPath = relatedIdx >= 0 ? process.argv[relatedIdx + 1] : undefined;
+if (relatedIdx >= 0 && !relatedPath) {
+  console.error("--related 需要路径；未配置显式映射时不自动扩面");
   process.exit(2);
 }
 
@@ -91,7 +105,17 @@ const SUITES = [
   // 半改」的制度化看守（README 计数半改/五套件/Node≥20/冒烟 13-13 五连犯后立此锚）。
   // 纯文件读零依赖，跨平台安全（CI 双 job 行）。
   { name: "facade-consistency（门面数字一致性锚）", cwd: ".", cmd: "node", args: ["--test", "tools/test-facade-consistency.mjs"] },
+  { name: "release-candidate（发布候选 SBOM／校验和）", cwd: ".", cmd: "node", args: ["--test", "tools/test-release-candidate.mjs"] },
 ];
+
+const quickSuite = (prefix) => SUITES.find((s) => s.name.startsWith(prefix));
+const QUICK_SUITES = [
+  quickSuite("typecheck"),
+  quickSuite("facade-consistency"),
+  quickSuite("doc-anchors"),
+  { name: "smoke（全新机冒烟 --skip-install）", cwd: ".", cmd: "node", args: ["tools/smoke-fresh-install.mjs", "--skip-install"] },
+].filter(Boolean);
+const selectedSuites = profile === "quick" ? QUICK_SUITES : SUITES;
 
 let failed = 0;
 const rows = [];
@@ -105,7 +129,7 @@ function runSuite(s) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     const useNpm = s.cmd === "npm";
-    const args = platform === "linux" && s.posixArgs ? s.posixArgs : s.args;
+    const args = (platform === "linux" || platform === "darwin") && s.posixArgs ? s.posixArgs : s.args;
     const child = spawn(useNpm ? process.execPath : s.cmd, useNpm ? [npmCli, ...args] : args, {
       cwd: path.join(ROOT, s.cwd),
       shell: false,
@@ -138,7 +162,17 @@ function runSuite(s) {
   });
 }
 
-for (const s of SUITES) {
+function runSentinel() {
+  if (skipSentinel) return true;
+  const sent = spawnSync("node", [path.join(ROOT, "tools", "test-orphan-sentinel.mjs"), "--quiet"], { cwd: ROOT, stdio: "inherit" });
+  if (sent.status === 0) return true;
+  console.error(`✘ [哨兵] 185xx 段孤儿清障失败，中止矩阵（防连坐）`);
+  return false;
+}
+
+console.log(`[test-all] profile=${profile}${relatedPath ? ` related=${relatedPath}（无显式映射，不自动扩面）` : ""}`);
+if (!runSentinel()) process.exit(1);
+for (const s of selectedSuites) {
   // t-0145 P2-3：core 快照只含 server/wake-core（无 plugins/）——目录不存在标 skip 可见
   // 而非 ✘（读者首跑不再 4 红误判坏仓）。与 wake-core 守门④ 条件 skip 同款姿势。
   if (!fs.existsSync(path.join(ROOT, s.cwd))) {
@@ -146,16 +180,11 @@ for (const s of SUITES) {
     console.log(`\n◌ SKIP ${s.name}（目录不存在——core 快照不含宿主插件，属预期）`);
     continue;
   }
-  if (!skipSentinel) {
-    const sent = spawnSync("node", [path.join(ROOT, "tools", "test-orphan-sentinel.mjs"), "--quiet"], { cwd: ROOT, stdio: "inherit" });
-    if (sent.status !== 0) {
-      console.error(`✘ [哨兵] 185xx 段孤儿清障失败，中止矩阵（防连坐）`);
-      process.exit(1);
-    }
-  }
   console.log(`\n▶ ${s.name}`);
   const r = await runSuite(s);
   rows.push({ name: s.name, code: r.code, secs: r.secs });
+  // server 套件会起 185xx 隔离总线；其余套件不启动总线，矩阵入口清一次即可。
+  if ((s.cwd === "server" || s.name.startsWith("smoke")) && !runSentinel()) process.exit(1);
   if (r.code !== 0) {
     failed++;
     const tailLines = r.tail.split("\n");

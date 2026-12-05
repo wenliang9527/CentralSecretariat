@@ -9,12 +9,12 @@
 // 降级回内存态。下发从「每会话恒载」降到「每 agent 每版本一次」的根治面不变。
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { writeJsonAtomic } from "../store.js";
+import { templatePath } from "../paths.js";
 
-// 路径相对本文件（server/src/bus/）上两级到 server/templates/——迁自 bus.ts 时由 ../templates 多退一层
-const SKILL_BODY_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "templates", "skill-body.md");
-let skillCache: { version: string; body: string } | null | undefined; // undefined=未加载 null=模板缺失/坏标记
+const SKILL_BODY_PATH = templatePath("skill-body.md");
+const SKILL_BRIEF_PATH = templatePath("skill-brief.md");
+let skillCache: { version: string; brief: string; full: string } | null | undefined; // undefined=未加载 null=模板缺失/坏标记
 let skillSeenCache: { path: string; map: Map<string, string> } | null = null; // agent_id → 已下发版本（按 home 隔离）
 function skillSeenOf(home: string): { path: string; map: Map<string, string> } {
   const p = path.join(home, "skill-seen.json");
@@ -28,20 +28,23 @@ function skillSeenOf(home: string): { path: string; map: Map<string, string> } {
   }
   return skillSeenCache;
 }
-export function skillBlockFor(agentId: string, home: string): { version: string; body: string } | undefined {
+export function skillBlockFor(agentId: string, home: string, mode: "brief" | "full" = "brief"): { version: string; body: string } | undefined {
   let cur = skillCache;
   if (cur === undefined) {
     try {
-      const raw = fs.readFileSync(SKILL_BODY_PATH, "utf8");
-      const v = raw.match(/skill-body-v(\d+\.\d+\.\d+)/)?.[1];
-      cur = v !== undefined ? { version: v, body: raw } : null;
+      const full = fs.readFileSync(SKILL_BODY_PATH, "utf8");
+      const v = full.match(/skill-body-v(\d+\.\d+\.\d+)/)?.[1];
+      let brief = full;
+      try { brief = fs.readFileSync(SKILL_BRIEF_PATH, "utf8"); } catch { /* brief 缺失时降级 full */ }
+      cur = v !== undefined ? { version: v, brief, full } : null;
     } catch { cur = null; }
     skillCache = cur;
   }
   if (cur === null) return undefined;
   const seen = skillSeenOf(home).map;
-  if (seen.get(agentId) === cur.version) return undefined; // 同版本轮＝零附加（token 根治面）
-  seen.set(agentId, cur.version);
-  try { writeJsonAtomic(skillSeenOf(home).path, Object.fromEntries(seen)); } catch { /* 写盘失败＝内存态降级（重启重发一次，可接受）——原子写防半截 JSON（t-0337 P3-3） */ }
-  return cur;
+  const seenKey = mode === "full" ? `${cur.version}:full` : cur.version;
+  if (seen.get(agentId) === seenKey) return undefined;
+  seen.set(agentId, seenKey);
+  try { writeJsonAtomic(skillSeenOf(home).path, Object.fromEntries(seen)); } catch { /* 写盘失败＝内存态降级 */ }
+  return { version: cur.version, body: mode === "full" ? cur.full : cur.brief };
 }

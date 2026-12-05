@@ -1,6 +1,6 @@
 // acc-17.fingerprint.test.ts — B1/S1 源码指纹（御批 2026-11-16）
 // 覆盖：① 指纹稳定（同源码多次算同值）② ts 实现与 shim 内联实现口径一致
-// ③ healthz 真带 code_hash ④ 旧上游（无 code_hash）判为旧代码 ⑤ 指纹随源码**内容**变化
+// ③ healthz 真带 code_hash/src_hash/bin_hash ④ 旧上游判为旧代码 ⑤ 指纹随源码内容变化；bin-only 错配不阻断
 //
 // 2026-11-25 御批改口径（t-0234）：mtime+size → **内容哈希**。原因：旧口径把「内容不变、
 // mtime 变」（变异还原／git checkout／编辑器重存／格式化零变更写／touch）一律判成
@@ -18,12 +18,24 @@ import path from "node:path";
 import http from "node:http";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { codeFingerprint } from "../../server/src/codefingerprint.js";
+import { codeFingerprint, codeFingerprints } from "../../server/src/codefingerprint.js";
 import { connectShimProcess, startIsolatedBus, tmpRoot, type ShimClientHandle } from "./helpers.js";
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const srcDir = path.join(repoRoot, "server", "src");
+const serverDir = path.join(repoRoot, "server");
+const srcDir = path.join(serverDir, "src");
 const PORT_BASE = Number(process.env.BUS_TEST_PORT_BASE ?? 18500);
+const FAKE_OLD_PORT = PORT_BASE + 90;
+const FAKE_NEW_PORT = PORT_BASE + 91;
+
+/** 在系统临时目录建源码副本，并用 junction/symlink 复用真实 node_modules；测试结束后删除。 */
+function makeTempServer(): string {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc17-src-"));
+  fs.cpSync(srcDir, path.join(tmp, "src"), { recursive: true });
+  fs.cpSync(path.join(serverDir, "bin"), path.join(tmp, "bin"), { recursive: true });
+  fs.symlinkSync(path.join(serverDir, "node_modules"), path.join(tmp, "node_modules"), process.platform === "win32" ? "junction" : "dir");
+  return tmp;
+}
 
 test("B1-a 指纹稳定：同源码连续多次计算必须同值（否则每次启动都像变了）", () => {
   const a = codeFingerprint();
@@ -36,11 +48,12 @@ test("B1-a 指纹稳定：同源码连续多次计算必须同值（否则每次
 });
 
 // 口径复算 helper（B1-b 与 B1-c 共用——t-0145 P3-2 抽取；2026-12-03 随递归口径同步）
-function expectedFingerprint(): string {
-  const binDir = path.join(repoRoot, "server", "bin");
+function expectedFingerprint(serverRoot = serverDir): string {
+  const srcRoot = path.join(serverRoot, "src");
+  const binDir = path.join(serverRoot, "bin");
   const h = createHash("sha256");
   for (const [dir, prefix] of [
-    [srcDir, ""],
+    [srcRoot, ""],
     [binDir, "bin/"],
   ]) {
     const files: Array<[string, string]> = []; // [绝对路径, 相对路径]
@@ -69,56 +82,76 @@ test("B1-b 口径一致：ts 实现与文档口径逐字等价（shim 内联同�
   assert.equal(codeFingerprint(), expectedFingerprint(), "实现与文档口径（[bin/]name+NUL+文件内容+NUL，排序，sha256 前 12）不符");
 });
 
+test("B1-b2 src/bin 指纹分离：bin 改动不影响 src 主指纹", () => {
+  const tempServer = makeTempServer();
+  try {
+    const before = codeFingerprints(tempServer);
+    const target = path.join(tempServer, "bin", "bus.ts");
+    const orig = fs.readFileSync(target, "utf8");
+    try {
+      fs.writeFileSync(target, orig + "\n// bin-fingerprint-probe\n", "utf8");
+      const after = codeFingerprints(tempServer);
+      assert.equal(after.src, before.src, "bin 改动不得改变 src 主指纹");
+      assert.notEqual(after.bin, before.bin, "bin 改动必须反映到 bin 辅助指纹");
+      assert.notEqual(after.combined, before.combined, "combined 历史口径仍应变化");
+    } finally {
+      fs.writeFileSync(target, orig, "utf8");
+    }
+  } finally {
+    fs.rmSync(tempServer, { recursive: true, force: true });
+  }
+});
+
 test("B1-c 指纹随源码**内容**变化：改内容必变、只改 mtime 必不变（内容哈希口径，t-0234 御批）", () => {
-  const before = codeFingerprint();
-  const target = path.join(srcDir, "codefingerprint.ts");
-  const st = fs.statSync(target);
-  const orig = fs.readFileSync(target, "utf8");
-
-  // ① 只改 mtime、不改内容 → 必须**稳定**（这正是变异还原/checkout/重存的形态）
+  const tempServer = makeTempServer();
   try {
-    const future = new Date(st.mtimeMs + 5000);
-    fs.utimesSync(target, future, future);
-    assert.equal(codeFingerprint(), before, "同内容异 mtime 必须同值（旧 mtime 口径在此假红——变异还原即此形态）");
-  } finally {
-    fs.utimesSync(target, st.atime, st.mtime);
-  }
+    const before = codeFingerprint(tempServer);
+    const target = path.join(tempServer, "src", "codefingerprint.ts");
+    const st = fs.statSync(target);
+    const orig = fs.readFileSync(target, "utf8");
 
-  // ② 真改内容 → 必须变（否则「改了源码没重启」检测失效）
-  try {
-    fs.writeFileSync(target, orig + "\n// fingerprint-probe\n", "utf8");
-    assert.notEqual(codeFingerprint(), before, "内容变化必须反映到指纹");
-  } finally {
-    fs.writeFileSync(target, orig, "utf8"); // 逐字节还原
-  }
+    // ① 只改 mtime、不改内容 → 必须**稳定**
+    try {
+      const future = new Date(st.mtimeMs + 5000);
+      fs.utimesSync(target, future, future);
+      assert.equal(codeFingerprint(tempServer), before, "同内容异 mtime 必须同值");
+    } finally {
+      fs.utimesSync(target, st.atime, st.mtime);
+    }
 
-  // ③ 内容还原后（mtime 必已变）→ 必须回到原值。这就是 t-0230 §八 踩的那个形态。
-  const st2 = fs.statSync(target);
-  assert.equal(fs.readFileSync(target, "utf8"), orig, "内容须逐字节还原");
-  if (Math.floor(st2.mtimeMs) !== Math.floor(st.mtimeMs)) {
-    // 还原动作本身已改了 mtime —— 旧口径必假红，新口径必稳
-    assert.equal(codeFingerprint(), before, "内容还原后指纹必须回原值（mtime 已变也不受影响＝变异还原不再假红）");
-  } else {
-    assert.equal(codeFingerprint(), before, "内容还原后指纹必须回原值");
+    // ② 真改内容 → 必须变
+    try {
+      fs.writeFileSync(target, orig + "\n// fingerprint-probe\n", "utf8");
+      assert.notEqual(codeFingerprint(tempServer), before, "内容变化必须反映到指纹");
+    } finally {
+      fs.writeFileSync(target, orig, "utf8");
+    }
+
+    // ③ 内容还原后 → 回到原值
+    assert.equal(fs.readFileSync(target, "utf8"), orig, "内容须逐字节还原");
+    assert.equal(codeFingerprint(tempServer), before, "内容还原后指纹必须回原值");
+    assert.equal(codeFingerprint(tempServer), expectedFingerprint(tempServer), "复原后指纹仍与盘态口径一致");
+  } finally {
+    fs.rmSync(tempServer, { recursive: true, force: true });
   }
-  assert.equal(codeFingerprint(), expectedFingerprint(), "复原后指纹仍与盘态口径一致");
 });
 
 test("B1-e 子目录侧真锚：改 server/src/bus/ 下任一文件 → 指纹必变（2026-12-03 递归口径钉死——非递归旧口径在此恒绿＝盲区，左相 t-0423 实证 709 行）", () => {
-  const target = path.join(srcDir, "bus", "gates.ts");
-  const st = fs.statSync(target);
-  const orig = fs.readFileSync(target, "utf8");
-  const before = codeFingerprint();
+  const tempServer = makeTempServer();
   try {
-    fs.writeFileSync(target, orig + "\n// fingerprint-subdir-probe\n", "utf8");
-    assert.notEqual(codeFingerprint(), before, "子目录文件内容变化必须反映到指纹（递归口径）——非递归旧口径在此恒绿＝错配保护对拆分面失效");
+    const target = path.join(tempServer, "src", "bus", "gates.ts");
+    const orig = fs.readFileSync(target, "utf8");
+    const before = codeFingerprint(tempServer);
+    try {
+      fs.writeFileSync(target, orig + "\n// fingerprint-subdir-probe\n", "utf8");
+      assert.notEqual(codeFingerprint(tempServer), before, "子目录文件内容变化必须反映到指纹（递归口径）");
+    } finally {
+      fs.writeFileSync(target, orig, "utf8");
+    }
+    assert.equal(fs.readFileSync(target, "utf8"), orig, "内容须逐字节还原");
+    assert.equal(codeFingerprint(tempServer), before, "内容还原后指纹必须回原值");
   } finally {
-    fs.writeFileSync(target, orig, "utf8"); // 逐字节还原
-  }
-  const st2 = fs.statSync(target);
-  assert.equal(fs.readFileSync(target, "utf8"), orig, "内容须逐字节还原");
-  if (Math.floor(st2.mtimeMs) !== Math.floor(st.mtimeMs)) {
-    assert.equal(codeFingerprint(), before, "内容还原后指纹必须回原值（mtime 已变也不受影响）");
+    fs.rmSync(tempServer, { recursive: true, force: true });
   }
 });
 
@@ -126,11 +159,11 @@ test("B1-d 旧上游拦截判据：healthz 无 code_hash ⇒ 必须判为旧代�
   // 起一个「旧版」假 healthz（无 code_hash），验证判据
   const srv = http.createServer((_req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ name: "agent-bus", version: "0.1.0", schema_version: 1, pid: 1, port: 19999, status: "ready" }));
+    res.end(JSON.stringify({ name: "agent-bus", version: "0.1.0", schema_version: 1, pid: 1, port: FAKE_OLD_PORT, status: "ready" }));
   });
-  await new Promise<void>((r) => srv.listen(19999, "127.0.0.1", r));
+  await new Promise<void>((r) => srv.listen(FAKE_OLD_PORT, "127.0.0.1", r));
   try {
-    const info = (await fetch("http://127.0.0.1:19999/healthz").then((r) => r.json())) as Record<string, unknown>;
+    const info = (await fetch(`http://127.0.0.1:${FAKE_OLD_PORT}/healthz`).then((r) => r.json())) as Record<string, unknown>;
     assert.equal(typeof info.code_hash, "undefined", "旧上游没有 code_hash 字段");
     // shim 的判定：无该字段 ⇒ 返回"旧代码"错误（不是放行）
     const isOldUpstream = typeof info.code_hash !== "string";
@@ -140,15 +173,15 @@ test("B1-d 旧上游拦截判据：healthz 无 code_hash ⇒ 必须判为旧代�
   }
 });
 
-test("B1-e 新上游放行判据：code_hash 与本地一致 ⇒ 可转发", async () => {
+test("B1-e2 新上游放行判据：code_hash 与本地一致 ⇒ 可转发", async () => {
   const mine = codeFingerprint();
   const srv = http.createServer((_req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ name: "agent-bus", version: "0.1.0", code_hash: mine, status: "ready" }));
   });
-  await new Promise<void>((r) => srv.listen(19998, "127.0.0.1", r));
+  await new Promise<void>((r) => srv.listen(FAKE_NEW_PORT, "127.0.0.1", r));
   try {
-    const info = (await fetch("http://127.0.0.1:19998/healthz").then((r) => r.json())) as Record<string, unknown>;
+    const info = (await fetch(`http://127.0.0.1:${FAKE_NEW_PORT}/healthz`).then((r) => r.json())) as Record<string, unknown>;
     assert.equal(info.code_hash, mine, "新上游应回同一 code_hash");
     assert.equal(info.code_hash === mine, true, "一致 ⇒ 放行（不拦截）");
   } finally {
@@ -158,60 +191,73 @@ test("B1-e 新上游放行判据：code_hash 与本地一致 ⇒ 可转发", asy
 
 test("B1-f shim.mjs 含旧上游拦截实现（防未来被删）", () => {
   const text = fs.readFileSync(path.join(srcDir, "shim.mjs"), "utf8");
-  assert.ok(text.includes("codeFingerprintLocal"), "shim 必须内联指纹算法");
+  assert.ok(text.includes("codeFingerprintsLocal"), "shim 必须内联 src/bin 指纹算法");
   assert.ok(text.includes("checkUpstreamCode"), "shim 必须有上游一致性校验");
   assert.ok(text.includes("bus restart"), "错误文案必须指向 bus restart（可动作）");
   assert.ok(text.includes("code_hash"), "必须读上游 code_hash");
+  assert.ok(text.includes("src_hash"), "必须优先读上游 src_hash");
+  assert.ok(text.includes("bin_hash"), "必须读取 bin_hash 并只提示不阻断");
 });
 
 test("B1-g shim 指纹每次现算（行为）：改内容立即拦、只改 mtime 不拦（t-0234 内容哈希口径）", async () => {
-  // B1-f 只防「被删」不防「被改回烙死」——2026-11-18 四连撞的坑用行为用例钉死。
-  // 手法＝参议 t-0059 §2.3 同款：真 shim 进程（stdio）＋隔离总线，扰动 src 后
-  // 同一进程下一调用即见效果，还原后恢复。finally 必还原（内容与 mtime 双复原）。
-  //
-  // 2026-11-25 御批改内容哈希后本用例**反向改写**：旧版断言「改 mtime 就拦」，
-  // 而那正是变异还原/checkout/重存的形态（假红源，t-0230 §八）。新版断言：
-  //   ① 只改 mtime → **不拦**（内容没变，上游跑的就是这份代码）
-  //   ② 真改内容 → **拦**（这才是「改了源码没重启」）
-  //   ③ 还原内容（mtime 已变）→ **恢复转发**（变异还原的完整回路）
+  // 真 shim＋真隔离总线，但源码扰动只落在临时副本，绝不写主树 server/src。
   const home = tmpRoot("bus-acc17-shimhash-");
+  const tempServer = makeTempServer();
   const wsDir = path.join(home, "ws1").replaceAll("\\", "/");
   fs.mkdirSync(wsDir, { recursive: true });
-  const target = path.join(srcDir, "workspace.ts");
+  const target = path.join(tempServer, "src", "workspace.ts");
   const saved = fs.statSync(target);
   const orig = fs.readFileSync(target, "utf8");
   let dirty = false;
   let shim: ShimClientHandle | null = null;
   const bus = await startIsolatedBus(home, PORT_BASE + 1, "cursor-main");
   try {
-    shim = await connectShimProcess(home, "cursor-main");
+    shim = await connectShimProcess(home, "cursor-main", path.join(tempServer, "src", "shim.mjs"));
     const call = async (): Promise<{ isError?: boolean; content: { text: string }[] }> =>
       (await shim!.client.callTool({ name: "bus_status", arguments: { workspace_root: wsDir } })) as {
         isError?: boolean;
         content: { text: string }[];
       };
     const base = await call();
-    assert.notEqual(base.isError, true, "基线：磁盘==上游，转发正常");
+    assert.notEqual(base.isError, true, "基线：临时源码==真实上游，转发正常");
 
-    // ① 只改 mtime（内容不变）→ 不得拦。旧口径此处假红，正是变异还原的形态。
     const future = new Date(saved.mtimeMs + 5000);
     fs.utimesSync(target, future, future);
     dirty = true;
     const touched = await call();
-    assert.notEqual(touched.isError, true, "只改 mtime 不得拦（内容哈希口径；旧 mtime 口径在此假红＝变异还原被误杀）");
+    assert.notEqual(touched.isError, true, "只改 mtime 不得拦（内容哈希口径）");
 
-    // ② 真改内容 → 必须拦（「改了源码没重启」的真信号）
+    // bin-only 错配只提示不阻断：CLI 文案/入口变化不应让全席工具调用失效。
+    const binTarget = path.join(tempServer, "bin", "bus.ts");
+    const binOrig = fs.readFileSync(binTarget, "utf8");
+    try {
+      fs.writeFileSync(binTarget, binOrig + "\n// bin-only-probe\n", "utf8");
+      const binOnly = await call();
+      assert.notEqual(binOnly.isError, true, "bin 指纹不一致只提示，不阻断工具转发");
+    } finally {
+      fs.writeFileSync(binTarget, binOrig, "utf8");
+    }
+
     fs.writeFileSync(target, orig + "\n// shim-probe\n", "utf8");
     const mismatched = await call();
-    assert.equal(mismatched.isError, true, "内容变化 → 同一 shim 进程下一调用立即拦下（现算生效，烙死版此处放行）");
+    assert.equal(mismatched.isError, true, "临时源码内容变化 → 同一 shim 进程下一调用立即拦下");
     assert.match(mismatched.content[0]!.text, /磁盘源码不一致/);
 
-    // ③ 内容还原（mtime 必已变）→ 恢复转发＝变异还原的完整回路
     fs.writeFileSync(target, orig, "utf8");
     fs.utimesSync(target, saved.atime, saved.mtime);
     dirty = false;
     const restored = await call();
-    assert.notEqual(restored.isError, true, "还原内容后恢复转发（mtime 已变也不影响＝变异还原不再假红）");
+    assert.notEqual(restored.isError, true, "还原内容后恢复转发");
+
+    // ④ 再次错配必须重新提示：匹配轮要清空一次性缓存，不能同一旧上游永久放行。
+    fs.writeFileSync(target, orig + "\n// shim-probe-again\n", "utf8");
+    dirty = true;
+    const mismatchedAgain = await call();
+    assert.equal(mismatchedAgain.isError, true, "错配→匹配→再次错配必须重新阻断");
+    assert.match(mismatchedAgain.content[0]!.text, /磁盘源码不一致/);
+    fs.writeFileSync(target, orig, "utf8");
+    fs.utimesSync(target, saved.atime, saved.mtime);
+    dirty = false;
   } finally {
     if (dirty) {
       fs.writeFileSync(target, orig, "utf8");
@@ -219,36 +265,35 @@ test("B1-g shim 指纹每次现算（行为）：改内容立即拦、只改 mti
     }
     if (shim) await shim.close();
     bus.stop();
+    fs.rmSync(tempServer, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
 test("B1-h 变异还原不再假红：改内容→改回（mtime 必已变）→指纹回原值（t-0230 §八 场景复现）", () => {
-  // 这是 t-0230 §八 的原始现场：审查者在主树做变异证红，try/finally 逐字节还原、
-  // git diff 为空、git grep MUT- 零残留，但 **mtime 已被改写**——旧 mtime 口径下
-  // 总线立刻报「上游 code_hash 与磁盘不一致」，把制度要求的动作判成了事故。
-  // 内容哈希下这条回路必须完全静默。
-  const before = codeFingerprint();
-  const target = path.join(srcDir, "codefingerprint.ts");
-  const orig = fs.readFileSync(target, "utf8");
-  const st = fs.statSync(target);
+  const tempServer = makeTempServer();
   try {
-    // 变异：改一处内容
-    fs.writeFileSync(target, orig.replace("export function codeFingerprint", "export function codeFingerprintMUT"), "utf8");
-    assert.notEqual(codeFingerprint(), before, "变异后指纹必须变（变异真被感知）");
-    // 还原：逐字节写回原文（mtime 必然已被这两次写改掉）
-    fs.writeFileSync(target, orig, "utf8");
-    const stAfter = fs.statSync(target);
-    assert.equal(fs.readFileSync(target, "utf8"), orig, "内容逐字节还原（等同 git checkout）");
-    assert.equal(codeFingerprint(), before, "还原后指纹必须回原值——旧口径此处假红（t-0230 §八 三席连环踩中）");
-    // 明示：即使 mtime 变了也不影响（这正是新旧口径的分界）
-    if (Math.floor(stAfter.mtimeMs) === Math.floor(st.mtimeMs)) {
-      fs.utimesSync(target, new Date(st.mtimeMs + 60_000), new Date(st.mtimeMs + 60_000));
-      assert.equal(codeFingerprint(), before, "mtime 再变一次仍必须稳（内容未变）");
+    const before = codeFingerprint(tempServer);
+    const target = path.join(tempServer, "src", "codefingerprint.ts");
+    const orig = fs.readFileSync(target, "utf8");
+    const st = fs.statSync(target);
+    try {
+      fs.writeFileSync(target, orig.replace("export function codeFingerprint", "export function codeFingerprintMUT"), "utf8");
+      assert.notEqual(codeFingerprint(tempServer), before, "变异后指纹必须变（变异真被感知）");
+      fs.writeFileSync(target, orig, "utf8");
+      const stAfter = fs.statSync(target);
+      assert.equal(fs.readFileSync(target, "utf8"), orig, "内容逐字节还原（等同 git checkout）");
+      assert.equal(codeFingerprint(tempServer), before, "还原后指纹必须回原值——旧口径此处假红");
+      if (Math.floor(stAfter.mtimeMs) === Math.floor(st.mtimeMs)) {
+        fs.utimesSync(target, new Date(st.mtimeMs + 60_000), new Date(st.mtimeMs + 60_000));
+        assert.equal(codeFingerprint(tempServer), before, "mtime 再变一次仍必须稳（内容未变）");
+      }
+    } finally {
+      fs.writeFileSync(target, orig, "utf8");
+      fs.utimesSync(target, st.atime, st.mtime);
     }
+    assert.equal(codeFingerprint(tempServer), before, "收尾：完全复原");
   } finally {
-    fs.writeFileSync(target, orig, "utf8");
-    fs.utimesSync(target, st.atime, st.mtime);
+    fs.rmSync(tempServer, { recursive: true, force: true });
   }
-  assert.equal(codeFingerprint(), before, "收尾：完全复原");
 });

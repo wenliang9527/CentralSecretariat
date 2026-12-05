@@ -1,6 +1,6 @@
-# 验收矩阵索引（acc-1~acc-63；卷数以本目录 .test.ts 文件为准）
+# 验收矩阵索引（acc-1~acc-70；卷数以本目录 .test.ts 文件为准）
 
-> 机器生成（单丙 乙4，2026-12-03；acc-61 行随甲案批补，acc-62 行随派单守卫批补 2026-12-04 两级升＋在飞前置＋三级 bridge_stale 同日，acc-63 行随 SECURITY 件批补同日）：每卷＝一个验收主题。用例数＝**静态粗计**（`grep -rc "test(" tests/acceptance/*.test.ts`，2026-12-04 第四轮复核重算，12-05 t-0441 三锚随卷＝416（宽松 grep **按行计**——一行多个 test( 只算 1；本行式子为准；严格 ^s*test( 口径 372 并存注明——两口径天然不等勿互改）；表列合计与静态粗计天然不等＝描述行 grep 误计，勿互改）——**运行时总数以 `server npm test` 汇总为准**（392，2026-12-04 实测；静态数与运行时数天然不等＝helpers/注参形态差异，勿再互改）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
+> 机器生成（单丙 乙4，2026-12-03；acc-61 行随甲案批补，acc-62 行随派单守卫批补 2026-12-04 两级升＋在飞前置＋三级 bridge_stale 同日，acc-63 行随 SECURITY 件批补同日）：每卷＝一个验收主题。用例数＝**静态粗计**（`grep -rc "test(" tests/acceptance/*.test.ts`，2026-12-04 第四轮复核重算，12-05 t-0441 三锚随卷＝416（宽松 grep **按行计**——一行多个 test( 只算 1；本行式子为准；严格 ^s*test( 口径 372 并存注明——两口径天然不等勿互改）；表列合计与静态粗计天然不等＝描述行 grep 误计，勿互改）——**运行时总数以 `server npm test` 汇总为准**（不硬编码，避免与新增用例漂移；静态数与运行时数天然不等＝helpers/注参形态差异，勿再互改）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
 
 | 卷 | 首个用例主题 | 用例数 |
 |---|---|---|
@@ -12,10 +12,10 @@
 | [`acc-15.delegated-summary.test.ts`](acc-15.delegated-summary.test.ts) | N1：委派方 detail 档 delegated_updates.done[].summary ＝ 台账 80B 截断 | 1 |
 | [`acc-16.session-dim.test.ts`](acc-16.session-dim.test.ts) | P2-a 双 schema 一致性：tools.ts 与 shim.mjs 工具名＋参数键集合完全相同（含 as_tag… | 17 |
 | [`acc-17.fingerprint.test.ts`](acc-17.fingerprint.test.ts) | B1-a 指纹稳定：同源码连续多次计算必须同值（否则每次启动都像变了）… | 9 |
-| [`acc-18.discipline.test.ts`](acc-18.discipline.test.ts) | B2-1 D1 分拣标记：非 E 级任务缺 [分拣:] 必须报 RED 并列出 offenders… | 9 |
-| [`acc-19.snapshot-slim.test.ts`](acc-19.snapshot-slim.test.ts) | B3-1 列表粒度：tree 不含详情字段（这是瘦身的实质）… | 5 |
-| [`acc-20.duty-pollution.test.ts`](acc-20.duty-pollution.test.ts) | B5-1 loadDutyState：P1 有当值 → source=p1，并提示 P2 未启用… | 6 |
-| [`acc-21.etag-coverage.test.ts`](acc-21.etag-coverage.test.ts) | B3/P1 ETag 覆盖：/snapshot 与 /court 必须回 ETag，且带 If-None-Match 得… | 4 |
+| `acc-18.discipline.test.ts`（内部引用，不随开源快照） | B2-1 D1 分拣标记：非 E 级任务缺 [分拣:] 必须报 RED 并列出 offenders… | 9 |
+| `acc-19.snapshot-slim.test.ts`（内部引用，不随开源快照） | B3-1 列表粒度：tree 不含详情字段（这是瘦身的实质）… | 5 |
+| `acc-20.duty-pollution.test.ts`（内部引用，不随开源快照） | B5-1 loadDutyState：P1 有当值 → source=p1，并提示 P2 未启用… | 6 |
+| `acc-21.etag-coverage.test.ts`（内部引用，不随开源快照） | B3/P1 ETag 覆盖：/snapshot 与 /court 必须回 ETag，且带 If-None-Match 得… | 4 |
 | [`acc-22.duty-workspace.test.ts`](acc-22.duty-workspace.test.ts) | W-a1 normDutyEntry 白名单存住 session_id/workspace/acting（t-0036 … | 11 |
 | [`acc-23.p0-duty-migration.test.ts`](acc-23.p0-duty-migration.test.ts) | P-0 断言 1/9：迁移字段存活——bridge_seen_at 原样、superseded_at→at、supers… | 6 |
 | [`acc-24.pool.test.ts`](acc-24.pool.test.ts) | 池 1：惰性铸池＋领席——5 席模板落盘、occupancy 入池文件、回执 seal=pool（不进 duty.jso… | 18 |
@@ -58,3 +58,10 @@
 | [`acc-61.directed-nudge.test.ts`](acc-61.directed-nudge.test.ts) | acc-61① 定向单 30min 催办＋阈值阶梯＋撤销面；②每受方在飞 ≤2 防洪水闸；③断租双通报＋emit 顶层 lease_notice 锚… | 4 |
 | [`acc-62.delegate-presence-guard.test.ts`](acc-62.delegate-presence-guard.test.ts) | acc-62① 派单面失位守卫三级（常政裁「10 分钟没接单」＋补裁「前提是没有正在处理任务」＋三级 bridge_stale）：①detected 检测级（当值表零活跃条目＝桥探活挂印死实锤）且单照建；②idle_queue 单侧证据级（名下超窗躺单附最老 id＋躺龄）；③躺单未超窗不判；④催办单不算证据；⑤干净席零字段；⑥名下有在飞在干活→躺单只是排队不判；⑦池席双源（左相 P1-1）；⑧跨区范围外不可见（左相 P2-1）；⑨bridge_stale 桥心跳停跳附 seat/tag/停跳时长（互斥单出）；⑩心跳新鲜/缺键双不判面；锚＝mut-acc62 三发… | 10 |
 | [`acc-63.bootstrap-gate-revoke.test.ts`](acc-63.bootstrap-gate-revoke.test.ts) | acc-63① SECURITY 件（常政旨「继续开工」§3 两承诺销账）：①开关缺省＝开＋config_flags 恒显 bootstrap=on；②bootstrap_enabled:false → 404 掩存在性＋免重启生效；③非法类型回落开＋报警；④吊销即时面（revoke 后 token 立即 401——内存/盘三面计数齐）；⑤查无 agent 显式 404；⑥无 Bearer 401；⑦吊销自己＝轮换（self_revoked＋吊完即死）；⑧纯函数面 server 未起可用；锚＝mut-acc63 两发… | 8 |
+| [`acc-64.package-bin.test.ts`](acc-64.package-bin.test.ts) | DX-02：private 兜底、npm bin 指向 mjs、pack 内容闭包、bin-only 指纹分级 | 4 |
+| [`acc-65.setup-wizard.test.ts`](acc-65.setup-wizard.test.ts) | DX-03：支持矩阵、dry-run、JSON/TOML 写入、AGENTS 投放、隔离验证 | 6 |
+| [`acc-66.token-output.test.ts`](acc-66.token-output.test.ts) | DX-04：日志脱敏、HTTP snippet 明文、--mask-token、tokens.json 0600 | 4 |
+| [`acc-67.skill-brief-budget.test.ts`](acc-67.skill-brief-budget.test.ts) | DX-05：tools/list／首次 status 字节预算、brief/full 下发 | 1 |
+| [`acc-68.delegate-preset.test.ts`](acc-68.delegate-preset.test.ts) | DX-06：simple/review/chain preset 与 §8.7 回归 | 5 |
+| [`acc-69.cli-readonly.test.ts`](acc-69.cli-readonly.test.ts) | DX-07：人类 CLI 只读、TaskStatus、未注册提示、JSON | 5 |
+| [`acc-70.build-artifact.test.ts`](acc-70.build-artifact.test.ts) | DX-10：dist 构建、模板随行、pack 默认入口、bench 预算 | 4 |

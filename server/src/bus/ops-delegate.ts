@@ -46,6 +46,30 @@ export interface OpsDelegateDeps {
   inferAsTagIfSingle: (rt2: Runtime, p: Principal, args: { as_tag?: string; workspace_root?: string; client_cwd?: string }) => string | undefined;
 }
 
+function normalizeDelegatePreset(args: DelegateArgs): DelegateArgs {
+  const preset = args.preset;
+  if (preset === undefined) return args;
+  if (preset === "simple") {
+    if (args.review_tier !== undefined || args.verdict_required !== undefined || args.auto_next !== undefined || args.reviewer !== undefined) {
+      throw new BusError("VALIDATION_ERROR", "preset=simple 与高级复核/链字段冲突；需要复核请用 preset=review", { field: "preset" });
+    }
+    return args;
+  }
+  if (preset === "review") {
+    if (args.auto_next !== undefined || args.reviewer !== undefined) throw new BusError("VALIDATION_ERROR", "preset=review 不开自主链；开链请用 preset=chain", { field: "preset" });
+    if (args.review_tier === undefined) throw new BusError("VALIDATION_ERROR", "preset=review 必须显式带 review_tier（to 即复核方）", { field: "review_tier" });
+    if (args.verdict_required === false) throw new BusError("VALIDATION_ERROR", "preset=review 必须置 verdict_required:true", { field: "verdict_required" });
+    return { ...args, verdict_required: true };
+  }
+  if (preset === "chain") {
+    if (args.auto_next === false) throw new BusError("VALIDATION_ERROR", "preset=chain 与 auto_next:false 冲突", { field: "auto_next" });
+    if (args.review_tier === undefined || args.reviewer === undefined) throw new BusError("VALIDATION_ERROR", "preset=chain 必须显式带 review_tier 与 reviewer", { field: "preset" });
+    if (args.verdict_required === false) throw new BusError("VALIDATION_ERROR", "preset=chain 必须置 verdict_required:true", { field: "verdict_required" });
+    return { ...args, auto_next: true, verdict_required: true };
+  }
+  throw new BusError("VALIDATION_ERROR", `未知 preset：${String(preset)}`, { field: "preset" });
+}
+
 export function wireOpsDelegate(deps: OpsDelegateDeps) {
   const { rt, nowFn, ix, resolveAndObserve, buildSK, emit, inferAsTagIfSingle } = deps;
   /** sessionTag → 会话 id（链单记账薄包装；duty/pool 双源走 sessionOfTag）。 */
@@ -201,6 +225,7 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
 
   function opDelegate(rt2: Runtime, p: Principal, args: DelegateArgs, info?: ClientInfoSelfReport): DelegateResult {
     void rt2;
+    args = normalizeDelegatePreset(args);
     // 单活跃自动回填（与 opClaim 同款 infer；t-0157 批「开始」2026-11-22）：委派行要带会话身份
     // 真据（桥 seat 标注/会话级路由 P-s3 地基）。多 tag 歧义＝infer 拒猜（宁缺毋错）——as_tag
     // 缺席且双活跃（如全局席＋池席并存，t-0157 左相实弹）时行不带 session_tag，桥端亦不标。

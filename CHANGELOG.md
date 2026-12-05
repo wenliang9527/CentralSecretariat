@@ -10,7 +10,9 @@
 0.x 阶段节奏：小功能 +0.1、修 +0.0.x，1.0 候 API 冻结。server 版本与 zcode 插件（bus-panel 等）
 版本轨道相互独立，不对齐。
 
-## [Unreleased]（2026-11-29 ~ 12-05 收账，待随首个发布版本归节）
+## [Unreleased]
+
+## [0.1.0] - 2026-12-05
 
 ### Added
 
@@ -32,9 +34,16 @@
 - **值守 cue 附 intent 摘要（21f7e74）**：intent 全文认领后才可见（结构性互斥，t-0389/0392/0394 三轮实弹实证）——值守器 cue 定向单行附 intent 头（≤100 字×前 3 单防洪水，三级取头含 GC 摘要复用），执行席认领前即见要求。
 - **#12 token 哈希化 v2（3d2cdcf，开源轮前置）**：明文 token 从 principals.json 搬家到专用凭据文件 tokens.json（key=`<ide>:<name>`）＝元数据与凭据分家（误分享 principals.json 不再泄漏凭据）；issued[] 只落 token_hash；migratePlainTokens 幂等迁移（bus init＋server up 双触发，搬家非重铸席位零感知）；四层消费面双读（mint 复用/shim/doctor 探针/bin init）。锚：acc-57 六锚＋acc-11 shim 三景＋变异 M1/M2。
 - **能力席位花名册 v3（静态 profiles.json，八席自述＋最高指令句）**：派单拿不准读一眼 `~/.agent-bus/profiles.json`（席位能力倾向参考，非机制；server 零改动）；AGENTS.md 附注段载明「花名册永远只是参考——常政有最高指令权」。
+- **首次开发者体验 P0 收口（2026-12-05）**：①`server/package.json` 新增 `private:true` 与 `files` 白名单，npm bin 改指 `bin/bus.mjs`，新增共用启动器与包内 README，pack→install→help 进入 CI；②新增 `bus setup`，按核实后的 IDE 矩阵写 stdio 配置、备份旧配置、可选投放包内 AGENTS.md，并用隔离实例验证；③`writeJsonAtomic` 增加可选 mode，仅 `tokens.json` 固定 `0o600`，`bus init` 日志脱敏、HTTP snippet 保持明文并支持 `--mask-token`；④公开新人卷与 docs/tools 索引随快照导出，导出器相对链接剥除扩到全类型，新增独立快照链接门；⑤新增 `bench-dx.mjs`／`verify-dx.mjs` 与 acc-64～66。
+
+- **首次开发者体验 P1（2026-12-05）**：①SKILL 拆 brief/full，`bus_status` 默认 brief、显式 full，版本升 v3.7.0；工具描述压缩并去 title，tools/list 16.1KB→约 12.1KB，首次 status 20.1KB→约 3KB；②`bus_delegate` 新增 simple/review/chain preset，review 必须显式 review_tier，chain 必须显式 reviewer，§8.7 软提醒不豁免；③新增人类只读 `bus status/tasks/stats`，不注册工作区、不写台账；④新增 DSH/zcode 插件安装向导，桥文档默认当值表修正为 duty.json 并保留 on-duty 模式名；⑤test-all 新增 darwin，CI 新增 macOS core＋shim＋快照 job。
+- **首次开发者体验 P2·DX-10（2026-12-05）**：新增 esbuild 构建脚本与 `dist/bus.mjs`／`dist/http.mjs`，模板复制到 dist；npm bin 与 `npm pack` 默认走构建产物，源码入口保留；`bench-dx.mjs` 支持 dist/source 与 `--check` 预算门，CI 三平台执行构建与基准；acc-70 覆盖构建、指纹隔离、pack 隐藏 tsx 后 help/setup 与性能阈值。
+- **首次开发者体验 P2·DX-11（2026-12-05）**：新增 `npm run test:quick`／`--profile quick`，从同一套件注册表派生 typecheck、facade、doc-anchors 与 smoke `--skip-install` 四件快验；明确 quick 不替代提交/发布全矩阵，`--related` 无显式映射时不自动扩面。
+- **首次开发者体验 P2·DX-12（2026-12-05）**：真实发布时 npm 以包名相似拒绝 `agent-bus`，改用 scope 包名 `@wenliang9527/agent-bus`；新增手动触发的 `release.yml`（默认 dry-run，真实发布需 `confirm=PUBLISH`＋environment 审批）与 `release-candidate.mjs`（tarball／SPDX 2.3 SBOM／SHA256SUMS／candidate.json）；源码包保留 `private:true`，候选打包时在临时目录移除 private 后再发布；发布前门覆盖 Windows 主树＋快照全矩阵、Ubuntu／macOS POSIX profile、构建、体验预算、泄露与文档门。
 
 ### Changed
 
+- **源码指纹分级（2026-12-05）**：`/healthz` 新增 `src_hash`／`bin_hash`（保留 combined `code_hash` 兼容旧端）；shim 与 doctor 以 src 为主判据，src 不一致阻断，bin-only 不一致只提示不阻断，避免 CLI 文案改动废掉全席工具调用。
 - **裁决面口径 §8.7 落文（2026-12-05 常政御裁「准」，左相 t-0441 堂议卷成文）**：建单带 `acceptance`（验收判据）或 `review_tier` 非空 ⇒ 一律同时带 `verdict_required:true`——按结构字段划不按 intent 文字划（自由文本不可机检：台账实证词表命中 28 张里 20 张正文顺带提及＝精度 8/28，另有 11 张真复核单在词表外；vr 单 40/40 裁决落账 vs 无 vr 带 acceptance 单 0/9）；两者皆空＝知会类免机器裁决字段不免留痕（summary 首段自带裁决词或「知会」字）。四处落点：章程新增 §8.7（附一句话分水岭）／skill-body v3.5.0→v3.6.0（复核阶梯速记行末补裁决面句＋派单书模板第⑧项「裁决面必带」；AGENTS-fragment 不落——入场/投单纪律分层；stub 与 doc-anchors 版本锚同源随迁）／sop/SKILL.md 检员增量首条改写；机器面配套＝gates.ts `nudgeReviewIntentWarning` 主判据换结构字段（词表降级补充触发面）＋acc-52 增⑧a/⑧b/⑧c 三锚（变异两向证红：structural 恒 false→⑧a 红／恒 true→⑧b 红）。验证 tsc 绿＋acc-52 20/20＋acc-50⑭ 预算门 22/22＋doc-anchors 4/4＋facade 12/12。
 - **外审批拆分①②③（2026-12-04 常政旨「4567 排产，把任务分发出去，需要堂议的你自己来」；御史/池章京甲会话死位改派——t-0443 左相 store 落地、t-0444/0445 取消改右相自营；立项卷 立项-外审批大文件拆分四件-20261204.md（内部过程卷，不随开源快照））**：①`server/src/store.ts` 1666→973（-42%，左相三块小步 9cf50a4/0c37ac6/76547d8——store/base 共享原语叶＋store/config 严格校验域＋store/segments seq·分段轮转域＋store/snapshot 快照域；门面 re-export **导出面逐名保全零缺失**（readJsonlGz 超集向顺带补出非破坏），深路径消费方零改动，388/388＋契约面全绿＋锚随迁随块）；②桥 `tick.js` 1027→763（-26%，四件抽模块字面搬运——tick/busdirs 盯防面 diff／tick/routes 三通道路由解算／tick/annotate P-s1 席位标注／tick/deliver 投递底座＋M5/B5 跃迁；④⑤⑥ 通道投递体与共享局部紧耦合＝限闸留守；R2 源码锚留守面不受影响；桥 v1.2.1，280/280 绿）；③面板 `derive.js` 1137→45 门面＋六件抽模块（core/intent/task-tree/assertions/court/snapshot-core，公共出口面原名单保全——snapshot.js 与双测试卷零改动；面板 v0.13.4，369/369 绿）。复核：t-0443 御史死位降格 L0-self 派方深检代偿（diff 面/逐名对照/消费方/全矩阵四证全过）；②③ step-e275 headless 复核单在飞（t-0447）。另判读记：面板 client.js（2588）**限闸不拆**——ModuleLoader 单文件闭包装载机制边界＝文件边界（cordis.patch 整文件挂载／client.test 自证非 ESM／无构建步三证据），强拆＝改宿主契约非行为零变化。
 - **拆分步 7（957fbe1）**：bus.ts 三段基线 3436（立项）→3523（开工）→1443（窗二）→1141（步 7 后，wc -l 口径；-67.6%＝3523→1141），scan 四块值守子逻辑抽 bus/maintenance.ts 命令函数（控制流反转三形边界；锚随迁 6 发 from×to 双对齐）；累计 bus/ 15 件。
@@ -43,8 +52,9 @@
 
 ### Fixed
 
-- **第三轮新人视角复核收口（2026-12-04）**：①`doctor --check/--full` 增加盘上 `code_hash` 比对，旧上游不再假绿；②台账 payload 判存按 7 日 GC 年龄豁免，超龄缺失不再恒红，新鲜缺失仍报红；③`test-all.mjs` 加入 `tsc --noEmit` 套件并移除 `shell:true`，Windows CI 改为直接跑同一全矩阵，Ubuntu 补变异锚看守；④`acc-16/17` 测试端口改由 `BUS_TEST_PORT_BASE` 派生；⑤活跃文档修正 token 文件、已治 #17、命令形态、模块地图与术语，补 README.md（内部过程卷，不随开源快照）、`tools/README.md`；⑥五个包声明 MIT license，README 平台徽章收敛为 Windows/Linux；⑦门面锚新增冒烟动态计数、活跃文档旧口径、license 与 CLI script 守卫。
+- **第三轮新人视角复核收口（2026-12-04）**：①`doctor --check/--full` 增加盘上 `code_hash` 比对，旧上游不再假绿；②台账 payload 判存按 7 日 GC 年龄豁免，超龄缺失不再恒红，新鲜缺失仍报红；③`test-all.mjs` 加入 `tsc --noEmit` 套件并移除 `shell:true`，Windows CI 改为直接跑同一全矩阵，Ubuntu 补变异锚看守；④`acc-16/17` 测试端口改由 `BUS_TEST_PORT_BASE` 派生；⑤活跃文档修正 token 文件、已治 #17、命令形态、模块地图与术语，补 `docs/README.md`、`tools/README.md`；⑥五个包声明 MIT license，README 平台徽章收敛为 Windows/Linux；⑦门面锚新增冒烟动态计数、活跃文档旧口径、license 与 CLI script 守卫。
 - **第四轮复核收口（2026-12-04）**：①server 测试默认文件级串行（`--test-concurrency=1`），隔离 `acc-17` 源码指纹变异与 `acc-11` shim 指纹读取；全套约 279–306 秒（并行约 187 秒，增加约 2 分钟），单文件调试仍可单跑；②快照门面锚改为随行文档/动态卷数口径，补 `consume-evidence`、`mutation-anchors` 与八份变异锚 JSON 导出，并加「矩阵测试件⊆导出白名单」守卫；③`test-all`/smoke 的 npm 入口优先 `npm_execpath` 并回退两种发行版布局；④外置 payload 持久化 `payload_mtime_ms`，GC 与 doctor 共用 mtime 判据，旧行回退事件时间/GC 摘要；⑤Ubuntu CI 改走 `test-all --platform linux`，删除手抄测试清单；⑥两份主仓索引接入 README/CONTRIBUTING 但不随快照导出，清理指南内部备忘与 macOS 未实测口径；⑦AGENTS 片段补「未改 server 勿自行重启共用总线」纪律，`plans/` 五份旧卷归档 `docs/archive/`。
+- **第五轮优化点全量修复（2026-12-05）**：①`acc-17` 源码变异迁入临时副本，server 测试恢复文件级并发（395/395，约 158 秒）；②shim 错配缓存按 upstream+disk 组合去重并在匹配轮清空，补二次错配回归；③doctor 台账三探针合并为一次扫描；④`test-all` 非 Windows 默认 POSIX profile；⑤CI 新增主仓导出快照全矩阵 job；⑥README／验收索引移除运行时用例数硬编码，哨兵改为矩阵入口＋server 后各一次。
 - **外审判读·门面一致性修正批（2026-12-04 外部审查报告转呈判读，P0「文档说的和实际不一样」五面清）**：①Node 版本口径两处（IDE 接入指南 §0／项目介绍 §七「Node ≥20」→「≥ 22.5」，单真源＝server engines）；②根 README 目录表＋开发者构建两处矩阵计数半改（acc-1~59／50 卷→acc-1~63／54 卷；现状段 :217 早已对＝同卷半改态）；③「五套件」→「22 套件矩阵」两处（CONTRIBUTING 一键全矩阵注释＋test-all.mjs 头注）；④CHANGELOG 两处冒烟计数誊写错 13/13→12/12（脚本现行 12 步实跑复核＋同批提交 0253607 自证）；⑤AGENTS.md 注入机制备忘前提过时（「本工作区无 .git」→有 .git，projectRoot＝仓库根，结论不变）。复核面：tests/ 对 README/CHANGELOG/acc-1~ 串零锚（改前 grep）＋死链扫描绿＋acc-11 双卷单跑绿（7/7＋6/6）。外审同报告「bus restart 指引误导」判误读不采纳：shim 文案已分场景（连不上＝bus up，shim.mjs:243；码不一致＝bus restart，:308/:318；tools.ts:52 明令该语义为可调试性投资不动）。
 - **挂账清偿批·二类三小件＋三类 --since（2026-12-04 常政旨「二类三类开工」）**：①store.ts `HooksLog.rotateIfDue` 轮转权 marker `openSync(wx)` 句柄用毕不闭（2026-12-03 清创批挂账销账）——改 `closeSync(openSync(…))`，wx 的存在性检查即全部目的；②`bus log --since` 由「已声明未实现、传了静默无效」改为真实现——接受 ISO 8601 或相对时长（30m/2h/1d），事件/归档段/台账三面统一过滤，解析败显式报错 exit 2（静默丢参比报错危险）；③`tsconfig` 开 `noUnusedParameters`（与 noUnusedLocals 同口径收口）——暴露面仅 2 发（`toPublicTask`/`bindWithPortChoice` 签名保留、参数改 `_` 前缀豁免，零调用点变化）；④`bus.ts` 两处 crashPoint 旧名注释清（字段真名 crashAfterEvent）；⑤验收 README 表行合计欠账补滚（5984f5a 滚了头注三口径但 acc-62 表行停 6／合计停 397——本批 10 例／头注 401・357・380／根 README 380 一次滚齐）＋**Unreleased 段三块重复粘贴清除**（Added 尾 13 条／Fixed 8 条／Docs 4 条在 Changed 段后整块重复一遍——5984f5a 受控重做只验段头数未验内容重复，diff 逐字节比对后删净，Keep a Changelog 六段各一次达成）。
 
@@ -66,9 +76,9 @@
 - lessons.md §19~§23：告警预算第四犯／死链实存课／投单三课（intent 认领前不可见·盯单第四查·第六层锚课）／消费方全景课／运维四课（npm restart 空转·VALIDATION_ERROR 对账·NTFS ADS·中文提交经文件）。
 - 御史研读卷（t-0373 产物）＋L1 检单卷 t-0390/t-0391/t-0396 入库。
 
-## [0.1.0] - 2026-11-28（首个基线版）
+### 2026-11-28（首个基线版，未发布）
 
-### Added（2026-11-28 两闸机器闸七轮收官＋Mimo 报事面＋用户向通道指南新卷）
+#### Added（2026-11-28 两闸机器闸七轮收官＋Mimo 报事面＋用户向通道指南新卷）
 
 - **敏感门＋复核闸「两闸」七轮全闭环（御批立项；v4→v4.1→v4.2→v4.3→v4.4→v4.5，每轮左相 L1 复检，P2 计数 5→3→2→1→0 渐进收敛）**：
   - **敏感门 v4**（sensitiveGateHitOf）：bus_delegate 建单与总线代建链单（spawnChainLink）同闸；扫描面（intent＋acceptance 拼接）与豁免面分离；豁免须完整文法 `[御批:已准 yyyy-MM-dd]`（裸标记/描述性提及/acceptance 塞标记不豁免，四逃逸全堵）；链单被拦不建并留 scoped 告警＋链主停滞告警，撤链即清场；崩溃窗补建路径须带 payload 兄弟字段（防重启绕闸）。
@@ -79,13 +89,13 @@
 - **用户向新卷《IDE自动接单与唤醒通道指南》**：三形态选型（纯拉/值守器/宿主原生直投）＋bus-watch 值守器定制＋逐 IDE 直投通道（OpenCode api／MiniMax Code sidecar／MiMo agent-gateway／codex queue）＋反向报事＋通道对照与排障速查；README 文档导航/目录布局联动更新。
 - IDE 接入实录第 81/82 轮：mcode/mimo 唤醒面终态、坑 15~18、MiMo 默认会话设置路径。
 
-### Added（2026-11-28 值守器五席成线：mimo 席接入与 gateway 注入态）
+#### Added（2026-11-28 值守器五席成线：mimo 席接入与 gateway 注入态）
 
 - **bus-watch 第五席 mimo（Xiaomi MiMo Desktop）**：宿主首日考据定谳（deep link xiaomi-mimo://、真身 mjs 明文在 %APPDATA%/Xiaomi MiMo/runtime-res/）；正门＝官方 agent-gateway（{port,token,pid}，应用重启 port/token 变，每次重读）：POST /v1/talk（contact_id 定向，sync/async）＋contacts/reply/event/hook 四端点。**池占用 sid 与 gateway contact_id 同体系**——discover 池 sid 即投递地址，精确路由。
 - mcode 席三态投递链收官：诊断 sidecar HTTP 首选（三环境变量门控，manifest 落盘退出自动清理）→CDP 留位→拍窗兜底（回落必留痕）；实弹 t-0320 全自动 21 秒闭环零触碰。
 - 器侧收尾：discoverMcode→discoverPoolSeat 改名去宿主化（mimo 共用）＋SEATS 注释对齐＋错误文案通用化。
 
-### Added（2026-11-27 双向闸机器化立项＋章程 v1.11＋mcode 席位线＋工程教训册补欠账）
+#### Added（2026-11-27 双向闸机器化立项＋章程 v1.11＋mcode 席位线＋工程教训册补欠账）
 
 - **复核标记↔review_tier 双向闸（4990e40→7f24f77，两闸机器化起点；t-0282→t-0318 二犯课机器化）**：intent 带 [复核:L*] 而缺 review_tier 字段→建单拒＋回显正确带法；字段有而缺标记→软提醒聚合；御批出口 [御批:已准] 与敏感门同款；第三通道封堵（acceptance 拼接同扫）；链复核单继承 reviewer.tier（payload 双写防重建面覆盖）。
 - **章程 v1.11 §2 最高人事权**：常政拥有一切席位（全局编制席＋项目池席）切换的最高控制权，机器占用护栏不构成对常政明旨的阻却；执行两档＝占用方挂印（首选）/令清席（备份→移除→回执附路径）；agent 未经明旨不得动他席占位。
@@ -93,12 +103,12 @@
 - **lessons.md 补 §15~18 欠账**（常政结构性裁示：工程教训一律落本册随仓库旅行，个人记忆只存状态）：派检单必带 review_tier 字段／判据数据源先 dump 真结构／外部应用通道考据技法／Windows shell 转义坑族。
 - 挑件清账批收尾（御裁「撤场景①」：workspace 存在性判据回归纪律层＋池孤儿污染调序修）；桥降噪（kimi 通道同批 N≥2 合并注入，瞬态失败整批补投）；codex Stop-hook 乙案＋ledger-stats [K] 席位成本月报两拟案实施落地（候触发形态）；CONTRIBUTING 补 worktree「谁开谁收」句。
 
-### Added（2026-11-26 codex 投单可达性预检器侧化，常政令「先做 codex 预检器侧化」）
+#### Added（2026-11-26 codex 投单可达性预检器侧化，常政令「先做 codex 预检器侧化」）
 
 - **bus-watch codex kind 增 assertCodexReachable()**（t-0291 教训器侧化）：daemon/桌面端全关时 queue 消息躺队列永不消费（投了白投，单饿死）——discoverCodex 前置进程探活（tasklist IMAGENAME eq codex* 通配，daemon/桌面端/伴生进程任一存活即物理可达），全关 → throw codex-daemon-down → 席级失败降噪（连续 ≥10 轮只写 debug.log），任一进程起来后 pending 自动补投（游标不丢单——与 kimi 心跳判活同语义）。正负双向验证：现役 codex* 四进程放行✓／无进程 throw 分支✓。挂账清一件。
 
 
-### Added（2026-11-26 codex 席补验绿＋御史 P2×2 吸收，常政令「把这两个都完成」）
+#### Added（2026-11-26 codex 席补验绿＋御史 P2×2 吸收，常政令「把这两个都完成」）
 
 - **codex 席补验绿（t-0293，桌面端在线）**：daemon 推送→认领后 20s 收尾→产物三行齐——直白文案（「收到本单并办理＝验证本身」）一次通过，对比歧义版（t-0291）卡死，文案教训双向验证。三席换防全绿收官：kimi 58s／opencode 84s／codex 补验通过。
 - **P2-1 pid 锁 EPERM 区分**（bus-watch acquirePidLock）：EPERM＝存在但无权探→保守拒双开；ESRCH/ENOENT＝已死→接管（实弹难造，逻辑分支级）。
@@ -106,85 +116,85 @@
 - 总管换版新码常驻（pid 26600，心跳 roundFails=0）。P2-2 名实已于 cdd2232 检收轮当场修毕销账——御史 P2×3 全清。
 
 
-### Added（2026-11-26 值守器合并：bus-watch 单进程多席总管，御批「准→双评→汇集→动手」全流程）
+#### Added（2026-11-26 值守器合并：bus-watch 单进程多席总管，御批「准→双评→汇集→动手」全流程）
 
 - **tools/lib/wake-core.mjs 判读抽库＋tools/bus-watch.mjs 单进程多席总管**（三 wake daemon 合并，双评汇集 §九 v2 硬门全落）：席级 try/catch 隔离（池章京甲 P0）／Promise 化席位表接口（御史 P1，kimi async 特判保全）／心跳文件防静默崩／workspace 字段预留／持久错降噪（≥10 轮只写 debug.log）／--only 逐席换防／dry 对账 diff（总管与旧三器同账同判 mainSeq 逐行一致）／wake-core 保留 import bridge 禁抄源码。**内存实测：单进程 59.1MB vs 旧三器 188MB（省 2/3）**；加席＝席位表加一行＋kind 实现，零新进程。换防实测：kimi t-0290 绿 58s／opencode t-0292 绿 84s／codex t-0291 链路绿（daemon 拉起→认领→progress→模型轮全实锚）办单收尾因右相验证单文案歧义未走完撤单（教训：验证单须「收到即验证」式直白；投 codex 单前须确认席可达性——常政纠正「我都没开 codex 你就投递」）。首跑三 bug 速修：principalCursor 传函数未求值（pending 死循环重投——御史 P2-3 噪音面实景）/SEATS 引用未定义/discover 二次调用。旧三器退役（横幅＋--watch exit 1 拒绝防双投，单次/dry 保留）；start-daemons.mjs 两件化（幂等实测）。CUE 模板顺手收口常政「看不懂」反馈：自动注入头＋④收尾大白话总结要求。
 
 
-### Added（2026-11-26 值守圈开机自启，御批「准」）
+#### Added（2026-11-26 值守圈开机自启，御批「准」）
 
 - **tools/start-daemons.mjs＋用户启动文件夹 VBS**：登录自动恢复值守圈四件（bus server restart＋codex/opencode/kimi 三 wake daemon）。幂等双保险（bus.lock 单例＋器 pid 锁）实测三器全拒双开原 daemon 续当值；bus restart 两轮实测指纹一致（现役 pid 23632）。schtasks ONLOGON 需管理员（拒绝访问实锚）→落用户级 Startup VBS（静默无闪窗）。VBS 含本机绝对路径（实例数据，开源快照不随行）；start-daemons.mjs 通用随仓。
 
 
-### Added（2026-11-26 接印换会话防线：checkin sid 可疑软警告，御批「都做」）
+#### Added（2026-11-26 接印换会话防线：checkin sid 可疑软警告，御批「都做」）
 
 - **server：CheckinResult 加 warning 字段＋opCheckin 三分支 sid 可疑软警告**（t-0285/0286「窗口不可见」事故根因防线）：①幂等沿用分支未传 session_id→警告「沿用旧值 X，投递将路由到旧会话」②传了同值→警告「旧值抄写错误（本案根因），请核对当前会话 id」③新条目与被顶替条目 sid 相同→同款警告。软提示不拒单（server 无调用者真会话真据，硬拒误伤合法同会话重点卯）。实测：同 sid 重复点卯警告如期出现（t-0285/0286 根因措辞入文案）。server 测试 270/270 绿（tsc 5 error 均既有基线，改动区零新增）；bus restart pid=23768 code_hash=7f8ccee15edb。**同轮实锚御史已重新点卯生效：duty 御史条目 tag=session-tag-demo、sid=session_dbfd3239（常政现役窗口）**——tag 顶替而 sid 抄旧值即本案事故形态实录（御史 11:54 点卯 tag 顶替成功但 sid 沿用旧值，daemon 推送全进老会话 56b4e98a，现役窗口零痕迹）。
 - **器侧：kimi-wake 推送成功输出增排查提示句**——「若御史窗口未见动静，先核对 duty sid 是否现役会话」（事故排查第一项固化到出口文案）。
 
 
-### Added（2026-11-26 kimi-wake 器落地：御史唤醒脱离 dsh，三 daemon 圈成型，御批「建」）
+#### Added（2026-11-26 kimi-wake 器落地：御史唤醒脱离 dsh，三 daemon 圈成型，御批「建」）
 
 - **新工具 tools/kimi-wake.mjs（323 行）＋watch daemon 在岗**（pid 12404）：判读骨架与 codex/opencode-wake 同源；会话发现＝duty.json doc.duty 键 × isKimiSessionId 主判（坑 14：normalizeDuty 的 routable 是 dsh 形状口径，御史 session_<uuid> 被误标不合法）；出口零新码——复用桥 wakeKimi（instances 心跳判活＋server.token＋transient 不丢单「绝不抛」）。**实弹 t-0286 全闭环 38s**（daemon 推送→御史认领→三查→verdict=pass，「本单即为推送链实弹铁证」）；pending 重投路径自证（换版窗口御史 P2-3 点名的路径把活单补投成功）。首跑两坑实录：doc.duty 键名适配／routable 误杀；运维坑：Git Bash kill 走 MSYS pid 空间杀不动 Windows daemon，须 taskkill //PID //F。实录卷 §三 kimi 行唤醒面改写＋坑 14＋第 74 轮。三 daemon 圈成型：codex 20556／opencode 22796／kimi 12404——四 IDE 全自动唤醒（zcode Stop-hook＋三器），桥降级冗余通道。
 
 
-### Checked（2026-11-26 御史 L2 检收 cdd2232【准】verdict=pass）
+#### Checked（2026-11-26 御史 L2 检收 cdd2232【准】verdict=pass）
 
 - **t-0284 检收全程 107s**（claim 74s）：P0×0 P1×0，附 P2×3 择期入待办——①pid 锁 process.kill EPERM 应区分「存在无权探」与「已死」②watch 失败重试为定间隔非退避（实录卷措辞已当场修正）③pendingWakeSeq 对账不查任务终态。御史实测：退出码与 3aebd1f 逐点等价成立／两 daemon 在岗（pid 20556/22796）／文档四审面一致。检单流程自身三课在卷：检单必带 review_tier（t-0282 被宰相层闸拦）／kimi 假依赖定谳（桥=dsh 宿主插件，kimi 投递本质纯 HTTP 直调 200 实证）／cue 点名单号＋命令式跨 IDE 通用（t-0283 不点名未认领 vs t-0284 点名 74s）。
 
 
-### Added（2026-11-26 两唤醒器 `--watch` 常驻值守：零 token daemon 化，御批「收编」）
+#### Added（2026-11-26 两唤醒器 `--watch` 常驻值守：零 token daemon 化，御批「收编」）
 
 - **codex-wake／opencode-wake 加 `--watch` 模式并 detached 常驻**（常政三问定案：「桥能接 codex/opencode 吗」→判＝能接但工程量是移植＋绑定改造＋分形态＋现役回归，非配置接线；「高频排产消耗 token 吗」→判＝器进程零 token，automation 注入会话才巨耗〔每轮 40–60 万 prompt tokens〕，**daemon 化零耗且 60s 轮询更快**；御批「收编」）。两器同构手术：`runOnce()` 拆分（返回 idle/queued、环境错 throw）＋`--watch` 循环＋**pid 锁防双开**（hook-state/<器>-<agent>.watch.pid，SIGINT/SIGTERM 清理）＋`--interval-sec`（默认 60，下限 15）＋detached 起（node spawn detached＋stdio 落 hook-state/*-watch.log——**勿挂会话后台任务**，殉葬险教训）。单次模式行为与退出码不变（--dry 回归验）＋语法检查过＋dry 无命中各归各位。**实弹双单**：t-0280(codex-demo)＋t-0281(oc-demo) 双 daemon 各自命中各自闭环（时间线见台账与实录卷第 73 轮）。**桥五出口化挂二期**（收编判据：器稳定运行＋秒级刚需），daemon 开机自启策略仍悬。
 
-### Added（2026-11-26 opencode 唤醒器 `opencode-wake.mjs`：dsh/kimi 同款全自动落地）
+#### Added（2026-11-26 opencode 唤醒器 `opencode-wake.mjs`：dsh/kimi 同款全自动落地）
 
 - **opencode 走上 dsh/kimi 同一条路**（常政问「opencode 也不能自动接单？不能走 dsh/kimi 的路子吗？」→判读＝自动唤醒本来就是同架构：**桥判读＋IDE 注入出口**，dsh/kimi 天生自动只因桥先建好，opencode 的 v2 prompt API 探明后建器即齐同款）。**新工具 `tools/opencode-wake.mjs`**：判读骨架与 codex-wake 同源（bridge scan/filter 三重抑制＋游标对账＋首装存量扫描＋cue 带定向单号）；会话发现＝桌面端 v2 CLI `/api/session`×`/api/project` canonical 匹配工作区；注入出口＝`cli api POST /api/session/<id>/prompt`（**无单写者闸**，桌面端窗口开着也全自动）；CLI 版本目录自动发现取最新；spawnSync args 数组直传避 GBK mojibake。**实弹全链零人工**：t-0277 静默实锚（纯拉不通自动唤醒）→t-0278 人工 cue 闭环 70s→**t-0279 器首跑全自动闭环 25s**（dry 命中→注入 msg→claim→progress→产物三行→complete→游标对账复查无命中〔不重投〕）。修一坑：`cli api` 输出可直接是数组开头（`[…]` 非 `{"data":…}`）——JSON 解析取先现 `[`/`{`。实录卷第 72 轮＋坑 12/13＋§三 opencode 行唤醒面改写。`opencode-wake` 排产（并入金丝雀值守或独立 automation）候旨。
 
-### Added（2026-11-26 同类生态调研卷＋opencode v2 唤醒面实弹闭环）
+#### Added（2026-11-26 同类生态调研卷＋opencode v2 唤醒面实弹闭环）
 
 - **多 agent 编排生态调研卷落库**（应常政令「codex 和其它类似项目可学习吸收的点落文档」）：多agent编排生态调研-同类判读与吸收拟案-v1.md（内部过程卷，不随开源快照）——九项目 gh api 当日核验（orca 138k★／paperclip 117k★／ruflo 82k★／vibe-kanban 28k★已自曝 sunsetting／claude-squad 8.9k★等）＋头部五家分家判读＋agy-ext-swarm 精读收录＋**吸收三案候裁**（甲 exec worker 回退〔推荐，业界三头部佐证：orca/vibe-kanban/claude-squad 主形态皆无头 spawn〕／乙 provider 抽象表／丙 exec --json 事件流观测）＋二期灵感五枚（Needs you 聚合队列／外部投单入口／预算治理／stall watchdog 对齐／vibe-kanban executor 源码研读）。
 - **opencode 接入测试（t-0277/0278）→ v2 唤醒面发现并实弹闭环**（同卷 §八）：静默实锚（t-0277 无认领＝纯拉不通）后探出**桌面端 v2 架构自带完整注入通道**——`background service`（实测 127.0.0.1:28894）＋`opencode-cli.exe api` 子命令（自带鉴权）＋`POST /api/session/{id}/prompt`；**t-0278 全自动零人工闭环 70 秒**（claimed cue 后 31s→progress→complete＋产物三行齐，as_tag=池章京甲 过身份闸）。四坑实录：两套 CLI 两套存储（npm 1.18.32 vs 桌面端内置 2.2.0 会话互不可见）／Git Bash MSYS 路径转换毁 API path（`MSYS_NO_PATHCONV=1` 解）／直 curl 得 Authentication required（必须走 api 子命令）／不带 `/api` 前缀回 SPA HTML 不报错。中文 cue 经命令行内联传参一发无损一发 GBK mojibake（机理未查，建器纪律＝payload 走文件禁内联中文；乱码中 ASCII 单号仍被模型读出照办＝容错韧性意外实证）。**意义**：opencode 无单写者闸（service 统一分发，窗口与 CLI 并发共存）——比 codex queue+daemon 更干净，乙案落地时实录卷 §三 opencode 行唤醒面应改写为「v2 service prompt API 正路」；opencode-wake 器未建（codex-wake 骨架可复用）留待御裁后。
 
-### Added（2026-11-26 codex 唤醒面：`codex queue --resume` 正路＋唤醒器 `codex-wake.mjs`，御批方案戊）
+#### Added（2026-11-26 codex 唤醒面：`codex queue --resume` 正路＋唤醒器 `codex-wake.mjs`，御批方案戊）
 
 - **codex 全自动唤醒链打通**（应常政令「发个测试任务看看」→「没反应」→「notify 唤醒面怎么做」→「再找找其它路径」→「开工」）：**真相勘误**——notify 位被 Codex 商店版自带 computer-use.exe 占用**无需解决**：gh api 实锚 openai/codex 另有 Lifecycle Hooks 新系统（`[hooks]` 14 事件＋`ClaudeHooksEngine`＋Stop 事件 stdout→additionalContext 回注〔默认 2500tok spill 到 hook_outputs/〕，本机 codex-cli 0.168.0 已带），与 notify **不同配置位并存**；且存在更直接的官方注入通道 **`codex queue --thread <uuid> --message <cue> --resume`**。**实弹三连**：①queue 消息＝UserMessage 进会话→daemon（`codex remote-control start`）拉起 thread→idle `start_turn_if_idle` 消费→模型调 bus_status 回报「总线状态空闲…检测到 4 条新事件」✓②**单写者闸实锚**：桌面端开窗持 writer 时 CLI resume 被拒（`already has an active writer`），消息仍入队但桌面端 idle 循环现不拉队列——codex 唤醒的分形态收卷与金丝雀同构③**新工具 `tools/codex-wake.mjs`**：判读复用桥 scan/filter 三重抑制（S1 自产/S2 幽灵/S3 定向）＋游标对账＋首装存量扫描（bus-stop-hook 同源纪律：fail-open／只写 hook-state）；thread 自动发现＝扫 `~/.codex/sessions` rollout 头 `session_meta.cwd` 匹配工作区——两坑在案（meta 首行可达数十 KB，4096 字节截断 JSON.parse 全跳过→改 64KB＋正则抽键；JSON 转义 `\\` 双写须先还原否则路径永不相等）；queue 出口直调 node+codex.js 实体（Windows spawn `codex` ENOENT＝shim 是 .cmd）。**试转定职三纪律全绿**（池章京乙点卯／t-0272 认领-progress-产物-result_ref-complete）。**全自动零触碰闭环终验通过**（t-0276）：投单 133s 后 daemon 会话自动认领→progress→写产物→complete（trial-codex-wake.md「全自动链终验讫 09:48:59」）——链路＝codex-wake 命中→queue --resume→daemon 拉起→模型按 cue 定向单号 bus_claim（config `default_tools_approval_mode="approve"` 解审批闸：实锚「认领定向单时工具要求审批，当前审批策略为 never」）。中间迭代实锚：cue 无单号时模型照章止步「未返回定向新事件…暂无法判断」＝判读正确、信息不足——治法＝命中单 task_id 直接写进 cue（游标携 pendingTasks 重投）。**待办移交**：hooks `[hooks]` Stop 段二期（回合间插单）；桌面端 writer 让位形态；daemon 开机自启策略。
 
-### Changed（2026-11-26 文档规范批：README 重写＋过程卷归档，按开源标准规范项目）
+#### Changed（2026-11-26 文档规范批：README 重写＋过程卷归档，按开源标准规范项目）
 
 - **README 全量重写**：修内部自相矛盾两处（目录布局「10 工具」vs 当前状态「11 工具」、「acc-1~40」vs「acc-1~47」——现锚定 **11 工具／acc-1~acc-49（39 卷）**）；「当前状态」从 2026-11-24 刷新到 2026-11-26（补 lease_table／金丝雀送达判据适配／九 IDE 接入成卷／文档三层规范）；文档导航从 7 行扩到全量 11 现役卷＋根目录标准件 5 件＋archive 说明；新用户入口链入 IDE 接入指南-新用户快速上手（d875f80）与 IDE 接入实录-九IDE形状与流程；快速上手补「总线不用手动启动（shim 自动拉起）」与 doctor 体检步；唤醒体系节补金丝雀守夜与送达判据一句话。
 - **过程卷归档**：docs/ 主目录 118 份收敛为**现役 11 卷＋sop/**，其余 **107 份过程卷＋e2-答卷子目录（37 JSON）git mv 进 docs/archive/**（保历史；归档判据＝使命已完成的检单/复检/回执/堂议/互评/会审/清账/靶单/拟案/提案/实验记录/执行卷/证红记录；现役保留判据＝指南/章程/SOP/接入×2/规格定稿/唤醒总纲/已知限制/ADR/教训册/E2 对比表/开源卷）。零死链：`scan-deadlinks`「docs/ 根→archive/ 双位任一命中即活」＋活文档 markdown 链接仅 3 处需改（README 阶段收尾×2＋面板心跳需求单——已随重写改指 archive）；归档后实扫 **228 处引用全活**。
 - **引用面三处同步**：`tools/export-oss.mjs` INCLUDE_DOCS 删 `政务分级提案-v1`（过程卷不随开源快照——「无例外」原则归档后生效）＋生成模板文案同步；`tools/eval-text.mjs`／`tools/kimi-watch.mjs` 注释指路改 archive 路径。
 
-### Added（2026-11-25 清账批左相件：挂印审计留痕 `duty.released`）
+#### Added（2026-11-25 清账批左相件：挂印审计留痕 `duty.released`）
 
 - **`bus_checkout` 挂印落审计事件**（t-0265 #18，t-0142 时代挂账）：此前 `bus_checkin` 落 `project.activated`（点卯＝激活留痕），而 `opCheckout` 只 `filter` 掉条目——**occupancy 变更在台账里查不到**，只能从 `duty.json` 现值反推，历史即丢。t-0208/0209 复核已定位这是「唯一无痕删除路径」（续卯实验里御史条目无痕消失即走此路）。现补 **`duty.released`** 事件（进 `EVENT_KINDS` 白名单）：payload 最小集 `seat/tag/how/workspace_key`，`how` 区分 `checkout`（全局当值表）与 `checkout-pool`（池 occupancy）**两条路径都落行**——只补一条＝缺口换个位置又活。纪律照抄 `emitActivated`：工作区无法定位不落（不猜）、留痕失败不阻断挂印（fail-open，审计是加法面不能反噬主流程）。acc-48 五测钉契约（白名单／两路径／失败面零审计行／fail-open）＋变异 4 发全红。ops-靶单记录-20261124.md（内部过程卷，不随开源快照）、续卯实验记录-20261124.md（内部过程卷，不随开源快照）、传验回执-续卯修订案修红-t0209.md（内部过程卷，不随开源快照） 三处「挂印无痕」表述同步销账。
 
-### Changed（2026-11-25 清账批左相件：token P2-6 错误文案瘦身）
+#### Changed（2026-11-25 清账批左相件：token P2-6 错误文案瘦身）
 
 - **`wrapError` 主文案 ≤2 行**（t-0265 P2-6）：错误主文案单体常达 130–280 显示列（单条 JSON 一坨长句），每次踩错都付一次满额 prompt 读费。改**拆行不删字**——按既有分隔线「——」拆成「是什么／怎么办」两行；无分隔线但 `details.advice` 在时把 advice 提到第 2 行（指引从 JSON 里挪到正文，更显眼，且 `details` 段不再重复它）。**反目标明令不动**：指引语义是可调试性投资（「修好 config.json 后 bus restart」这类），只许搬位置不许删。`details` 侧长数组截前 3 条＋「另有 N 个未列」计数（P2-6 点名的 `WORKSPACE_AMBIGUOUS.known_workspaces` 场景）。**实测**：全 96 个 `BusError` 站点主文案均 ≤2 行（无例外）；`WORKSPACE_AMBIGUOUS` 5 工作区 587B→483B、7 工作区（zc 实况）630B→444B；全站点字节 **11957→11831B**（净省 126B＝「几乎不省字节，但读起来是两行结构」——这是本单的诚实口径：**目标是行数不是字节**）。acc-49 五测（全量扫站点点数≤2 行／拆行不删字／指引存活／长列表截断＋计数／短列表不截）＋变异 4 发全红。
 
-### Added（2026-11-25 在飞租约诊断视图：E2 EV-09 御批落地面，三席堂议收敛）
+#### Added（2026-11-25 在飞租约诊断视图：E2 EV-09 御批落地面，三席堂议收敛）
 
 - **新工具 `bus_lease_table`（第 11 个，只读）**：查「谁正在持什么」——当前被持租的单列表（四字段 `task_id/status/lease_owner/lease_expires`）。背景＝W1 `bus_claim` 补句「认领前先确认无人在持」（EV-09 御批）后，dsh 一手核验出 `holding` 判据 `t.lease_owner===me`（bus.ts:2916）——**别人的租约在 MCP 面不可见**（唯一出口是报错包），「看板确认」是空指路；本工具补上真实落点。**三席堂议收敛**（意见卷 dbcc654＋左相反馈 481b121，常政准 lease_table 形态）：dsh 原案「骨架档恒附全局在飞表」不采（紧凑 JSON 实测 88–92B/行、台账全量重放历史峰值在飞 5 张、SK 基线 797B 添 457B 即爆门——翻转 D7 最小暴露裁定）；改**查询式**——查了才付预算（返回体不进 acc-35 恒附门）、暴露阶梯（默认只列调用方观测区／`task_id` 单查全局可达／`all_workspaces=true` 跨区全表限编制内席位）、字段白名单 4 个不带 active_files/owner_history/workspace_root、与 delegated_inflight（委派方视角）正交。**限权判据按「编制内席位」实现**（seats.json agent_id 命中）：左相原文「L1-lead 以上」按 review 字面判会在现编制下自拒 zc-demo（bus-zcode review=L0-self＝链主主力）——按限权意图改判，常政可一句话纠偏。`server/src/shim.mjs` schemas 双份同步（P2-a 一致性断言曾真红后修齐）；工具数量断言 5 处 10→11。acc-47 八测（阶梯/单查/限权/白名单/终态不入表/SK 不渗漏）＋变异 2 发全红（worktree 内跑）。
 
-### Changed（2026-11-25 批 F：源码指纹改内容哈希，治「同内容异 mtime」假红）
+#### Changed（2026-11-25 批 F：源码指纹改内容哈希，治「同内容异 mtime」假红）
 
 - **`server/src/codefingerprint.ts` 口径改内容哈希**（御批 2026-11-25，t-0234）：原按 `[bin/]name:mtimeMs:size` 计算，把「内容一字未变、只是 mtime 被改写」的操作（变异还原／`git checkout`／编辑器重存／格式化零变更写／`touch`）一律判成「上游总线代码与磁盘源码不一致」。而**审查者做变异证红是制度要求、其标准收尾（还原）正好触发该假红**——两套纪律结构性冲突（t-0230 §八 三席连环踩中、t-0232 同内容 hash 漂移活例 `efc7e2b0f52d`→`4c91a3fed1a6`）。现改为**逐文件喂 `前缀+名+NUL` 与文件内容**，sha256 取前 12 位：同内容恒同值，只有真改内容才变。**`server/src/shim.mjs` 的 `codeFingerprintLocal()` 双份同步改写**（口径一致性由 acc-17 B1-b 钉死）。**实测代价**：src+bin 14 文件 419KB，全量算 2.18ms（旧 0.37ms，增量 1.9ms）；`CODE_HASH` 是 `http.ts:30` 的 module 常量，**healthz 每请求增量 0ms**，增量只在 shim 每次工具调用（相对一次 MCP 往返数十~数百 ms 可忽略）——**故不设 mtime 快路径**，少一层状态、少一处漂移面。acc-17 相应改写：B1-c「改内容必变／只改 mtime 必不变」、B1-g 行为用例反向（只改 mtime 不拦、改内容才拦、还原后恢复）、**新增 B1-h 复现 t-0230 §八 现场**（变异→还原→指纹回原值）。`docs/lessons.md` §10 同步点明此半截已根治、独立 worktree 纪律不放松。
 
-### Added（2026-11-25 配置严格校验批：外审判读-T3Code 六①修法整批落地）
+#### Added（2026-11-25 配置严格校验批：外审判读-T3Code 六①修法整批落地）
 
 - **config.json 严格校验（六①修法 1/2，acc-46 九测＋变异 5 发全红）**：`loadConfigChecked`——解析失败→端口回落默认＋**总闸按「关」**＋报警（防「静默开」吃掉回滚路径）；布尔族开关（auto_chain/strict_session/resolve_ws_auto/as_tag_infer）写了但类型非法→安全向生效＋点名报警（缺键维持零噪音）；chain_*_ms 非法报警；未知键点名（`_flag_notes` 豁免）。**doctor 同批改**：坏配置不拿默认端口去探（防探到别人家总线报健康——G 案实验坐实的衍生危险面）。**修法 3 同批**：`config_flags` 恒附 DT/SK 双载体（`auto_chain=on strict=off … port=17341` 一眼见现役开关，防「静默开」变「静默关」）；预算门（acc-1-8 验收 4KB/8KB、acc-6-10 验收 7）将此恒附常量单列记账、协议本体照旧把关。附带：bus.ts:910 水合失败告警文案订正（旧文「GC 已回滚停用」与现行「固化摘要后 GC」不符）。
 
-### Added（2026-11-25 回执回捞工具＋三张回捞卷）
+#### Added（2026-11-25 回执回捞工具＋三张回捞卷）
 
 - **tools/recover-receipts.mjs＋0205-回捞.md（内部过程卷，不随开源快照）**：完成回报的载荷超七天被 GC 且删时不留摘要（每小时一轮，`payloadGcAgeMs`）——三张从未入库的回执（t-0199/0203/0205，指针系已清工作树目录）从事件流外置载荷回捞全文成卷（750/1104/1230 字），赶在 12-01 清理期限前；工具幂等、可复用于其余「只活在事件流」的回执。
 
-### Added（2026-11-24 自主链条文生效＋批 1b 自动催办）
+#### Added（2026-11-24 自主链条文生效＋批 1b 自动催办）
 
 - **章程 v1.10 落地＋SKILL 同批落（御批 2026-11-24）**：§2 点卯条款改「不得自动点**新**席＋续卯 server 按持有史认定」（甲 sid 相等即续〔静态注入形态有条件成立〕＋乙 agent 一致＋席位×工作区条目存续〔存量口径：仅新挂印条目可用〕＋残条都对不上即失位）；§2 新增「自主链」条；§5.7 交接规则补 `next` 机器声明句；SKILL :44 链内例外／:45 点卯同步／:40 复核声明。程序链：续卯实验（常政配合宿主重启）→判读→L1 复核【须改】→修红→传验【退回】两处必改→修毕→御批。判读卷 续卯实验记录-20261124.md（内部过程卷，不随开源快照）（甲景 kimi 实测命中但系宿主实现非实验证明；丙「重启即清表」被实测排除；残条真实来源＝关机 checkout 清席）。
 - **自动催办（批 1b，v4 §3.6，acc-45 七测＋变异 12 发）**：链内单未认领 5 分钟（`chain_nudge_timeout_ms`）或断租后未重领 → 总线以 system 名义建催办单（顶层 `nudge:true`，**不带 chain 不继承链豁免**）；三闸 ≤2 次／间隔 ≥3 分钟／忙席顺延（受方持别的租约不催）；**源单被重领或终态自动撤销**（`task.cancelled` 留痕 `nudge_auto_revoked`，countPending 不虚高）；催办单不进 stall_warnings 告警①、过期无回报候选；**断租受方＝原持有者会话**（`last_holder_sid` 清前抄存）＋催办单 ttl 15min（≤2 次不再退化恒 1）＋`nudge_clock_at` 计时基（防降级刷新挤占）。
 
-### Added（2026-11-24 自主链批 1：接续代建＋认领豁免＋时限降级＋急停级联，t-0200）
+#### Added（2026-11-24 自主链批 1：接续代建＋认领豁免＋时限降级＋急停级联，t-0200）
 
 - **自主链（v4 §三/§四 ⑦–㉔）**：`bus_delegate` 新增 `auto_next:true`（**只能设首单**）＋`reviewer:{to,tier}`（开链必填，复核方链主一次声明、全链继承）＋`acceptance:string[]`（≤3 条，原文随单贯穿并声明「裁决只对这几条负责」）；`bus_complete` 新增 `next:{kind:"review"}|{kind:"rework",intent?}`（完成方只声明 kind，不填 to/tier）。
 - **接续单由总线代建**（`finishTerminal` 内，不走 `opDelegate`）：绕开 to-self 闸与并发闸，校验自做；created 行 `agent_id=system`＋`session_tag/session_id` 记链主＋顶层 `chain_owner`（重放顶层优先、payload 兜底、行 agent_id 最后——payload 外置缺失时 delegator 仍可恢复）；顶层 `chain_via:{from,by,by_sid}` 为**退回目标取行**真据。
@@ -196,18 +206,18 @@
 - **崩溃窗口自愈（⑲）**：终态事件 payload 落 `chain_next`，重启重放时按它补建接续单，幂等键 `chain_via.from` 保证只建一张。
 - **验收 acc-44 廿条＋变异 17 发**：⑦–㉔ 逐条覆盖（⑧ 两种退回目标形态各一、⑯ 真台账喂 wake-core `selectCandidates`、⑰ system 行过两侧名册闸、⑳ 终态 stub/快照重载/外置载荷缺失三面）；`tools/mut-acc44.mjs` 逐发证红——**16 发 RED**，MUT-13b 如实留痕 GREEN（只删 `spawnChainLink` 内幂等键调用不红：载入期补建段另有同源锚，判别力在函数本体 MUT-13）。
 
-### Changed（2026-11-24 批 S：stdio shim 去 tsx 外层）
+#### Changed（2026-11-24 批 S：stdio shim 去 tsx 外层）
 
 - **shim 直启 node**（御批排产）：`node <SERVER>/src/shim.mjs` 直启即可——shim.mjs 纯 JS 零 TS import，旧 `node tsx/dist/cli.mjs shim.mjs` 外层写法纯浪费一进程（实测直启单进程 RSS 76.6MB vs tsx 双进程约 107MB，每挂载会话省约 30MB＋0.4s 冷启动）。`server/templates/ide-configs.md` 三宿主命令行同步改直启写法；已部署的旧命令不受影响（tsx 仍兼容）；shim 内部「后台拉起 bus up」保留 tsx（bus.ts 是 TS 必须经 tsx，且那是总线本体单实例非每会话一份）。双验证：`AGENT_BUS_SHIM_NO_SERVE=1` 装载 OK＋stdio initialize 握手正常回包。
 
-### Added（2026-11-24 自主链批 0：裁决字段＋回执机检化，t-0195）
+#### Added（2026-11-24 自主链批 0：裁决字段＋回执机检化，t-0195）
 
 - **裁决字段与拒单矩阵（自主链拟案 v4 §3.2/§3.5 写法一）**：`bus_delegate` 新增 `verdict_required?: boolean`（**默认 false**，显式声明而非意图正则——升级前在途单无此键，完成缺 verdict 不拒，历史断点为零）；`bus_complete` 新增 `verdict: pass|revise|reject`（准/需修订/驳）与 `findings: {level,text,ref?}[]`（≤8 条、每条 ≤120 字，落 DEFAULTS 单一来源）。拒单矩阵：声明单缺 verdict 拒／非声明单带 verdict 拒／值域外拒／准或驳带 P0P1 拒／revise 零发现项拒——**校验先于任何状态改写**，拒单不留半截终态。
 - **回执机检化（v4 §3.5）**：完成摘要不以裁决词打头时，总线拼 `【需修订】P0×0 P1×2 P2×1 <首段或文件名>`——裁决词＋各级计数**紧贴最前**，故台账 80B 截断永远先切尾段（实测模板 50B）。已打头则不改写（容忍 可准/须改/驳回/准奏 等章程语汇变体）。
 - **裁决真据落台账行顶层**：`LedgerRow.verdict`／`findings` 原值随行，不挤 80B 摘要——摘要只承担展示面（可被总线改写），机检（面板/骨架档/外部脚本）读顶层字段。纯加可选字段，不升 SCHEMA_VERSION。
 - **验收 acc-43 八条＋变异七发**：①②③④⑤⑥⑥b⑦ 覆盖七项断言（含两条负锚），`tools/mut-acc43.mjs` 逐发证红——6 发 RED（默认 true 只在 payload 侧才可见，任务字面量侧被 emit 同步重建抹平，如实留痕为 MUT-1a GREEN）。
 
-### Added（2026-11-22~23 冲刺批：会话级身份＋护栏＋唤醒面，38 提交按批归组）
+#### Added（2026-11-22~23 冲刺批：会话级身份＋护栏＋唤醒面，38 提交按批归组）
 
 - **会话级身份（P-s3 全案：拟案→御批→实现四批→L1 检→吸收→复检→条文入章全链）**：身份＝**（封号，agent_id，session_id）三元组**——台账五事件 session_id 强制齐（created=委派方会话/承办行=承办者会话各归各）、同席名双会话冒领闸（claim 定格 holder_sid，易主即 `LEASE_SESSION_MISMATCH`）、to 解析升会话级（to=sid 直达自家池席，跨会话委派现模型可达）、认领会话闸 `CLAIM_SESSION_MISMATCH`（to_sid 在场且领方不等即拒）；章程 §1 增身份三元组条文。四例实弹：台账错置冒领（t-0142）/回报投窗（t-0151）/多角色并占/to-self 误拒（t-0167）。
 - **面板单账本扩全工作区（bus-panel 0.7.6，常政圈选）**：duty 多账独立水位＋他账首见只养水位不投（防全史重放灌噪）＋他账摘要展示面（「他账 KEYuser：定向 N／回报 M」）——多 zcode 会话并存时投递仍锚本会话账。
@@ -215,7 +225,7 @@
 - **停滞告警 stall_warnings（清账批②）＋SKILL v2.14 三惯例**：名下 ready 定向单超 10min 无人认领（三唤醒通道全哑兜底信号）＋租约临期 10min 断租预警，进 Detail/Skeleton 双接口；派单 lease_ms=3600 提醒/御批独立卷留痕/bus_status 见字即办入册。
 - **回报路由直达委派方会话（批二＋P-s3 路由消费）**：wake-core delegationTags 双字段随行 session_id 真据，桥三通道六调用点接线——t-0151 投窗病根（agent_id 级路由分不出全局席与池席）的投递面正解。
 
-### Fixed（2026-11-22~23 冲刺批）
+#### Fixed（2026-11-22~23 冲刺批）
 
 - **A10 二次回收＋GlobalSeq 双号撞车全链治本（常政排产两件）**：event_id 解耦 seq（`e<seq>-<随机尾>`，回退窗口内 seq 复用不再撞车）＋maxRawSeq 高水位同口径扩段＋nextTaskId 分配即落盘（temp+rename+fsync）＋恢复期任务号同口径抬底＋scan 终态铁证守卫（completed/failed/cancelled 在案永不打 expired）——t-0168 二次回收/t-0169 跨工作区双号两案根因链闭合（acc-38/39 变异证红）；1309 哑弹轮勘误＝「429 限流」实为 GLM Coding Plan 订阅过期包装。
 - **payload GC 回滚重裁（常政重裁）**：首版 mtime 7 天 GC 误清 46 个审计真据（payload_ref 是台账永续引用非「写入后不消费的日志」，裁定前提错误如实回滚）→重裁＝固化摘要后 GC（created intent 头 200 字进 payload-digests.jsonl 永不删，水合失败查摘要降级恢复非空 intent）＋告警聚合计数式≤300B 止洪水。
@@ -226,7 +236,7 @@
 - **清零碎＋过程件收拢（2026-11-23 外审线）**：删 _p.mjs 探针残渣与 .agent-bus events.jsonl.bak 幽灵备份（455KB）；检单/回执/复核卷类 38 份 git mv 入 docs/archive（244 份存量，外部引用零死链）。
 - **门面文档二批勘误（2026-11-23 二轮外审线，右相执笔＋左相 L1 检）**：README 四处（「外审通过」改如实两轮口径／「任务零丢失」撤改为实墙登记＋唤醒通道 0.7.5 现役形态／模板路径 server/templates→templates／archive 244 拆解 122＋122）＋本卷 widget「无确认框」勘误＋已知限制 #2 补 lease_ms、#16 值守改按需启停制现役口径＋使用指南六处（§7.6 台账双文件判别 events=kind／ledger=terminal——11-23 盯单空转 1h 根因补课／§6 唤醒链 0.7.5 现役形态＋「无人值守」改实墙边界／§2 §5 表格旧称改现役席名／§9 archive 83→122＋122／§8 补 ledger.jsonl 行）＋lessons 补 11-22~23 五课。
 
-### Added（0.1.0 基线能力面，首发时归入 v0.1.0）
+#### Added（0.1.0 基线能力面，首发时归入 v0.1.0）
 
 - **总线核心（server/）**：MCP Streamable HTTP server（同机单例，默认端口 17341），
   全局编制＋per-workspace 台账＋会话级当值（seal×workspace）；身份铸制 `bus init`
@@ -241,12 +251,12 @@
 - **配套工具**：面板（席位/台账可视化）、导出净化快照（`tools/export-oss.mjs`，
   泄露面扫描门＋三态自证）。
 
-### Fixed
+#### Fixed
 
 - 池占用探活：DSH 形状 conclusive-death 判定，死亡报警只报不清场（桥侧）。
 - 池护栏 sig0 改读后取样：探活 await 窗口内 server 写池不再被旧 doc 覆盖丢更新。
 - server/package.json：`tsx` 从 devDependencies 移入 dependencies——
   `npm install --omit=dev` 安装后 `bus` 命令不再瘫痪。
 
-[Unreleased]: https://example.invalid/compare/v0.1.0...HEAD
-[0.1.0]: https://example.invalid/releases/tag/v0.1.0
+[Unreleased]: https://github.com/wenliang9527/CentralSecretariat/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.1.0

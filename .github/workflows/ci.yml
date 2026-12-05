@@ -1,6 +1,7 @@
 # CI 真源在本仓（t-0345 件一）：本文件为 workflow 真源，tools/export-oss.mjs 导出快照时
 # 「本仓有则原样带过、无则不生成」。Windows 与本地共用 tools/test-all.mjs 全矩阵；
-# Ubuntu 跑同一注册表的 POSIX profile（test-all --platform linux）；core 快照无 plugins/ 时自动 skip。
+# Ubuntu/macOS 跑同一注册表的 POSIX profile（test-all --platform linux/darwin）；core 快照无 plugins/ 时自动 skip。
+# Windows 另跑导出快照全矩阵；快照仓缺 export-oss.mjs 时该条件步骤自动跳过。
 # bus-watch/canary 本体（读真 home）永不上 CI。
 name: ci
 
@@ -27,7 +28,19 @@ jobs:
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
+      - name: 构建 dist 与体验预算
+        run: |
+          npm --prefix server run build
+          node tools/bench-dx.mjs --check
       # Windows 与本地共用同一矩阵，避免 CI 只跑子集造成看守漂移。
+      - name: npm 包安装冒烟（pack→install→bus --help）
+        shell: bash
+        run: |
+          cd server
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/bus-pack-test"
+          npm install --prefix "$RUNNER_TEMP/bus-pack-test" "$RUNNER_TEMP"/agent-bus-*.tgz
+          node "$RUNNER_TEMP/bus-pack-test/node_modules/agent-bus/bin/bus.mjs" --help
       - name: 全矩阵（typecheck＋server＋插件＋文档/变异/门面锚）
         run: node tools/test-all.mjs
 
@@ -44,5 +57,66 @@ jobs:
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
+      - name: 构建 dist 与体验预算
+        run: |
+          npm --prefix server run build
+          node tools/bench-dx.mjs --check
+      - name: npm 包安装冒烟（pack→install→bus --help）
+        shell: bash
+        run: |
+          cd server
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/bus-pack-test"
+          npm install --prefix "$RUNNER_TEMP/bus-pack-test" "$RUNNER_TEMP"/agent-bus-*.tgz
+          node "$RUNNER_TEMP/bus-pack-test/node_modules/agent-bus/bin/bus.mjs" --help
       - name: 同一矩阵 POSIX profile（server 仅 fixtures＋acc-11/58，其余套件与 Windows 同注册表）
         run: node tools/test-all.mjs --platform linux
+
+  macos:
+    # macOS core＋shim＋快照门；宿主桌面注入面仍需对应 macOS 宿主实机验证。
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 26]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: 安装依赖（npm ci，锁 lockfile）
+        working-directory: server
+        run: npm ci
+      - name: 构建 dist 与体验预算
+        run: |
+          npm --prefix server run build
+          node tools/bench-dx.mjs --check
+      - name: macOS POSIX profile（core＋shim）
+        run: node tools/test-all.mjs --platform darwin
+      - name: 导出快照并跑 macOS POSIX profile（仅主仓）
+        if: hashFiles('tools/export-oss.mjs') != ''
+        shell: bash
+        run: |
+          node tools/export-oss.mjs --out "$RUNNER_TEMP/oss-snapshot" --no-git
+          npm ci --prefix "$RUNNER_TEMP/oss-snapshot/server"
+          node "$RUNNER_TEMP/oss-snapshot/tools/test-all.mjs" --platform darwin
+          node "$RUNNER_TEMP/oss-snapshot/tools/test-snapshot-links.mjs"
+
+  snapshot:
+    # 导出闭包回归门：只有主仓有 export-oss.mjs；公开快照仓会原样带过本 workflow，但条件为假直接跳过。
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: 导出快照并跑全矩阵（仅主仓）
+        if: hashFiles('tools/export-oss.mjs') != ''
+        shell: bash
+        run: |
+          node tools/export-oss.mjs --out "$RUNNER_TEMP/oss-snapshot" --no-git
+          npm ci --prefix "$RUNNER_TEMP/oss-snapshot/server"
+          npm --prefix "$RUNNER_TEMP/oss-snapshot/server" run build
+          node "$RUNNER_TEMP/oss-snapshot/tools/bench-dx.mjs" --check
+          node "$RUNNER_TEMP/oss-snapshot/tools/test-all.mjs" --platform all
+          node "$RUNNER_TEMP/oss-snapshot/tools/test-snapshot-links.mjs"

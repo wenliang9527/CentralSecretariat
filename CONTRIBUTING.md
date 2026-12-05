@@ -2,7 +2,7 @@
 
 欢迎参与。本卷讲清三件事：怎么把项目跑起来、改动要走什么纪律、提交前查什么。
 
-主仓文档导航见 README.md（内部过程卷，不随开源快照）（内部卷，不随开源快照）；运维、探针与验证脚本索引见 tools/README.md（内部卷，不随开源快照）。
+主仓文档导航见 [docs/README.md](docs/README.md)；运维、探针与验证脚本索引见 [tools/README.md](tools/README.md)。
 
 ## 环境与首次跑通
 
@@ -58,17 +58,18 @@
 一键全矩阵（含哨兵前置清障）：
 
 ```
-node tools/test-all.mjs          # 24 套件矩阵顺序跑，汇总退出码（含 tsc）
+node tools/test-all.mjs          # 25 套件矩阵顺序跑；Windows 全套，非 Windows 默认 POSIX profile（含 tsc）
 node tools/test-all.mjs --fail-fast   # 首败即停
 ```
 
 根 `package.json` 提供同一批入口的根级别名（转发 server/tools；各包依赖仍需子目录安装）：
-`npm test`（全矩阵）／`npm run typecheck`（tsc --noEmit）／`npm run smoke`／`npm run docs:check`。
+`npm test`（全矩阵）／`npm run test:quick`（日常快验）／`npm run typecheck`（tsc --noEmit）／`npm run smoke`／`npm run docs:check`。
 
-server 测试默认文件级串行（`--test-concurrency=1`）：`acc-17` 会临时改写 `server/src` 做指纹变异，
-`acc-11` 的 shim 实时读取同一源码；并行执行会互染并偶发假红。单文件调试仍可单独运行。
+日常快验用 quick（固定 typecheck／facade／doc-anchors／smoke `--skip-install`，目标 ≤60 秒）；提交/发布用全矩阵。quick 不替代全矩阵，`--related <path>` 仅在存在显式映射时附加验收卷，未配置映射时不猜测、不自动扩面。
 
-server 套件按文件单跑（改哪跑哪，免等全量约 5 分钟；套件口径＝tsx --test 外引 `../tests/`）：
+server 测试默认文件级并发：`acc-17` 的指纹变异只在临时源码副本上进行，不污染 `acc-11` shim 读取的真实 `server/src`。单文件调试仍可单独运行。
+
+server 套件按文件单跑（改哪跑哪，免等全量约 3–5 分钟；套件口径＝tsx --test 外引 `../tests/`）：
 
 ```
 cd server && npx tsx --test ../tests/acceptance/acc-14.delegate-name.test.ts

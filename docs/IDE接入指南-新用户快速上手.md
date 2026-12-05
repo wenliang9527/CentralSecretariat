@@ -1,7 +1,7 @@
 # IDE 接入指南 · 新用户快速上手（各 IDE 的 MCP 配置）
 
 > **面向谁**：拿到本仓库、想让自己的 IDE/agent 接入 agent-bus 总线的新用户。按你用的 IDE 找小节，三步跑通，全程约五分钟。
-> **分工**：本卷只管「接入」（铸身份＋MCP 配置＋验证）；日常怎么委派/认领/点卯见《[总线使用指南-框架与流程图-v1](总线使用指南-框架与流程图-v1.md)》；本项目自用部署的实例记录与历史坑见《IDE接入实录-九IDE形状与流程（内部卷，不随开源快照）》（维护者向，含本机实例数据，新用户不必读）。
+> **分工**：本卷只管「接入」（铸身份＋MCP 配置＋验证）；日常怎么委派/认领/点卯见《[总线使用指南-框架与流程图-v1](总线使用指南-框架与流程图-v1.md)》；本项目自用部署的实例记录与历史坑见《IDE接入实录-九IDE形状与流程（内部引用，不随开源快照）》（维护者向，含本机实例数据，新用户不必读）。
 > 所有 `<SERVER>` 占位＝本仓库 `server/` 目录的**绝对路径**（Windows 建议正斜杠）。
 >
 > **命令形态**：本文 `bus <子命令>` 是简写，展开为 `cd <仓库>/server && npx tsx bin/bus.ts <子命令>`；也可用 `npm run <子命令> -- ...`。`up/init/doctor/restart/down/log/revoke/check-staged/forget/watch-enroll` 均已提供 npm script。
@@ -21,6 +21,19 @@
 
 > **通道二选一**：**stdio shim（推荐）**——IDE 配置里只有命令行没有密钥；**HTTP 直连**——你的 IDE 不支持 stdio 时用，token 会进配置文件（注意保管）。两者可并存。
 
+## §0.1 一键安装（推荐）
+
+```bash
+cd <仓库>/server
+node bin/bus.mjs setup --ide <你的IDE> --workspace <项目根绝对路径> --dry-run
+node bin/bus.mjs setup --ide <你的IDE> --workspace <项目根绝对路径> --yes --with-agents
+```
+
+- 首版支持：`zcode/dsh/kimi/codex/cline/opencode/mcode/mimo/trae/cursor/claude-code`。
+- `minimax`（配置路径冲突）与 `step`（形态未核实）首版显式不支持。
+- `dsh`／`mimo` 输出引导片段，不猜写 YAML／JSONC；其余尽量自动写入并备份。
+- `--with-agents` 才会投放项目根 `AGENTS.md`；已有文件只追加标记段，不覆盖。
+
 ## §1 铸身份（仅 HTTP 直连需要；stdio shim 零 init——首调自铸）
 
 > **stdio shim 通道（推荐）可跳过本节**：shim 首次工具调用会向本机总线 `POST /bootstrap` 自铸身份（幂等复用；tokens.json 明文遗失时自动重铸换 agent_id），`--agent` 用 `bus-<ide>` 惯例名即可，身份落盘后后续会话直接复用。
@@ -31,7 +44,7 @@ npm run init -- --ide codex --name bus-codex     # 以 codex 为例；IDE 名任
 ```
 
 - `--ide` 任意名字可用（未知名自动取前 4 字符小写作 agent_id 前缀）；`--name` 建议固定用 `bus-<ide>` 惯例。
-- 命令输出一段**与你 IDE 同构的配置片段**（含真实 token——stdio 通道用不到它，HTTP 直连才需要贴）；`--write <文件>` 可把片段落盘。
+- 命令输出一段**与你 IDE 同构的配置片段**（含真实 token——stdio 通道用不到它，HTTP 直连才需要贴）；`--write <文件>` 可把片段落盘。日志行默认脱敏；需要截图或 CI 展示时加 `--mask-token`，但 `--write` 始终写完整可用片段。
 - **一个 IDE（或一个工具）一个身份**：多工具共用总线时，每个工具各铸一个（`bus-zcode`/`bus-kimi`/…）——总线按身份记账与路由。
 - `npm run init` 还会提示两件事：把 `server/templates/AGENTS-fragment.md` 标记段抄进项目的 `AGENTS.md`（§4）；新 IDE 的配置路径可补进 doctor 静态路径表（可选）。
 
@@ -106,7 +119,7 @@ headers  = { "Authorization": "Bearer <token>" }   # token 来自 §1 init 输�
 | 2 | 心跳双绿 | 新会话说一句与总线无关的话（如「你好」）→ 回复前出现 `bus_status` 调用**且返回 ok**。**首次调用必须显式传 `workspace_root`**（当前目录绝对路径、正斜杠），否则报「尚无已知工作区」；多工作区不传会报 `WORKSPACE_AMBIGUOUS`（照报错列表选当前目录）——都属正常提示，不是故障 |
 | 3 | 冷启自愈 | 总线没运行时首次调用 → 返回「启动中/请重试」并后台拉起 → 重试成功，之后无需人工干预 |
 
-> **三绿之后第一件事（首次安装总线读一次即可）**：让 agent 把《踩坑速览-新用户必读（内部卷，不随开源快照）》读进上下文（~60 行一行式：现象→解法→详情链接）——前人踩过的坑一次带齐。速览内容是**装机级**知识（总线本身的坑，跨项目通用），**此后接新项目不必重读**——工作区模板不带指针，勿把它挂进 AGENTS.md。
+> **三绿之后第一件事（首次安装总线读一次即可）**：让 agent 把《[踩坑速览-新用户必读](踩坑速览-新用户必读.md)》读进上下文（~60 行一行式：现象→解法→详情链接）——前人踩过的坑一次带齐。速览内容是**装机级**知识（总线本身的坑，跨项目通用），**此后接新项目不必重读**——工作区模板不带指针，勿把它挂进 AGENTS.md。
 
 ## §5 常见问题（按症状查）
 
@@ -127,6 +140,6 @@ headers  = { "Authorization": "Bearer <token>" }   # token 来自 §1 init 输�
 
 - **值守登记与项目退出**（§0 表④的展开）：宿主型席位要值守器自动投单 → `npm run watch-enroll -- ...`（幂等；白名单外的池式席位会显式拒绝＝你这类席位**本就不需要登记**）；项目退出 → `npm run forget -- <路径>`（`--dry-run` 先看，`--force` 显式放行，各清留 .bak）。细节见《[总线使用指南-框架与流程图-v1](总线使用指南-框架与流程图-v1.md)》§4④。
 - 日常操作（委派/认领/点卯/席位/项目分账）→《[总线使用指南-框架与流程图-v1](总线使用指南-框架与流程图-v1.md)》§0 一句话 → §2 身份体系 → §3 上手三步。
-- **想装自动接单/反向报事**（值守器 bus-watch、OpenCode/MiniMax/MiMo/Codex 各自的注入面、把任务结果推给 MiMo）→《IDE自动接单与唤醒通道指南（内部卷，不随开源快照）》。
-- 想知道每个 IDE 在真实部署里踩过什么坑、本项目的实例身份表 →《IDE接入实录-九IDE形状与流程（内部卷，不随开源快照）》（维护者向）。
+- **想装自动接单/反向报事**（值守器 bus-watch、OpenCode/MiniMax/MiMo/Codex 各自的注入面、把任务结果推给 MiMo）→《[IDE自动接单与唤醒通道指南](IDE自动接单与唤醒通道指南.md)》。
+- 想知道每个 IDE 在真实部署里踩过什么坑、本项目的实例身份表 →《IDE接入实录-九IDE形状与流程（内部引用，不随开源快照）》（维护者向）。
 - AGENTS 标记段原文与 git hook 片段 → `server/templates/`。

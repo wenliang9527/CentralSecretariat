@@ -5,6 +5,8 @@
   "scripts": {
     "typecheck": "npm --prefix server run typecheck",
     "test": "node tools/test-all.mjs",
+    "test:quick": "node tools/test-all.mjs --profile quick",
+    "release:candidate": "node tools/release-candidate.mjs",
     "test:server": "npm --prefix server test",
     "smoke": "node tools/smoke-fresh-install.mjs",
     "docs:check": "node tools/scan-deadlinks.mjs --quiet"

@@ -150,29 +150,35 @@ function escapeRegExp(s: string): string {
 // 配置片段生成（templates/ 同构；bus init 直接输出文本）
 // ---------------------------------------------------------------------------
 
-export function snippetFor(ide: string, name: string, token: string, port: number): string {
+export function maskToken(token: string): string {
+  if (token.length <= 8) return "*".repeat(token.length);
+  return `${token.slice(0, 4)}…${token.slice(-4)}（${token.length} 位）`;
+}
+
+export function snippetFor(ide: string, name: string, token: string, port: number, opts: { maskToken?: boolean } = {}): string {
+  const shown = opts.maskToken ? maskToken(token) : token;
   const url = `http://127.0.0.1:${port}/mcp`;
-  const header = `Authorization: Bearer ${token}`;
+  const header = `Authorization: Bearer ${shown}`;
   switch (ide) {
     case "claude-code":
       return [
         "# 首选 CLI：",
         `#   claude mcp add --scope user --transport http ${name} ${url} --header "${header}"`,
         "# 文件直改（~/.claude.json 建议走 CLI，手改有丢更新竞态）：",
-        JSON.stringify({ mcpServers: { [name]: { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2),
+        JSON.stringify({ mcpServers: { [name]: { type: "http", url, headers: { Authorization: `Bearer ${shown}` } } } }, null, 2),
       ].join("\n");
     case "cursor":
-      return ["// .cursor/mcp.json", JSON.stringify({ mcpServers: { [name]: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)].join("\n");
+      return ["// .cursor/mcp.json", JSON.stringify({ mcpServers: { [name]: { url, headers: { Authorization: `Bearer ${shown}` } } } }, null, 2)].join("\n");
     case "codex":
       return [
         "# ~/.codex/config.toml（尾部追加恒安全；也可 codex mcp add）",
         `[mcp_servers.${name}]`,
         `url = "${url}"`,
-        `http_headers = { "Authorization" = "Bearer ${token}" }`,
+        `http_headers = { "Authorization" = "Bearer ${shown}" }`,
         "# startup_timeout_sec 默认 10s，shim 冷启需显式调大",
       ].join("\n");
     case "minimax":
-      return ["// ~/.minimax/mcp.json（http/streamable-http/sse 均 url+headers）", JSON.stringify({ mcpServers: { [name]: { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)].join("\n");
+      return ["// ~/.minimax/mcp.json（http/streamable-http/sse 均 url+headers）", JSON.stringify({ mcpServers: { [name]: { type: "http", url, headers: { Authorization: `Bearer ${shown}` } } } }, null, 2)].join("\n");
     default:
       return [`# ${ide}：通用 Streamable HTTP 配置`, `url = "${url}"`, `header = "${header}"`].join("\n");
   }

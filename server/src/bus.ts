@@ -220,12 +220,16 @@ export interface StatusArgs {
   as_tag?: string;
   /** 在场投影（2026-12-01 常政批「总线没有标志嘛」）：显式 true 才附全员三态，默认省略＝零预算增量 */
   presence?: boolean;
+  /** SKILL 下发档位：默认 brief，显式 full 取完整条款；每 agent 每版本各一次。 */
+  skill?: "brief" | "full";
   /** 解析层拟案 v2：客户端 cwd（shim 自动附带；server 只读作归属解析提示，非凭证） */
   client_cwd?: string;
 }
 export interface DelegateArgs {
   to: string;
   intent: string;
+  /** 建单便捷预设；不改变状态机与 §8.7 判据。 */
+  preset?: "simple" | "review" | "chain";
   context_ref?: string;
   ttl?: number; // 秒
   parent_id?: string;

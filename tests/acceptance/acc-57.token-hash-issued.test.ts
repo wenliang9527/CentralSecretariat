@@ -13,6 +13,7 @@ import { loadPrincipals, loadTokensFile, saveConfig, SCHEMA_VERSION, writeJsonAt
 import { createRuntime } from "../../server/src/bus.js";
 import { startServer, type StartResult } from "../../server/src/http.js";
 import { checkRuntime, probeServerHealthz } from "../../server/src/doctor.js";
+import { codeFingerprints } from "../../server/src/codefingerprint.js";
 
 function tmpHome(tag: string): { root: string; home: string } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `bus-acc57-${tag}-`));
@@ -169,6 +170,32 @@ test("锚⑥ doctor 指纹比对：上游 code_hash 与盘上不一致时不再�
     const runtime = await checkRuntime(home);
     assert.equal(runtime.healthy, false, `doctor --check 必须与 shim 同判据：${JSON.stringify(runtime)}`);
     assert.match(runtime.message ?? "", /code_hash/);
+  } finally {
+    await new Promise<void>((r) => srv.close(() => r()));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("锚⑦ doctor 指纹分级：src 一致、bin 不一致只黄档不假红", async () => {
+  const { root, home } = tmpHome("g");
+  const disk = codeFingerprints();
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ name: "agent-bus", status: "ready", code_hash: disk.combined, src_hash: disk.src, bin_hash: "bin-mismatch", pid: 1, started_at: new Date().toISOString() }));
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const addr = srv.address();
+    assert.ok(addr && typeof addr === "object");
+    saveConfig(home, addr.port);
+    const full = await probeServerHealthz(home);
+    assert.equal(full.level, "yellow", `bin-only 错配只应黄档：${JSON.stringify(full)}`);
+    assert.match(full.detail, /bin_hash/);
+    const runtime = await checkRuntime(home);
+    assert.equal(runtime.healthy, true, `bin-only 错配不应判 unhealthy：${JSON.stringify(runtime)}`);
+    assert.equal(runtime.src_hash_match, true);
+    assert.equal(runtime.bin_hash_match, false);
+    assert.match(runtime.message ?? "", /bin_hash/);
   } finally {
     await new Promise<void>((r) => srv.close(() => r()));
     fs.rmSync(root, { recursive: true, force: true });

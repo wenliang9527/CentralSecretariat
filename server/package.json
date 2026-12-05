@@ -1,18 +1,31 @@
 {
-  "name": "agent-bus",
+  "name": "@wenliang9527/agent-bus",
   "version": "0.1.0",
   "description": "CentralSecretariat — 多 IDE / 多 Agent 协作总线（MCP Streamable HTTP, 单机单例）",
   "type": "module",
+  "private": true,
   "license": "MIT",
   "engines": {
     "node": ">=22.5"
   },
   "bin": {
-    "bus": "bin/bus.ts"
+    "bus": "bin/bus.mjs"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "templates/",
+    "package.json",
+    "README.md",
+    "dist/"
+  ],
   "scripts": {
     "up": "tsx bin/bus.ts up",
     "init": "tsx bin/bus.ts init",
+    "setup": "node bin/setup.mjs",
+    "status": "tsx bin/bus.ts status",
+    "tasks": "tsx bin/bus.ts tasks",
+    "stats": "tsx bin/bus.ts stats",
     "doctor": "tsx bin/bus.ts doctor",
     "down": "tsx bin/bus.ts down",
     "restart": "tsx bin/bus.ts restart",
@@ -21,9 +34,11 @@
     "check-staged": "tsx bin/bus.ts check-staged",
     "forget": "tsx bin/bus.ts forget",
     "watch-enroll": "tsx bin/bus.ts watch-enroll",
+    "build": "node scripts/build.mjs",
+    "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
     "pretest": "node ../tools/test-orphan-sentinel.mjs --quiet",
-    "test": "tsx --test --test-concurrency=1 ../tests/fixtures/*.test.ts ../tests/acceptance/*.test.ts",
+    "test": "tsx --test ../tests/fixtures/*.test.ts ../tests/acceptance/*.test.ts",
     "test:posix": "tsx --test --test-concurrency=1 ../tests/fixtures/*.test.ts ../tests/acceptance/acc-11.shim.test.ts ../tests/acceptance/acc-58.bootstrap-selfmint.test.ts"
   },
   "dependencies": {
@@ -35,6 +50,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.0"
   }
 }

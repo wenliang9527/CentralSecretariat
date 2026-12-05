@@ -4,12 +4,12 @@ import { parseArgs } from "node:util";
 import process from "node:process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { readJson, loadConfig, loadConfigChecked, loadPrincipals, loadTokensFile, loadWorkspacesFile, readJsonl, readJsonlGz, releaseBusLock, type BusEvent, type BusLockContent, type LedgerRow } from "../src/store.js";
-import { mintPrincipal, snippetFor, writeMarkedSection } from "../src/deploy.js";
+import { maskToken, mintPrincipal, snippetFor, writeMarkedSection } from "../src/deploy.js";
 import { printStaticPaths, checkRuntime, homeOf } from "../src/doctor.js";
 import { normalizeWorkspaceRoot } from "../src/workspace.js";
 import { listPools, poolPathOf } from "../src/pool.js";
+import { cliNodeArgs } from "../src/paths.js";
 
 const VERSION = "0.1.0";
 
@@ -32,6 +32,33 @@ async function main(): Promise<void> {
     case "init":
       cmdInit(home, argv);
       break;
+    case "setup": {
+      const { runSetup } = await import("../src/setup.js");
+      await runSetup(argv.slice(1));
+      break;
+    }
+    case "status": {
+      const { values } = parseArgs({ args: argv.slice(1), options: { workspace: { type: "string" }, agent: { type: "string" }, all: { type: "boolean" }, json: { type: "boolean" } } });
+      const mod = await import("../src/cli-views.js");
+      const view = mod.cliStatusView(home, values.workspace, Boolean(values.all), values.agent);
+      if (values.json) console.log(JSON.stringify(view, null, 2)); else mod.printCliStatus(view);
+      break;
+    }
+    case "tasks": {
+      const { values } = parseArgs({ args: argv.slice(1), options: { workspace: { type: "string" }, agent: { type: "string" }, status: { type: "string" }, all: { type: "boolean" }, json: { type: "boolean" } } });
+      const mod = await import("../src/cli-views.js");
+      if (values.status !== undefined && !mod.isTaskStatus(values.status)) throw new Error(`非法状态：${values.status}`);
+      const view = mod.cliTasksView(home, values.workspace, values.status, values.agent, Boolean(values.all));
+      if (values.json) console.log(JSON.stringify(view, null, 2)); else mod.printCliTasks(view.tasks);
+      break;
+    }
+    case "stats": {
+      const { values } = parseArgs({ args: argv.slice(1), options: { json: { type: "boolean" } } });
+      const mod = await import("../src/cli-views.js");
+      const view = mod.cliStatsView(home);
+      console.log(values.json ? JSON.stringify(view, null, 2) : `工作区=${view.checked_workspaces} 慢认领=${view.slow_claims} 过期=${view.expired} 重启=${view.restarts} median=${view.claim_median_min}m p90=${view.claim_p90_min}m`);
+      break;
+    }
     case "doctor":
       if (argv.includes("--full")) {
         const { runFullDiagnostics, printFullDiagnostics } = await import("../src/doctor.js");
@@ -67,9 +94,16 @@ function printHelp(): void {
   bus up                                  前台启动全局单例（bus.lock 互斥 + healthz）
   bus down                                停止运行中的实例
   bus restart                             重启全局单例（改过 server/src 后必跑——总线不随 IDE 重启）
-  bus init --ide <claude-code|cursor|codex|minimax|...> [--name n] [--write <file>] [--with-seats]
+  bus init --ide <claude-code|cursor|codex|minimax|...> [--name n] [--write <file>] [--with-seats] [--mask-token]
                                           预注册 principal 并输出配置片段（幂等）；--with-seats＝按刚铸身份
                                           生成过 V0–V10 校验的样例编制 ~/.agent-bus/seats.json（已有不覆盖）
+  bus setup --ide <ide> --workspace <绝对路径> [--dry-run] [--yes] [--with-agents]
+                                          一键写 stdio shim 配置、可选投放 AGENTS.md，并用隔离实例验证
+  bus status [--workspace <root>] [--agent <id>] [--all] [--json]
+                                          人类只读观账；不注册工作区、不写台账
+  bus tasks [--workspace <root>] [--status <ready|claimed|working|blocked|completed|failed|cancelled|expired>] [--agent <id>] [--all] [--json]
+                                          只读任务列表；状态枚举与 TaskStatus 一致
+  bus stats [--json]                     只读台账运营指标
   bus doctor [--check] [--full]           静态路径表 / 运行时校验 / --full＝只读全诊断（server·桥·面板·hook·台账，三档输出）
   bus log [--all] [--json] [--workspace <root>] [--since <iso|30m|2h|1d>]
                                           聚合各工作区事件（--all 含归档段与台账）；--since 只显该时刻
@@ -221,10 +255,9 @@ async function cmdDown(home: string): Promise<void> {
 async function cmdRestart(home: string): Promise<void> {
   await cmdDown(home);
   // 前台拉起会阻塞本进程，因此用 detached 子进程（与 shim 的 spawnBusUp 同思路）
-  const busTsPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "bus.ts");
-  const tsxCli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "node_modules", "tsx", "dist", "cli.mjs");
-  if (!fs.existsSync(tsxCli)) {
-    console.error(`[agent-bus] 找不到 tsx（${tsxCli}），无法 restart。请手动 bus down 后 bus up。`);
+  const nodeArgs = cliNodeArgs();
+  if (!fs.existsSync(nodeArgs[0]!)) {
+    console.error(`[agent-bus] 找不到 CLI 启动入口（${nodeArgs[0]}），无法 restart。请手动 bus down 后 bus up。`);
     process.exit(2);
   }
   const { spawn } = await import("node:child_process");
@@ -242,12 +275,12 @@ async function cmdRestart(home: string): Promise<void> {
   // cmd 自开新控制台照样被 WT 接管，8:38 真机复现）。
   const isWin = process.platform === "win32";
   const child = isWin
-    ? spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTsPath, "up"], {
+    ? spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, ...nodeArgs, "up"], {
         stdio: "ignore",
         windowsHide: true,
         env: { ...process.env, AGENT_BUS_HOME: home },
       })
-    : spawn(process.execPath, [tsxCli, busTsPath, "up"], {
+    : spawn(process.execPath, [...nodeArgs, "up"], {
         stdio: "ignore",
         detached: true,
         env: { ...process.env, AGENT_BUS_HOME: home },
@@ -279,7 +312,7 @@ async function cmdRestart(home: string): Promise<void> {
       });
     });
     if (info !== null && info["status"] === "ready") {
-      console.log(`[agent-bus] 已重启：pid=${String(info["pid"])} port=${String(info["port"])} code_hash=${String(info["code_hash"] ?? "unknown")}`);
+      console.log(`[agent-bus] 已重启：pid=${String(info["pid"])} port=${String(info["port"])} code_hash=${String(info["code_hash"] ?? "unknown")} src_hash=${String(info["src_hash"] ?? "unknown")} bin_hash=${String(info["bin_hash"] ?? "unknown")}`);
       return;
     }
   }
@@ -296,10 +329,11 @@ function cmdInit(home: string, argv: string[]): void {
       write: { type: "string" },
       port: { type: "string" },
       "with-seats": { type: "boolean" },
+      "mask-token": { type: "boolean" },
     },
   });
   if (!values.ide) {
-    console.error("用法：bus init --ide <claude-code|cursor|codex|minimax|...> [--name n] [--write <file>] [--with-seats]");
+    console.error("用法：bus init --ide <claude-code|cursor|codex|minimax|...> [--name n] [--write <file>] [--with-seats] [--mask-token]");
     process.exit(2);
   }
   const minted = mintPrincipal({ home, ide: values.ide, name: values.name });
@@ -318,8 +352,10 @@ function cmdInit(home: string, argv: string[]): void {
     // #12 hash-only 复用态：明文只在首次签发打印过，此处无 snippet 可给（Bearer token 缺失）
     console.log(`[agent-bus] 该条目为 hash-only（新签发不落明文）——Bearer token 只在首次 init 的输出里出现过；\n[agent-bus] 若已遗失：删除 principals.json 中该 issued 条目后重新 init 重铸（agent_id 将更换）。`);
   } else {
+    console.log(`[agent-bus] token=${maskToken(minted.token)}`);
     const snippet = snippetFor(values.ide, name, minted.token, port);
-    console.log(snippet);
+    const displaySnippet = values["mask-token"] ? snippetFor(values.ide, name, minted.token, port, { maskToken: true }) : snippet;
+    console.log(displaySnippet);
     if (values.write) {
       try {
         const r = writeMarkedSection(values.write, snippet);
@@ -719,8 +755,7 @@ async function cmdForget(home: string, argv: string[]): Promise<void> {
 
   // ⑤ up 恢复
   console.log(`[forget] [4/4] 总线 up…`);
-  const tsxCli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "node_modules", "tsx", "dist", "cli.mjs");
-  const busTsPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "bus.ts");
+  const nodeArgs = cliNodeArgs();
   const { spawn } = await import("node:child_process");
   // 平台分叉（2026-12-01 跨平台适配，同 shim spawnBusUp）：Windows＝N2-v2 cmd start /b 中间人
   // （压窗＋跨中间父退出存活）；POSIX＝detached（setsid 语义）脱离调用方——cmd.exe 在 POSIX 无
@@ -728,12 +763,12 @@ async function cmdForget(home: string, argv: string[]): Promise<void> {
   // cmd 自开新控制台照样被 WT 接管，8:38 真机复现）。
   const isWin = process.platform === "win32";
   const child = isWin
-    ? spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, tsxCli, busTsPath, "up"], {
+    ? spawn("cmd.exe", ["/c", "start", "/b", "", process.execPath, ...nodeArgs, "up"], {
         stdio: "ignore",
         windowsHide: true,
         env: { ...process.env, AGENT_BUS_HOME: home },
       })
-    : spawn(process.execPath, [tsxCli, busTsPath, "up"], {
+    : spawn(process.execPath, [...nodeArgs, "up"], {
         stdio: "ignore",
         detached: true,
         env: { ...process.env, AGENT_BUS_HOME: home },

@@ -24,11 +24,11 @@ import {
 import { normalizeWorkspaceRoot as wsNormalize } from "./workspace.js";
 import { registerBusTools } from "./tools.js";
 import { bootstrapPrincipal, revokePrincipal } from "./deploy.js";
-import { codeFingerprint } from "./codefingerprint.js";
+import { codeFingerprints } from "./codefingerprint.js";
 
 // 源码指纹（B1/S1）：进程启动时算一次并固定——它标识"这份进程跑的是哪份源码"，
-// 不该随请求变化。放在 module scope 与"状态在 module scope"约束一致（§7.1）。
-const CODE_HASH = codeFingerprint();
+// 不该随请求变化。src 主指纹用于阻断，bin 辅助指纹只提示。
+const CODE_HASHES = codeFingerprints();
 
 // ---------------------------------------------------------------------------
 // module scope 单例状态（SDK 约束 ②）
@@ -200,7 +200,9 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
       json(res, starting ? 503 : 200, {
         name: "agent-bus",
         version: VERSION,
-        code_hash: CODE_HASH,
+        code_hash: CODE_HASHES.combined,
+        src_hash: CODE_HASHES.src,
+        bin_hash: CODE_HASHES.bin,
         schema_version: SCHEMA_VERSION,
         pid: process.pid,
         port: boundPort,

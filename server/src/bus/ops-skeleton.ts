@@ -205,7 +205,7 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
       // SKILL stub 化（orca B 吸收·甲案）：版本变更轮（含首轮）附条款全文，同版本轮零附加——
       // 池 SKILL.md 只留触发头＋工具表，「每会话恒载 16KB」改「每 agent 每版本一次」（token 关切根治）。
       // 独立顶层字段，不进 state_digest（acc-35 DT/SK 预算门口径不变）。
-      ...((skill) => (skill !== undefined ? { skill } : {}))(skillBlockFor(p.agent_id, rt.home)),
+      ...((skill) => (skill !== undefined ? { skill } : {}))(skillBlockFor(p.agent_id, rt.home, args.skill)),
       ...(args.workspace_root !== undefined ? { watch_coverage: watchCoverageOf(rt.home, normalizeWorkspaceRoot(args.workspace_root).key) } : {}),
       ...(args.presence ? { presence: presenceRows() } : {}),
       cursor: globalSeqNow,

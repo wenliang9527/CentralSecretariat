@@ -136,11 +136,14 @@ test("验收 9b：healthz 响应体定死（name/version/pid/port/status）", as
     srv = await startServer({ home });
     const raw = await fetchRaw(18304, "/healthz", "");
     assert.equal(raw.status, 200);
-    const h = JSON.parse(raw.body) as { name: string; version: string; pid: number; port: number; status: string; schema_version: number };
+    const h = JSON.parse(raw.body) as { name: string; version: string; pid: number; port: number; status: string; schema_version: number; code_hash: string; src_hash: string; bin_hash: string };
     assert.equal(h.name, "agent-bus");
     assert.equal(h.status, "ready");
     assert.equal(h.pid, process.pid);
     assert.equal(h.port, 18304);
+    assert.match(h.code_hash, /^[0-9a-f]{12}$/);
+    assert.match(h.src_hash, /^[0-9a-f]{12}$/);
+    assert.match(h.bin_hash, /^[0-9a-f]{12}$/);
   } finally {
     if (srv) await srv.close();
     fs.rmSync(root, { recursive: true, force: true });

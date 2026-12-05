@@ -1,7 +1,7 @@
-<!-- agent-bus skill-body-v3.6.0 ｜ 版本真源（本标记是 server 与池 stub 的唯一版本出处，改条款先改这里） -->
+<!-- agent-bus skill-body-v3.7.0 ｜ 版本真源（本标记是 server 与池 stub 的唯一版本出处，改条款先改这里） -->
 # agent-bus 多 IDE 协作总线(v3.2·政事堂五席制;三省六部=战时休眠;SKILL stub 化正文)
 
-一会话一身份(shim 自动带 `--agent bus-<tool>`);总线没运行时首次调用会后台自动拉起,稍候重试。**首次调用必须显式传 `workspace_root`(当前 cwd 绝对路径,正斜杠)**——不传且尚无已知工作区时报「尚无已知工作区」。本正文由 `bus_status` 按版本下发(每 agent 每版本一次);池内 SKILL.md 只留触发头+工具表+闸指针。
+一会话一身份(shim 自动带 `--agent bus-<tool>`);总线没运行时首次调用会后台自动拉起,稍候重试。**首次调用必须显式传 `workspace_root`(当前 cwd 绝对路径,正斜杠)**——不传且尚无已知工作区时报「尚无已知工作区」。`bus_status` 默认下发 brief，显式 `skill:"full"` 取本正文(每 agent 每版本各一次);池内 SKILL.md 只留触发头+工具表+闸指针。
 
 ## 十一个工具(全部 `bus_` 前缀)
 

@@ -20,7 +20,9 @@ const IS_SNAPSHOT = exists(".agent-bus-snapshot");
 /** 套件数（真源＝test-all.mjs 的 SUITES 注册行：恰好两空格缩进的注册条目）。 */
 function deriveSuiteCount() {
   const src = read("tools/test-all.mjs");
-  const n = (src.match(/^  \{ name: /gm) ?? []).length;
+  const block = src.match(/const SUITES = \[([\s\S]*?)\n\];/)?.[1];
+  assert.ok(block, "test-all.mjs 缺 SUITES 注册表");
+  const n = (block.match(/^  \{ name: /gm) ?? []).length;
   assert.ok(n >= 20, `SUITES 注册行解析异常（${n}）——正则失配先修本测试的派生式，勿改断言`);
   return n;
 }
@@ -72,9 +74,12 @@ test("验收矩阵：卷数与最大卷号派生＝README 门面＋acceptance RE
   assert.ok(!readme.includes("acc-1~acc-59"), "README 仍残留 acc-59 旧计数");
 });
 
-test("server 测试文件级串行：源码指纹变异不得与 shim 指纹读取并行", () => {
+test("server 测试无需文件级串行：acc-17 源码变异隔离在临时副本", () => {
   const script = JSON.parse(read("server/package.json")).scripts.test;
-  assert.match(script, /--test-concurrency=1/, "server test 必须文件级串行：acc-17 临时改写 server/src，acc-11 shim 实时读取同一源码，并行会互染");
+  assert.doesNotMatch(script, /--test-concurrency=1/, "acc-17 已隔离，不应再强制 server 文件级串行");
+  const acc17 = read("tests/acceptance/acc-17.fingerprint.test.ts");
+  assert.ok(acc17.includes("makeTempServer"), "acc-17 必须使用临时源码副本");
+  assert.ok(!acc17.includes('path.join(srcDir, "workspace.ts")'), "acc-17 不得再变异真实 server/src");
 });
 
 test("冒烟计数：文档不硬编码易漂移步数，统一以脚本末行自报为准", () => {
@@ -105,7 +110,7 @@ test("发布元数据：五个包均声明 MIT license", () => {
 
 test("CLI 子命令均有 npm script，文档简写可落地", () => {
   const scripts = JSON.parse(read("server/package.json")).scripts;
-  for (const cmd of ["up", "init", "doctor", "restart", "down", "log", "revoke", "check-staged", "forget", "watch-enroll"]) {
+  for (const cmd of ["up", "init", "setup", "status", "tasks", "stats", "doctor", "restart", "down", "log", "revoke", "check-staged", "forget", "watch-enroll"]) {
     assert.equal(typeof scripts[cmd], "string", `server/package.json 缺 ${cmd} script`);
   }
 });
@@ -123,15 +128,106 @@ test("矩阵测试件全部进入 OSS 导出白名单", () => {
   }
 });
 
+test("P0 安全与 DX 基建：private 兜底＋快照链接门＋验证脚本随行", () => {
+  assert.equal(JSON.parse(read("server/package.json")).private, true, "server/package.json 必须有 private:true 防误 publish");
+  assert.match(read(".github/workflows/ci.yml"), /oss-snapshot\/tools\/test-snapshot-links\.mjs/, "快照 CI 必须跑独立相对链接门");
+  if (!IS_SNAPSHOT) {
+    const exportSrc = read("tools/export-oss.mjs");
+    for (const f of ["tools/test-snapshot-links.mjs", "tools/bench-dx.mjs", "tools/verify-dx.mjs"]) {
+      assert.ok(exportSrc.includes(`"${f}"`), `DX 基建脚本未导出：${f}`);
+    }
+  }
+});
+
+test("新人入口单一口径：零 init＋先 bus_status 后 doctor", () => {
+  const intro = read("docs/项目介绍-一页看懂与快速上手.md");
+  assert.ok(!/bus init[^\n]*自动写 MCP 配置/.test(intro), "项目介绍仍教 bus init 自动写配置");
+  if (!IS_SNAPSHOT) {
+    const readme = read("README.md");
+    assert.ok(readme.indexOf("调用 `bus_status`") < readme.indexOf("npm run doctor -- --check"), "README 应先 bus_status 再 doctor");
+    assert.ok(readme.includes("公开快照仓"), "README 应说明公开快照仓入口");
+  }
+});
+
+test("公开新人卷与两索引进入导出白名单", () => {
+  if (IS_SNAPSHOT) return;
+  const exportSrc = read("tools/export-oss.mjs");
+  for (const f of [
+    "docs/README.md",
+    "docs/项目介绍-一页看懂与快速上手.md",
+    "docs/踩坑速览-新用户必读.md",
+    "docs/IDE自动接单与唤醒通道指南.md",
+    "tools/README.md",
+  ]) assert.ok(exportSrc.includes(`"${f}"`), `公开新人卷未导出：${f}`);
+  assert.ok(read("docs/README.md").includes("快照随行入口"), "docs 索引缺快照随行段");
+  assert.ok(read("tools/README.md").includes("快照随行入口"), "tools 索引缺快照随行段");
+});
+
+test("插件安装器随行且 on-duty 模式名不被误改", () => {
+  if (!IS_SNAPSHOT) assert.ok(read("tools/export-oss.mjs").includes('"tools/install-host-plugin.mjs"'), "插件安装器未导出");
+  const readme = read("plugins/dsh-agent-bus-bridge/README.md");
+  const patch = read("plugins/dsh-agent-bus-bridge/cordis.patch.yml");
+  assert.ok(!/默认[^\n]*on-duty\.json/.test(readme), "桥 README 仍把 on-duty.json 写成默认文件");
+  assert.ok(!/默认[^\n]*on-duty\.json/.test(patch), "桥 patch 仍把 on-duty.json 写成默认文件");
+  assert.ok(read("plugins/dsh-agent-bus-bridge/src/config.js").includes('routeMode: "on-duty"'), "on-duty 模式名必须保留");
+});
+
 test("CI 不手抄套件清单：Ubuntu 走同一 test-all 注册表的 POSIX profile", () => {
   const ci = read(".github/workflows/ci.yml");
   assert.match(ci, /node tools\/test-all\.mjs --platform linux/, "Ubuntu job 应调用 test-all POSIX profile");
   assert.ok(!/npx tsx --test/.test(ci), "CI 不应手抄 tsx 测试清单");
   assert.equal(typeof JSON.parse(read("server/package.json")).scripts["test:posix"], "string", "server 缺 test:posix script");
+  assert.match(read("tools/test-all.mjs"), /process\.platform === "win32" \? "windows" : process\.platform === "darwin" \? "darwin" : "linux"/, "test-all 默认 profile 应按平台选择");
+  assert.match(ci, /^  snapshot:/m, "CI 应有快照矩阵 job");
+  assert.match(ci, /hashFiles\('tools\/export-oss\.mjs'\)/, "快照 job 应在缺导出器的公开快照仓跳过");
+  assert.match(ci, /oss-snapshot\/tools\/test-all\.mjs/, "快照 job 必须真跑快照矩阵");
+  assert.match(ci, /^  macos:/m, "CI 应有 macOS job");
+  assert.match(ci, /--platform darwin/, "macOS job 必须走 darwin profile");
+  assert.match(read("tools/test-all.mjs"), /"darwin"/, "test-all 必须识别 darwin");
+});
+
+test("DX-11 quick profile：根入口＋固定四件＋边界文档", () => {
+  const rootPkg = JSON.parse(read("package.json"));
+  assert.equal(rootPkg.scripts["test:quick"], "node tools/test-all.mjs --profile quick");
+  const src = read("tools/test-all.mjs");
+  assert.match(src, /--profile/, "test-all 必须识别 profile");
+  assert.match(src, /QUICK_SUITES/, "quick 必须从单一注册表派生");
+  assert.match(src, /smoke-fresh-install\.mjs", "--skip-install"/, "quick 必须包含跳过安装的冒烟");
+  const contributing = read("CONTRIBUTING.md");
+  assert.ok(contributing.includes("日常快验用 quick"), "CONTRIBUTING 应说明 quick 边界");
+  assert.ok(contributing.includes("提交/发布用全矩阵"), "CONTRIBUTING 应说明全矩阵门槛");
+});
+
+test("DX-10 构建入口：prepack 构建＋dist 默认＋CI 体验预算", () => {
+  const pkg = JSON.parse(read("server/package.json"));
+  assert.equal(pkg.scripts.build, "node scripts/build.mjs");
+  assert.equal(pkg.scripts.prepack, "npm run build");
+  assert.ok(pkg.devDependencies.esbuild, "esbuild 必须显式声明");
+  assert.ok(read("server/bin/bus.mjs").includes('"dist", "bus.mjs"'), "bin 启动器应优先 dist");
+  assert.match(read(".github/workflows/ci.yml"), /bench-dx\.mjs --check/, "CI 必须运行体验预算门");
+});
+
+test("DX-12 发布候选：手动触发＋确认门＋SBOM／校验和", () => {
+  if (IS_SNAPSHOT) return; // 发布 workflow 只属主仓
+  const wf = read(".github/workflows/release.yml");
+  assert.match(wf, /workflow_dispatch:/, "release 必须手动触发");
+  assert.doesNotMatch(wf, /^on:\s*\[/m, "release 不得随 push 自动发布");
+  assert.match(wf, /dry_run:/, "release 必须默认 dry-run");
+  assert.match(wf, /confirm == 'PUBLISH'/, "真实发布必须显式确认");
+  assert.match(wf, /release-candidate\.mjs/, "release 必须生成候选产物");
+  assert.match(wf, /sbom\.spdx\.json/, "release 必须带 SBOM");
+  assert.match(wf, /SHA256SUMS/, "release 必须带校验和");
+  assert.equal(JSON.parse(read("package.json")).scripts["release:candidate"], "node tools/release-candidate.mjs");
+  assert.ok(read("tools/export-oss.mjs").includes('"tools/release-candidate.mjs"'), "候选脚本必须随快照导出");
 });
 
 test("CHANGELOG 版本标题唯一，Unreleased 只出现一次", () => {
   const headings = [...read("CHANGELOG.md").matchAll(/^## \[([^\]]+)\]/gm)].map((m) => m[1]);
   assert.equal(new Set(headings).size, headings.length, `CHANGELOG 版本标题重复：${headings.join("、")}`);
   assert.equal(headings.filter((h) => h === "Unreleased").length, 1, "CHANGELOG 应恰有一个 Unreleased");
+});
+
+test("运行时用例数不硬编码，避免新增测试后门面漂移", () => {
+  assert.ok(!/套件\s*\d+\s*用例/.test(read("README.md")), "README 不应硬编码 server 运行时用例数");
+  assert.ok(!/运行时总数[^\n]*（\d+，/.test(read("tests/acceptance/README.md")), "acceptance README 不应硬编码运行时用例数");
 });

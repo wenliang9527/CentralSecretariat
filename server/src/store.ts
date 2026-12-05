@@ -644,7 +644,7 @@ export function loadTokensFile(home: string): TokensFile {
 }
 
 export function saveTokensFile(home: string, data: TokensFile): void {
-  writeJsonAtomic(path.join(home, "tokens.json"), data);
+  writeJsonAtomic(path.join(home, "tokens.json"), data, 0o600);
 }
 
 /** sha256(token) hex——与 principals[].token_hash 及 deploy.upsertPrincipal 同口径（bus.ts sha256Local 同形） */

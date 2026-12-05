@@ -23,7 +23,7 @@
 #   mergedTriggerTemplate: 同账 N≥2 条合并时的模板，占位多 {n} {seqFrom} {seqTo} {taskIds}
 #   promptMode:        投递走宿主 prompt 入口的模式，queue（默认）| steer
 #   routeMode:         投递路由来源（v0.5）：on-duty（默认，先读当值表）| config（只用 sessionId）
-#   onDutyPath:        当值表路径，默认 <AGENT_BUS_HOME 或 ~/.agent-bus>/on-duty.json
+#   onDutyPath:        当值表路径，默认 <AGENT_BUS_HOME 或 ~/.agent-bus>/duty.json
 #                      **全局文件、非 per-workspace**；空表或不可用则回落 config.sessionId
 #   selfTestOnMount:   默认 true。挂载时在一次性探针会话上验「投递形状＋是否开轮」，验完即 cancel
 #   selfTestWaitTurnMs: 自检等 turn/start 的上限，默认 8000；0 = 只验形状不等开轮

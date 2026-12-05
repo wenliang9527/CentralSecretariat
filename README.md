@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Node](https://img.shields.io/badge/node-22.5%2B-blue)](https://nodejs.org)
-[![CI](https://github.com/wenliang9527/CentralSecretariat/actions/workflows/ci.yml/badge.svg)](../../actions)
+[![CI](https://github.com/wenliang9527/CentralSecretariat/actions/workflows/ci.yml/badge.svg)](https://github.com/wenliang9527/CentralSecretariat/actions)
 [![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-purple)](https://modelcontextprotocol.io)
 
 *一套全局班子（编制＋身份，装机铸一次）· 按项目分账本（每项目一本台账）· 按会话落当值（点卯写表）· 多宿主自动唤醒（来单即开工）*

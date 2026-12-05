@@ -122,30 +122,34 @@ test("acc-48②：非链单/链终 complete——返回体无 next_task 键（�
 // ② orca B 甲案：skill 块按版本下发
 // ══════════════════════════════════════════════════════════════════════════
 const SKILL_BODY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "server", "templates", "skill-body.md");
+const SKILL_BRIEF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "server", "templates", "skill-brief.md");
 
-test("acc-48③：bus_status skill 块——同版本轮缺席（每 agent 每版本一次）；出现时形状/正文特征齐全", () => {
-  // 模板自证：标记行版本可解析＋正文带工具表特征（server 下发的就是这份）
+test("acc-48③：bus_status skill brief/full——同版本同档位缺席；出现时形状/正文特征齐全", () => {
   const raw = fs.readFileSync(SKILL_BODY, "utf8");
+  const brief = fs.readFileSync(SKILL_BRIEF, "utf8");
   const m = raw.match(/skill-body-v(\d+\.\d+\.\d+)/);
   assert.ok(m, "模板首行带版本标记（版本真源）");
-  assert.match(raw, /bus_lease_table/, "正文含工具表特征串");
-  // 同 agent 连续两调：第二调必无 skill 键（第一调若带＝首发行；不带＝进程内早已发过——两态皆合法，
-  // 「首调必发」由服务进程实弹验证负责，套件内模块态可能已被同进程他文件消费过）
+  assert.match(raw, /bus_lease_table/, "full 正文含工具表特征串");
+  assert.match(brief, /bus_lease_table/, "brief 正文含工具表特征串");
+
   const s1 = env.rt.opStatus(A, { workspace_root: WS() });
   if (s1.skill !== undefined) {
-    assert.equal(s1.skill.version, m[1], "下发版本＝模板标记版本（防双源）");
-    assert.match(s1.skill.body, /skill-body-v/, "body 是模板全文（含标记）");
-    assert.match(s1.skill.body, /bus_lease_table/, "body 含工具表");
+    assert.equal(s1.skill.version, m[1], "brief 版本同源");
+    assert.match(s1.skill.body, /快速条款/, "默认下发 brief");
   }
-  const s2 = env.rt.opStatus(A, { workspace_root: WS() });
-  assert.equal(s2.skill, undefined, "同版本第二轮键整体缺席（token 根治面）");
-  // 另一 agent 首调（若同进程内 B 也未收过）应独立获得——per-agent 记账不串
-  const s3 = env.rt.opStatus(B, { workspace_root: WS() });
-  if (s3.skill !== undefined) {
-    assert.equal(s3.skill.version, m[1], "B 侧版本同源");
-    const s4 = env.rt.opStatus(B, { workspace_root: WS() });
-    assert.equal(s4.skill, undefined, "B 同版本第二轮同样缺席");
+  assert.equal(env.rt.opStatus(A, { workspace_root: WS() }).skill, undefined, "brief 同版本第二轮缺席");
+
+  const f1 = env.rt.opStatus(A, { workspace_root: WS(), skill: "full" });
+  if (f1.skill !== undefined) {
+    assert.equal(f1.skill.version, m[1], "full 版本同源");
+    assert.match(f1.skill.body, /skill-body-v/, "full body 保留版本标记");
+    assert.match(f1.skill.body, /bus_lease_table/, "full body 含工具表");
   }
+  assert.equal(env.rt.opStatus(A, { workspace_root: WS(), skill: "full" }).skill, undefined, "full 同版本第二轮缺席");
+
+  const b1 = env.rt.opStatus(B, { workspace_root: WS() });
+  if (b1.skill !== undefined) assert.equal(b1.skill.version, m[1], "B brief 版本同源");
+  assert.equal(env.rt.opStatus(B, { workspace_root: WS() }).skill, undefined, "B brief 第二轮缺席");
 });
 
 test("acc-48④：skillSeen 持久化（<home>/skill-seen.json，2026-11-28 挂账收口）——盘上账写入＋跨 home（新进程语义）从盘恢复＋跨 home 隔离", () => {

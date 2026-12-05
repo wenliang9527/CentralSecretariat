@@ -1,0 +1,22 @@
+[
+  {
+    "id": "MUT-47-1",
+    "name": "去 all_workspaces 限权闸（编制外也放行全局在飞表）→ ④红",
+    "file": "server/src/bus/ops-duty.ts",
+    "from": "      const bureau = model.state === \"ok\" && model.seats.some((s: NormalizedSeat) => s.agent_id === p.agent_id);",
+    "to": "      const bureau = true;",
+    "expect": [
+      "④"
+    ]
+  },
+  {
+    "id": "MUT-47-2",
+    "name": "白名单破——rowOf 渗漏 workspace_root（第 5 字段）→ ⑤红",
+    "file": "server/src/bus/ops-duty.ts",
+    "from": "      lease_expires: t.lease_expires !== undefined ? new Date(t.lease_expires).toISOString() : \"\",\n    });",
+    "to": "      lease_expires: t.lease_expires !== undefined ? new Date(t.lease_expires).toISOString() : \"\",\n      workspace_root: (t as unknown as { workspace_root?: string }).workspace_root ?? \"\",\n    });",
+    "expect": [
+      "⑤"
+    ]
+  }
+]

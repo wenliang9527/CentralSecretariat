@@ -1,0 +1,72 @@
+[
+  {
+    "id": "MUT-46-1",
+    "name": "去 auto_chain 非布尔显式按关（改删键）→ 字符串 \"false\" 又静默开",
+    "file": "server/src/store/config.ts",
+    "from": "      else cfg[f.key] = f.safe; // auto_chain 显式按关（默认开，删键会重新静默开）",
+    "to": "      else delete cfg[f.key];",
+    "expect": [
+      "②"
+    ]
+  },
+  {
+    "id": "MUT-46-2",
+    "name": "去解析失败按关（总闸回落默认开）→ 多余逗号让回滚落空",
+    "file": "server/src/store/config.ts",
+    "from": "    cfg: { schema_version: SCHEMA_VERSION, port: DEFAULTS.port, auto_chain: false },",
+    "to": "    cfg: { schema_version: SCHEMA_VERSION, port: DEFAULTS.port },",
+    "expect": [
+      "⑥"
+    ]
+  },
+  {
+    "id": "MUT-46-3",
+    "name": "去 DT config_flags 恒附 → 现役开关不可见（修法 3 落空）",
+    "file": "server/src/bus/ops-skeleton.ts",
+    "from": "      config_flags: rt.configFlags, // 六①修法 3：现役开关恒显（DT/SK 双载体）",
+    "to": "",
+    "expect": [
+      "⑨"
+    ]
+  },
+  {
+    "id": "MUT-46-4",
+    "name": "去 SK config_flags 恒附 → 骨架档看不见开关（普通操作面失明）",
+    "file": "server/src/bus/ops-skeleton.ts",
+    "from": "      config_flags: rt.configFlags, // 六①修法 3：现役开关恒显（修法 1 同批——防静默开变静默关）",
+    "to": "",
+    "expect": [
+      "⑨"
+    ]
+  },
+  {
+    "id": "MUT-46-5",
+    "name": "doctor 坏配置不早退 → 拿默认端口去探（探到别人家总线报健康）",
+    "file": "server/src/doctor.ts",
+    "from": "    return { healthy: false, message: `config.json 不可信赖（${cl.warnings[0] ?? \"解析失败\"}）——端口意图值 ${cl.portOnDisk ?? \"未知\"} 未采用；按「坏配置不探默认端口」纪律停探。修好 config.json 后 bus restart` };",
+    "to": "    return { healthy: true, message: `mut` };",
+    "expect": [
+      "⑧"
+    ]
+  },
+  {
+    "id": "MUT-46-6",
+    "name": "静默吞合法布尔 false（L1 检单 §4-2 的 MUT-E 复刻：合法关闸被丢无人知）",
+    "file": "server/src/store/config.ts",
+    "from": "  for (const f of boolFlags) {",
+    "to": "  for (const f of boolFlags) { if (cfg[f.key] === false) delete cfg[f.key];",
+    "expect": [
+      "⑩"
+    ]
+  },
+  {
+    "id": "MUT-46-7",
+    "name": "去 saveConfig 语法错拒绝整写（传验尾款：坏配置被 strangerFallback 冲掉）",
+    "file": "server/src/store/config.ts",
+    "from": "    throw new Error(`config.json 解析失败——saveConfig 拒绝整写（防冲掉用户配置）；修好 config.json 后重试`);",
+    "to": "",
+    "expect": [
+      "⑬"
+    ]
+  }
+]

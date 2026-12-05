@@ -1,0 +1,125 @@
+[
+  {
+    "id": "MUT-45-1",
+    "name": "催办上限失效（每单不限次数）→ 第 3 次仍建",
+    "file": "server/src/bus/maintenance.ts",
+    "from": "          if (nudgedCount < DEFAULTS.chainNudgeMaxPerTask && (nudgedCount === 0 || now - lastAt >= rt.chainNudgeIntervalMs)) {",
+    "to": "          if (true as boolean) {",
+    "expect": [
+      "㉕a"
+    ]
+  },
+  {
+    "id": "MUT-45-2",
+    "name": "忙席判断删掉（受方忙也催）→ 忙席顺延失效",
+    "file": "server/src/bus/maintenance.ts",
+    "from": "            const busyElsewhere = [...ctx.tasks.values()].some((t) => t.task_id !== task.task_id && !isTerminal(t.status) && (t.status === \"claimed\" || t.status === \"working\") && t.lease_owner === task.delegatee);",
+    "to": "            const busyElsewhere = false as boolean;",
+    "expect": [
+      "㉕b"
+    ]
+  },
+  {
+    "id": "MUT-45-3",
+    "name": "撤销面删掉（源单重领/终态后催办单悬空）→ countPending 虚高",
+    "file": "server/src/bus.ts",
+    "from": "          finishTerminal(ctx, t, \"cancelled\", { reason: \"nudge_auto_revoked\", nudge_source: src.task_id, source_status: src.status }, systemPrincipal());",
+    "to": "          void 0;",
+    "expect": [
+      "㉕b"
+    ]
+  },
+  {
+    "id": "MUT-45-4",
+    "name": "告警①不排除催办单（nudge 单也报停滞）→ 受方侧误报",
+    "file": "server/src/bus/ops-skeleton.ts",
+    "from": "        if (t.nudge === true) continue;",
+    "to": "        if (false as boolean) continue;",
+    "expect": [
+      "㉖"
+    ]
+  },
+  {
+    "id": "MUT-45-5",
+    "name": "催办单不给 parent_id（**预期 GREEN·方法论留痕**）——Task 字面量删了但 created 行 payload.parent_id 仍在，applyEvent 重放回填同级（双源同锚，同 MUT-13b 型）",
+    "file": "server/src/bus/maintenance.ts",
+    "from": "                parent_id: task.task_id, // 撤销/溯源面用；非链级联（nudge 单不带 chain，级联按 chain/parent 排除 nudge）",
+    "to": "",
+    "expect": [
+      "㉕b"
+    ],
+    "expectGreen": true
+  },
+  {
+    "id": "MUT-45-6",
+    "name": "㉙ 软告警删掉（复核类措辞缺 verdict_required 不提醒）",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "    nudgeReviewIntentWarning(rt, ctx, task); // ㉙：建单软提醒（复核类措辞缺 verdict_required→reconcile_warnings 记告警不拒单）",
+    "to": "    void 0;",
+    "expect": [
+      "㉙"
+    ]
+  },
+  {
+    "id": "MUT-45-7",
+    "name": "P3 扩锚A：stubOf 只删 chain_stalled 行（保留 chain/chain_via）→ ⑳④ 实断应红",
+    "file": "server/src/store/snapshot.ts",
+    "from": "    ...(t.chain_stalled === true ? { chain_stalled: true } : {}),\n    ...(t.nudge === true ? { nudge: true } : {}),",
+    "to": "    ...(t.nudge === true ? { nudge: true } : {}),",
+    "expect": [
+      "⑳"
+    ],
+    "accFile": "../tests/acceptance/acc-44.auto-chain.test.ts"
+  },
+  {
+    "id": "MUT-45-8",
+    "name": "P3 扩锚B：stubOf 只删 chain/chain_via 两行（保留 chain_stalled）→ ⑳ 主面应红",
+    "file": "server/src/store/snapshot.ts",
+    "from": "    ...(t.chain !== undefined ? { chain: t.chain } : {}),\n    ...(t.chain_via !== undefined ? { chain_via: t.chain_via } : {}),",
+    "to": "",
+    "expect": [
+      "⑳"
+    ],
+    "accFile": "../tests/acceptance/acc-44.auto-chain.test.ts"
+  },
+  {
+    "id": "MUT-45-9",
+    "name": "级联面不排除 nudge（急停源单把催办单一并级联杀掉）→ 撤销面判据被抢",
+    "file": "server/src/bus/ops-task.ts",
+    "from": "        if (t.parent_id === cur.task_id && !isTerminal(t.status) && t.nudge !== true) queue.push(t); // 批 1b：nudge 单不进 parent 级联（终态源自动撤销面管它）",
+    "to": "        if (t.parent_id === cur.task_id && !isTerminal(t.status)) queue.push(t);",
+    "expect": [
+      "㉕b"
+    ]
+  },
+  {
+    "id": "MUT-45-10",
+    "name": "修红单 t-0205·P1-1：告警改回无 [wsKey] 前缀 → visibleWarningsOf 当工作区 key 恒滤掉＝bus_status 永不可见（检单 §一主锚；t-0327 P3-3：v4 合并行改名后原锚 MISS，随更新——覆盖面 acc-45㉙ 端到端断言守）",
+    "file": "server/src/bus/gates.ts",
+    "from": "  const tag = `[${ctx.key}] ${NUDGE_REVIEW_MERGED}`;",
+    "to": "    const tag = `[复核类提醒（㉙＋检级）]`;",
+    "expect": [
+      "㉙"
+    ]
+  },
+  {
+    "id": "MUT-45-11",
+    "name": "修红单 t-0205·P1-2：①c 断租路径删 last_holder_sid 真据（candidateSid 恒 undefined）→ 断租催办 to_sid 恒 undefined（检单 §二主锚）",
+    "file": "server/src/bus/maintenance.ts",
+    "from": "              const brokeLease = claimedNow || task.last_holder_sid !== undefined;\n              const candidateSid = claimedNow",
+    "to": "              const brokeLease = claimedNow || false as boolean;\n                  const candidateSid = claimedNow",
+    "expect": [
+      "㉕c"
+    ]
+  },
+  {
+    "id": "MUT-45-12",
+    "name": "修红单 t-0205·P2-3：①c 计时基回退 last_activity_ms（删 nudge_clock_at 回落）→ 带 to_sid 链单首催被 ①b 刷掉延后（检单 §三 P2-3 主锚，㉕d t+332 红点）",
+    "file": "server/src/bus/maintenance.ts",
+    "from": "      const idleBase = claimedNow ? (task.lease_expires ?? now) : (task.nudge_clock_at ?? task.last_activity_ms);",
+    "to": "      const idleBase = claimedNow ? (task.lease_expires ?? now) : task.last_activity_ms;",
+    "expect": [
+      "㉕d"
+    ]
+  }
+]

@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { setupAccEnv, cleanupAccEnv, T0, type AccEnv } from "./helpers.js";
-import { probeLedgerInvariants, type FullProbe } from "../../server/src/doctor.js";
+import { probeLedgerInvariants, probeLedgers, type FullProbe } from "../../server/src/doctor.js";
 
 let env: AccEnv;
 
@@ -167,4 +167,38 @@ test("acc-40③b：doctor 不变量探针——干净台账四查全零＝绿档
   const probe: FullProbe = probeLedgerInvariants(env.home);
   assert.equal(probe.level, "green", `干净台账应绿：${JSON.stringify(probe)}`);
   assert.match(probe.detail, /四不变量全过/);
+});
+
+test("acc-40③c：doctor 台账抽查——按 payload mtime 判 7 日 GC，事件 ts 新也不假红", async () => {
+  const recentTs = new Date().toISOString();
+  const oldMtime = Date.now() - 8 * 86_400_000;
+  writeInvariantFixture(
+    env.home,
+    JSON.stringify({ event_id: "e-old", seq: 1, ts: recentTs, payload_mtime_ms: oldMtime, kind: "task.created", task_id: "t-old", payload_ref: "events/e-old.json" }),
+  );
+  const probe = await probeLedgers(env.home);
+  assert.notEqual(probe.level, "red", `payload mtime 超 7 日缺失是 GC 设计态，不应恒红：${JSON.stringify(probe)}`);
+});
+
+test("acc-40③d：doctor 台账抽查——按 payload mtime 判 7 日 GC，事件 ts 旧也不假绿", async () => {
+  const oldTs = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  const recentMtime = Date.now() - 60_000;
+  writeInvariantFixture(
+    env.home,
+    JSON.stringify({ event_id: "e-new", seq: 1, ts: oldTs, payload_mtime_ms: recentMtime, kind: "task.created", task_id: "t-new", payload_ref: "events/e-new.json" }),
+  );
+  const probe = await probeLedgers(env.home);
+  assert.equal(probe.level, "red", `payload mtime 新鲜的缺失必须报红：${JSON.stringify(probe)}`);
+  assert.match(probe.detail, /e-new\.json/);
+});
+
+test("acc-40③e：doctor 不变量探针同样按 payload mtime 识别 GC 缺失", () => {
+  const oldMtime = Date.now() - 8 * 86_400_000;
+  writeInvariantFixture(
+    env.home,
+    JSON.stringify({ event_id: "e-old", seq: 1, ts: new Date().toISOString(), payload_mtime_ms: oldMtime, kind: "task.created", task_id: "t-old", payload_ref: "events/e-old.json" }),
+  );
+  const probe = probeLedgerInvariants(env.home);
+  assert.equal(probe.level, "green", `GC 设计态不应计入意图件缺失：${JSON.stringify(probe)}`);
+  assert.match(probe.detail, /意图件缺失 0/);
 });

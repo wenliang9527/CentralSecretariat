@@ -72,6 +72,11 @@ export const DEFAULTS = {
   payloadGcAgeMs: 7 * 86_400_000, // 外置 payload GC（2026-11-23 常政裁定「终态 7 天 GC」）：外置 payload 文件 mtime 超 7 天即清（payload 写入后不再更新，mtime=写入时刻；7 天外的重放/补账面可接受丢失——审计主面在台账行与 artifacts）
 } as const;
 
+/** 外置 payload 的 GC 年龄判据：GC 与 doctor 共用同一 mtime 口径。 */
+export function isPayloadGcExpiredByMtime(mtimeMs: unknown, now = Date.now(), maxAgeMs = DEFAULTS.payloadGcAgeMs): boolean {
+  return typeof mtimeMs === "number" && Number.isFinite(mtimeMs) && now - mtimeMs > maxAgeMs;
+}
+
 // ---------------------------------------------------------------------------
 // 基础文件原语
 // ---------------------------------------------------------------------------

@@ -1,8 +1,7 @@
 # CI 真源在本仓（t-0345 件一）：本文件为 workflow 真源，tools/export-oss.mjs 导出快照时
-# 「本仓有则原样带过、无则不生成」。跨平台安全子集与 tools/test-all.mjs 矩阵同源
-# （门面计数漂移由 facade-consistency 锚看守）；bridge/panel/zcode 面板
-# 为宿主插件套件，core 快照不含 plugins/ 目录——test-all 内建 skip 机制（目录不存在标 skip
-# 可见非 ✘），CI 面不强跑。bus-watch/canary 本体（读真 home）永不上 CI。
+# 「本仓有则原样带过、无则不生成」。Windows 与本地共用 tools/test-all.mjs 全矩阵；
+# Ubuntu 跑同一注册表的 POSIX profile（test-all --platform linux）；core 快照无 plugins/ 时自动 skip。
+# bus-watch/canary 本体（读真 home）永不上 CI。
 name: ci
 
 on: [push, pull_request]
@@ -28,31 +27,9 @@ jobs:
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
-      # 类型门（御史 t-0344 意见：先立于拆分前，之后 bus.ts 拆分每步多一道免费闸）
-      - name: 类型门（tsc --noEmit）
-        working-directory: server
-        run: npx tsc --noEmit
-      # npm ci 锁 lockfile（御史 t-0344 修饰一：Actions 首跑少一类依赖漂移红）
-      - name: server tests（含 ../tests/ 验收面）
-        working-directory: server
-        run: npm test
-      - name: wake-core（唤醒单核）
-        working-directory: packages/wake-core
-        run: npm test
-      - name: canary-wake（唤醒链金丝雀自测，非本体）
-        run: node --test tools/test-canary-wake.mjs
-      - name: mimo-exec（MiMo exec 回落纯函数）
-        run: node --test tools/test-mimo-exec.mjs
-      - name: mimo-posix／mcode-exec（全排 POSIX 形态层纯函数，t-0403 P2-2 挂行）
-        run: node --test tools/test-mimo-posix.mjs tools/test-mcode-exec.mjs
-      - name: import-graph（bus-watch 导入面冒烟——OSS 树残件盲区看守，t-0403 P1 根治）
-        run: node --test tools/test-import-graph.mjs
-      - name: doc-anchors（章程/SKILL 条文在场锚——文档纪律变异面看守，v1.12 拆分纪律）
-        run: node --test tools/test-doc-anchors.mjs
-      - name: facade-consistency（门面数字一致性锚——外审 P0 制度化）
-        run: node --test tools/test-facade-consistency.mjs
-      - name: docs-deadlinks（docs 死链扫描）
-        run: node tools/scan-deadlinks.mjs --quiet
+      # Windows 与本地共用同一矩阵，避免 CI 只跑子集造成看守漂移。
+      - name: 全矩阵（typecheck＋server＋插件＋文档/变异/门面锚）
+        run: node tools/test-all.mjs
 
   crossplatform:
     # Linux 行（2026-12-01 小排落地，常政令；考据卷 26b2cf7 §三：ubuntu runner＝免费 Linux 实机）。
@@ -67,30 +44,5 @@ jobs:
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
-      - name: 类型门（tsc --noEmit）
-        working-directory: server
-        run: npx tsc --noEmit
-      - name: 契约 fixtures＋shim E2E（acc-11 冷启自愈/双实例/即时转发＋acc-58 零 init 自铸）
-        working-directory: server
-        run: npx tsx --test ../tests/fixtures/*.test.ts ../tests/acceptance/acc-11.shim.test.ts ../tests/acceptance/acc-58.bootstrap-selfmint.test.ts
-      - name: wake-core（唤醒单核）
-        working-directory: packages/wake-core
-        run: npm test
-      - name: canary-wake（唤醒链金丝雀自测，非本体）
-        run: node --test tools/test-canary-wake.mjs
-      - name: mimo-exec（MiMo exec 回落纯函数）
-        run: node --test tools/test-mimo-exec.mjs
-      - name: mimo-posix／mcode-exec（全排 POSIX 形态层纯函数，t-0403 P2-2 挂行）
-        run: node --test tools/test-mimo-posix.mjs tools/test-mcode-exec.mjs
-      - name: import-graph（bus-watch 导入面冒烟——OSS 树残件盲区看守，t-0403 P1 根治）
-        run: node --test tools/test-import-graph.mjs
-      - name: doc-anchors（章程/SKILL 条文在场锚——文档纪律变异面看守，v1.12 拆分纪律）
-        run: node --test tools/test-doc-anchors.mjs
-      - name: facade-consistency（门面数字一致性锚——外审 P0 制度化）
-        run: node --test tools/test-facade-consistency.mjs
-      - name: codex-exec（codex exec 备胎纯函数）
-        run: node --test tools/test-codex-exec.mjs
-      - name: watch-seats（值守席位清单）
-        run: node --test tools/test-watch-seats.mjs
-      - name: docs-deadlinks（docs 死链扫描）
-        run: node tools/scan-deadlinks.mjs --quiet
+      - name: 同一矩阵 POSIX profile（server 仅 fixtures＋acc-11/58，其余套件与 Windows 同注册表）
+        run: node tools/test-all.mjs --platform linux

@@ -6,12 +6,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import http from "node:http";
 import { createHash } from "node:crypto";
 import { mintPrincipal } from "../../server/src/deploy.js";
 import { loadPrincipals, loadTokensFile, saveConfig, SCHEMA_VERSION, writeJsonAtomic, type PrincipalsFile } from "../../server/src/store.js";
 import { createRuntime } from "../../server/src/bus.js";
 import { startServer, type StartResult } from "../../server/src/http.js";
-import { checkRuntime } from "../../server/src/doctor.js";
+import { checkRuntime, probeServerHealthz } from "../../server/src/doctor.js";
 
 function tmpHome(tag: string): { root: string; home: string } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `bus-acc57-${tag}-`));
@@ -146,6 +147,30 @@ test("锚⑤ doctor 双读两态：tokens.json 正常→探针照常；明文遗
     void m;
   } finally {
     if (srv) await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("锚⑥ doctor 指纹比对：上游 code_hash 与盘上不一致时不再假绿", async () => {
+  const { root, home } = tmpHome("f");
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ name: "agent-bus", status: "ready", code_hash: "mismatch", pid: 1, started_at: new Date().toISOString() }));
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const addr = srv.address();
+    assert.ok(addr && typeof addr === "object");
+    saveConfig(home, addr.port);
+    const full = await probeServerHealthz(home);
+    assert.equal(full.level, "red", `doctor --full 必须识别旧上游：${JSON.stringify(full)}`);
+    assert.match(full.detail, /code_hash/);
+    assert.match(full.fix ?? "", /restart/);
+    const runtime = await checkRuntime(home);
+    assert.equal(runtime.healthy, false, `doctor --check 必须与 shim 同判据：${JSON.stringify(runtime)}`);
+    assert.match(runtime.message ?? "", /code_hash/);
+  } finally {
+    await new Promise<void>((r) => srv.close(() => r()));
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

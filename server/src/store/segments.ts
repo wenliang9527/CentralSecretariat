@@ -201,8 +201,10 @@ export class EventStream {  readonly dir: string; // <workspace_root>/.agent-bus
         // 外部脚本、LLM 读台账）都要各自记得 replace(/\\/g,"/") 才能读，漏一处就是「载荷静默
         // 不可见」。引用是台账永续字段，口径必须在**写入侧**统一，读侧兼容旧形态。
         const rel = payloadRefOf(ev.event_id);
-        writeJsonAtomic(path.join(this.dir, rel), payload); // 外置 payload（与 artifacts 分目录）
-        out = { ...ev, payload: undefined, payload_ref: rel };
+        const payloadFile = path.join(this.dir, rel);
+        writeJsonAtomic(payloadFile, payload); // 外置 payload（与 artifacts 分目录）
+        const payloadMtimeMs = fs.statSync(payloadFile).mtimeMs;
+        out = { ...ev, payload: undefined, payload_ref: rel, payload_mtime_ms: payloadMtimeMs };
       }
     }
     appendJsonlLine(this.currentFile(), out);

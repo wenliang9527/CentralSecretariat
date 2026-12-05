@@ -1,18 +1,28 @@
 // test-all.mjs — 一键测试矩阵（#2）
 //
-// 顺序跑全部 23 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--skip-sentinel]
+// 顺序跑全部 24 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--skip-sentinel] [--fail-fast] [--platform all|windows|linux]
+// --platform linux 只替换 server 套件为 POSIX 安全子集；套件注册表仍是同一份，CI 不手抄清单。
 // 退出码：任一套件非 0 即非 0（首败即停可用 --fail-fast）。
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveNpmCli } from "./lib/npm-cli.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const npmCli = resolveNpmCli();
 const failFast = process.argv.includes("--fail-fast");
 const skipSentinel = process.argv.includes("--skip-sentinel");
+const platformIdx = process.argv.indexOf("--platform");
+const platform = platformIdx >= 0 ? process.argv[platformIdx + 1] : "all";
+if (!["all", "windows", "linux"].includes(platform)) {
+  console.error(`未知 --platform：${platform ?? "（缺值）"}（all|windows|linux）`);
+  process.exit(2);
+}
 
 const SUITES = [
-  { name: "server（总线核心＋验收测试）", cwd: "server", cmd: "npm", args: ["test"] },
+  { name: "typecheck（TypeScript 类型门）", cwd: "server", cmd: "npm", args: ["run", "typecheck"] },
+  { name: "server（总线核心＋验收测试）", cwd: "server", cmd: "npm", args: ["test"], posixArgs: ["run", "test:posix"] },
   { name: "wake-core（唤醒单核）", cwd: "packages/wake-core", cmd: "npm", args: ["test"] },
   { name: "dsh-agent-bus-bridge（DSH 桥）", cwd: "plugins/dsh-agent-bus-bridge", cmd: "npm", args: ["test"] },
   { name: "dsh-agent-bus-panel（DSH 面板）", cwd: "plugins/dsh-agent-bus-panel", cmd: "npm", args: ["test"] },
@@ -67,8 +77,7 @@ const SUITES = [
   // 「同 agent 两 ws 都有池条目」才咬得住。含结构锚防「复刻与真源码漂移」。
   { name: "pool-ws-scope（池席 ws 判据回归）", cwd: ".", cmd: "node", args: ["--test", "tools/test-pool-ws-scope.mjs"] },
   // docs 卫生套件（外审二轮 D 件·t-0184）：--quiet 供矩阵（只留汇总行）；exit 非零＝有死链。
-  // 注意：本套件红＝docs 引用面真死链（当前 HEAD 14 处＝归档历史卷互引旧卷名，候裁处置），
-  // 与代码测试红性质不同——见红先辨「死链套件」还是「代码套件」再报（与并行撞车纪律同款）。
+  // 注意：本套件红＝docs 引用面真死链，与代码测试红性质不同——见红先辨套件类型再报。
   { name: "docs-deadlinks（docs 死链扫描）", cwd: ".", cmd: "node", args: ["tools/scan-deadlinks.mjs", "--quiet"] },
   // 条文在场锚（2026-12-02 拆分纪律 v1.12 堂议落地件）：章程＋SKILL 双载体的「收单先估」条文
   // 在场——文档纪律的变异面看守（「改章程没同步 SKILL」同型坑），两载体都随 OSS 导出，快照树可跑。
@@ -95,7 +104,12 @@ const TAIL_CAP_BYTES = 2 * 1024 * 1024;
 function runSuite(s) {
   return new Promise((resolve) => {
     const t0 = Date.now();
-    const child = spawn(s.cmd, s.args, { cwd: path.join(ROOT, s.cwd), shell: true });
+    const useNpm = s.cmd === "npm";
+    const args = platform === "linux" && s.posixArgs ? s.posixArgs : s.args;
+    const child = spawn(useNpm ? process.execPath : s.cmd, useNpm ? [npmCli, ...args] : args, {
+      cwd: path.join(ROOT, s.cwd),
+      shell: false,
+    });
     let chunks = [];
     let lines = 0;
     let tailBytes = 0;

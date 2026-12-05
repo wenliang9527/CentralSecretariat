@@ -1,0 +1,75 @@
+[
+  {
+    "id": "MUT-1a",
+    "name": "【方法论】仅改任务字面量默认 true —— 预期 GREEN：emit 同步重建会用 payload 把它抹平（判别力必须在 payload 侧）",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "      ...(args.verdict_required === true ? { verdict_required: true } : {}),\n      // 批 1（v4 §3.3.6）：首单即开链——chain 全字段在这一步定格（root_id=自己的 taskId），",
+    "to": "      verdict_required: true,\n      schema_version: SCHEMA_VERSION,",
+    "expect": [
+      "⑥b",
+      "⑤"
+    ],
+    "expectGreen": true
+  },
+  {
+    "id": "MUT-1b",
+    "name": "verdict_required 默认值改 true（payload 侧——真正的默认 true 缺陷）",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "...(args.verdict_required === true ? { verdict_required: true } : {}), ...(chainCfg !== null ? { chain: chainCfg } : {}) },",
+    "to": "...(args.review_tier !== undefined ? { review_tier: args.review_tier } : {}), verdict_required: true },",
+    "expect": [
+      "⑥b",
+      "⑤"
+    ]
+  },
+  {
+    "id": "MUT-2",
+    "name": "去掉「verdict_required 单缺 verdict 拒」必填闸",
+    "file": "server/src/bus/verdict.ts",
+    "from": "  if (task.verdict_required === true && v === undefined) {",
+    "to": "    if (false as boolean) {",
+    "expect": [
+      "③"
+    ]
+  },
+  {
+    "id": "MUT-3",
+    "name": "去掉 verdict 值域枚举闸",
+    "file": "server/src/bus/verdict.ts",
+    "from": "  if (v !== undefined && v !== \"pass\" && v !== \"revise\" && v !== \"reject\") {",
+    "to": "    if (false as boolean) {",
+    "expect": [
+      "④"
+    ]
+  },
+  {
+    "id": "MUT-4",
+    "name": "去掉「revise 零发现项拒」裁决无据闸",
+    "file": "server/src/bus/verdict.ts",
+    "from": "  if (v === \"revise\" && (fnd === undefined || fnd.length === 0)) {",
+    "to": "    if (false as boolean) {",
+    "expect": [
+      "④"
+    ]
+  },
+  {
+    "id": "MUT-5",
+    "name": "回执拼装顺序反转（裁决头挪到尾部 → 80B 截断把它切掉）",
+    "file": "server/src/bus/verdict.ts",
+    "from": "  return tail === \"\" ? head : `${head} ${tail}`;",
+    "to": "    return tail === \"\" ? head : `${tail} ${head}`;",
+    "expect": [
+      "②"
+    ]
+  },
+  {
+    "id": "MUT-6",
+    "name": "裁决真据不落台账顶层（⑥ 的反锚作用点）",
+    "file": "server/src/bus/ops-task.ts",
+    "from": "...(args.verdict !== undefined ? { verdict: args.verdict } : {}), ...(args.findings !== undefined ? { findings: args.findings } : {}), ",
+    "to": "",
+    "expect": [
+      "⑥"
+    ]
+  }
+]

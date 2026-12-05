@@ -1,6 +1,6 @@
-# 验收矩阵索引（acc-1~63 · 54 卷）
+# 验收矩阵索引（acc-1~acc-63；卷数以本目录 .test.ts 文件为准）
 
-> 机器生成（单丙 乙4，2026-12-03；acc-61 行随甲案批补，acc-62 行随派单守卫批补 2026-12-04 两级升＋在飞前置＋三级 bridge_stale 同日，acc-63 行随 SECURITY 件批补同日）：每卷＝一个验收主题。用例数＝**静态粗计**（`grep -rc "test(" tests/acceptance/*.test.ts`，2026-12-04 SECURITY 件批重算＝409（宽松 grep **按行计**——一行多个 test( 只算 1；本行式子为准；严格 ^s*test( 口径 365 并存注明——两口径天然不等勿互改）；表列合计与静态粗计天然不等＝描述行 grep 误计，勿互改）——**运行时总数以 `server npm test` 汇总为准**（388，2026-12-04 实测；静态数与运行时数天然不等＝helpers/注参形态差异，勿再互改）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
+> 机器生成（单丙 乙4，2026-12-03；acc-61 行随甲案批补，acc-62 行随派单守卫批补 2026-12-04 两级升＋在飞前置＋三级 bridge_stale 同日，acc-63 行随 SECURITY 件批补同日）：每卷＝一个验收主题。用例数＝**静态粗计**（`grep -rc "test(" tests/acceptance/*.test.ts`，2026-12-04 第四轮复核重算，12-05 t-0441 三锚随卷＝416（宽松 grep **按行计**——一行多个 test( 只算 1；本行式子为准；严格 ^s*test( 口径 372 并存注明——两口径天然不等勿互改）；表列合计与静态粗计天然不等＝描述行 grep 误计，勿互改）——**运行时总数以 `server npm test` 汇总为准**（392，2026-12-04 实测；静态数与运行时数天然不等＝helpers/注参形态差异，勿再互改）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
 
 | 卷 | 首个用例主题 | 用例数 |
 |---|---|---|
@@ -33,7 +33,7 @@
 | [`acc-37.delegate-by-sid.test.ts`](acc-37.delegate-by-sid.test.ts) | P-s3-c2：to=session_id 跨会话委派自家池席成功（同 agent_id 不同会话——t-0167 误拒… | 7 |
 | [`acc-38.global-seq-persist.test.ts`](acc-38.global-seq-persist.test.ts) | acc-38①：nextTaskId 分配即落盘且连发逐次落盘——真实 restart 后不重发旧号（t-0169 双号… | 3 |
 | [`acc-39.event-id-decouple.test.ts`](acc-39.event-id-decouple.test.ts) | acc-39①：event_id 解耦 seq——回退窗口内 seq 复用不再撞车（t-0168 e1133 双行吞行根… | 2 |
-| [`acc-40.event-window-invariants.test.ts`](acc-40.event-window-invariants.test.ts) | acc-40①：bus.started 不进 digest 事件窗/计数（opStatus 事件列表＋dt.new＋sk… | 4 |
+| [`acc-40.event-window-invariants.test.ts`](acc-40.event-window-invariants.test.ts) | acc-40①：bus.started 不进 digest 事件窗/计数（opStatus 事件列表＋dt.new＋sk… | 7 |
 | [`acc-41.payload-ref-slash.test.ts`](acc-41.payload-ref-slash.test.ts) | acc-41①：外置载荷写入侧引用一律正斜杠——盘上字节无反斜杠且文件就地可取… | 2 |
 | [`acc-42.operational-stats.test.ts`](acc-42.operational-stats.test.ts) | acc-42①：三指标齐发——慢认领（计数＋median/p90）＋过期＋重启；快认领不计入… | 3 |
 | [`acc-43.verdict-receipt.test.ts`](acc-43.verdict-receipt.test.ts) | acc-43①：裁决单完成——回执裁决词打头＋verdict/findings 落台账行顶层；已打头则不改写… | 15 |
@@ -47,11 +47,11 @@
 | [`acc-50.sensitive-takeover-gate.test.ts`](acc-50.sensitive-takeover-gate.test.ts) | acc-50①：建单闸——intent 命中敏感门拒建（field/hit/御批指引三锚）… | 23 |
 | [`acc-50.watch-enroll.test.ts`](acc-50.watch-enroll.test.ts) | acc-50① 成功登记：合法参数写入清单（原子写产物在场）… | 4 |
 | [`acc-51.needs-you-ws-warn.test.ts`](acc-51.needs-you-ws-warn.test.ts) | acc-51①：blocked 单进相关方视角的 needs_you.blocked（委派方可见）… | 6 |
-| [`acc-52.review-tier-gate.test.ts`](acc-52.review-tier-gate.test.ts) | acc-52①a：intent 带 [复核:L1] 缺 review_tier → 建单拒，回显正确带法… | 17 |
+| [`acc-52.review-tier-gate.test.ts`](acc-52.review-tier-gate.test.ts) | acc-52①a：intent 带 [复核:L1] 缺 review_tier → 建单拒，回显正确带法… | 20 |
 | [`acc-53.warn-one-shot.test.ts`](acc-53.warn-one-shot.test.ts) | acc-53①：分界定标——startupWarnCount ＝ 启动期诊断条目数（定标点摆错即红）… | 18 |
 | [`acc-54.presence.test.ts`](acc-54.presence.test.ts) | acc-54① presence:true 附全员三态：busy(在飞>0)／active(last_seen<onli… | 4 |
 | [`acc-56.payload-digest-gc.test.ts`](acc-56.payload-digest-gc.test.ts) | acc-56①：终态 payload GC 前固化对账摘要（digest_type=terminal＋summary_h… | 2 |
-| [`acc-57.token-hash-issued.test.ts`](acc-57.token-hash-issued.test.ts) | 锚① 新签发 hash-only 落盘：issued 无 token 键、明文进 tokens.json、hash 同源… | 6 |
+| [`acc-57.token-hash-issued.test.ts`](acc-57.token-hash-issued.test.ts) | 锚① 新签发 hash-only 落盘：issued 无 token 键、明文进 tokens.json、hash 同源… | 7 |
 | [`acc-58.bootstrap-selfmint.test.ts`](acc-58.bootstrap-selfmint.test.ts) | 锚① 首铸：POST /bootstrap 无身份 → 200 铸新（hash-only 落盘＋tokens.json … | 8 |
 | [`acc-59.acceptance-task-field.test.ts`](acc-59.acceptance-task-field.test.ts) | 锚① 普通单 acceptance 落 task 面且 claim 投影可见（修复前：静默丢弃键不存在）… | 4 |
 | [`acc-60.with-seats.test.ts`](acc-60.with-seats.test.ts) | 样例编制生成校验… | 4 |

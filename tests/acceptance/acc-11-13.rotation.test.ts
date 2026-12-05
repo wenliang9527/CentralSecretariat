@@ -10,7 +10,7 @@ import { EVENT_KINDS, readJsonl, readJsonlGz, type BusEvent, type LedgerRow } fr
 import { BusError } from "../../server/src/bus.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const tsxBin = path.join(here, "..", "..", "server", "node_modules", ".bin", "tsx.cmd");
+const tsxCli = path.join(here, "..", "..", "server", "node_modules", "tsx", "dist", "cli.mjs");
 
 /** 验收 12①：事件流只含 11 种 kind；行数与状态转移次数一致（高频信号全在 hooks.log） */
 test("验收 12①：11-kind 白名单＋高频信号不进流", () => {
@@ -118,7 +118,7 @@ test("验收 12⑤：hooks.log 3 进程并发滚动零丢行", async () => {
     const workers = ["w1", "w2", "w3"].map(
       (w) =>
         new Promise<string>((resolve, reject) => {
-          const p = spawn(tsxBin, [path.join(here, "hookslog-worker.mjs"), home, w, "1500", String(100 * 1024)], { shell: true });
+          const p = spawn(process.execPath, [tsxCli, path.join(here, "hookslog-worker.mjs"), home, w, "1500", String(100 * 1024)], { shell: false });
           let out = "";
           p.stdout.on("data", (c: Buffer) => (out += c.toString()));
           p.stderr.on("data", (c: Buffer) => (out += c.toString()));

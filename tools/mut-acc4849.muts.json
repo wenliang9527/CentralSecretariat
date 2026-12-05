@@ -1,0 +1,82 @@
+[
+  {
+    "id": "MUT-48-1",
+    "file": "server/src/bus/ops-duty.ts",
+    "from": "    emitReleased(p, entry.workspace, entry.seat, entry.tag, \"checkout\");\n",
+    "to": "",
+    "expect": [
+      "acc-48 ②"
+    ],
+    "desc": "删全局当值挂印口的 emitReleased 调用（审计行消失）"
+  },
+  {
+    "id": "MUT-48-2",
+    "file": "server/src/bus/ops-duty.ts",
+    "from": "        emitReleased(p, pool.workspace_key, occ.seat, occ.tag ?? occ.seat, \"checkout-pool\");\n",
+    "to": "",
+    "expect": [
+      "acc-48 ③"
+    ],
+    "desc": "删池席挂印口的 emitReleased 调用（补一条＝缺口换位置又活）"
+  },
+  {
+    "id": "MUT-48-3",
+    "file": "server/src/bus/ops-duty.ts",
+    "from": "payload: { seat: seatName, tag, how, workspace_key: normalizeWorkspaceRoot(root).key } });",
+    "to": "payload: { tag, how } });",
+    "expect": [
+      "acc-48 ②"
+    ],
+    "desc": "payload 丢 seat/workspace_key（字段最小集缺项）"
+  },
+  {
+    "id": "MUT-48-4",
+    "file": "server/src/store.ts",
+    "from": "  \"duty.released\",\n",
+    "to": "",
+    "expect": [
+      "acc-48 ①"
+    ],
+    "desc": "EVENT_KINDS 白名单漏加 duty.released（历史实弹形态：事件在类型面不可达）"
+  },
+  {
+    "id": "MUT-49-1",
+    "file": "server/src/tools.ts",
+    "from": "  const cut = oneLine.indexOf(\"——\");",
+    "to": "  const cut = -1;",
+    "expect": [
+      "acc-49 ②"
+    ],
+    "desc": "拆行失效（退回单行长句）"
+  },
+  {
+    "id": "MUT-49-2",
+    "file": "server/src/tools.ts",
+    "from": "    if (head !== \"\" && tail !== \"\") return [head, tail];",
+    "to": "    if (head !== \"\" && tail !== \"\") return [head];",
+    "expect": [
+      "acc-49 ②"
+    ],
+    "desc": "拆行时把第 2 行（指引）丢掉——「瘦身变删内容」的坏实现"
+  },
+  {
+    "id": "MUT-49-3",
+    "file": "server/src/tools.ts",
+    "from": "const DETAIL_LIST_KEEP = 3;",
+    "to": "const DETAIL_LIST_KEEP = 999;",
+    "expect": [
+      "acc-49 ④"
+    ],
+    "desc": "长列表不截断（P2-6 点名的 WORKSPACE_AMBIGUOUS 场景失效）"
+  },
+  {
+    "id": "MUT-49-4",
+    "file": "server/src/tools.ts",
+    "from": "      notes.push(`${k} 另有 ${v.length - DETAIL_LIST_KEEP} 个未列`);",
+    "to": "      notes.push(\"\");",
+    "expect": [
+      "acc-49 ④"
+    ],
+    "desc": "截断后不给计数行（模型不知道还有几条被藏了）"
+  }
+]

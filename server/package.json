@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "CentralSecretariat — 多 IDE / 多 Agent 协作总线（MCP Streamable HTTP, 单机单例）",
   "type": "module",
+  "license": "MIT",
   "engines": {
     "node": ">=22.5"
   },
@@ -13,9 +14,17 @@
     "up": "tsx bin/bus.ts up",
     "init": "tsx bin/bus.ts init",
     "doctor": "tsx bin/bus.ts doctor",
+    "down": "tsx bin/bus.ts down",
+    "restart": "tsx bin/bus.ts restart",
+    "log": "tsx bin/bus.ts log",
+    "revoke": "tsx bin/bus.ts revoke",
+    "check-staged": "tsx bin/bus.ts check-staged",
+    "forget": "tsx bin/bus.ts forget",
+    "watch-enroll": "tsx bin/bus.ts watch-enroll",
     "typecheck": "tsc --noEmit",
     "pretest": "node ../tools/test-orphan-sentinel.mjs --quiet",
-    "test": "tsx --test ../tests/fixtures/*.test.ts ../tests/acceptance/*.test.ts"
+    "test": "tsx --test --test-concurrency=1 ../tests/fixtures/*.test.ts ../tests/acceptance/*.test.ts",
+    "test:posix": "tsx --test --test-concurrency=1 ../tests/fixtures/*.test.ts ../tests/acceptance/acc-11.shim.test.ts ../tests/acceptance/acc-58.bootstrap-selfmint.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.4.0",

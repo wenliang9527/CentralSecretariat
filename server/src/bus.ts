@@ -1,4 +1,4 @@
-// bus.ts — 状态机与 6 个工具（bus_ 前缀）＋ D7 双档 digest ＋ lease/epoch ＋ 运行时组装
+// bus.ts — 运行时组装与对外类型；11 个 bus_ 工具按域实现于 bus/ops-*.ts ＋ D7 双档 digest ＋ lease/epoch
 // ⚠️ SDK factory 每请求执行、实例不持状态（§7.1-8）——HTTP 入口持有的 runtime 必须是 module scope 单例。
 import fs from "node:fs";
 import path from "node:path";

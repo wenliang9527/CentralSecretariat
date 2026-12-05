@@ -35,7 +35,7 @@ test("SKILL 在场锚：接手方 B ②′ 收单先估行内两拍语义齐＋�
   const toolRow = src.split("\n").find((l) => l.startsWith("| `bus_progress"));
   assert.ok(toolRow, "bus_progress 工具行在场");
   assert.ok(toolRow.includes("两拍"), "工具行两拍语义在场（回退单拍即红——t-0408 P2-3）");
-  assert.match(src, /skill-body-v3\.5\.0/, "版本标记 v3.5.0（条款变更须 bump 让 stub 下发新正文）");
+  assert.match(src, /skill-body-v3.6.0/, "版本标记 v3.5.0（条款变更须 bump 让 stub 下发新正文）");
 });
 
 test("skills stub 锚：触发头、两拍工具行和真源版本标记一致", () => {

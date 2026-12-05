@@ -3,6 +3,8 @@
 > **面向谁**：拿到本仓库、想让自己的 IDE/agent 接入 agent-bus 总线的新用户。按你用的 IDE 找小节，三步跑通，全程约五分钟。
 > **分工**：本卷只管「接入」（铸身份＋MCP 配置＋验证）；日常怎么委派/认领/点卯见《[总线使用指南-框架与流程图-v1](总线使用指南-框架与流程图-v1.md)》；本项目自用部署的实例记录与历史坑见《IDE接入实录-九IDE形状与流程（内部卷，不随开源快照）》（维护者向，含本机实例数据，新用户不必读）。
 > 所有 `<SERVER>` 占位＝本仓库 `server/` 目录的**绝对路径**（Windows 建议正斜杠）。
+>
+> **命令形态**：本文 `bus <子命令>` 是简写，展开为 `cd <仓库>/server && npx tsx bin/bus.ts <子命令>`；也可用 `npm run <子命令> -- ...`。`up/init/doctor/restart/down/log/revoke/check-staged/forget/watch-enroll` 均已提供 npm script。
 
 ## §0 五分钟总览
 
@@ -13,7 +15,7 @@
 | ① | 把 agent-bus 条目写进你 IDE 的 MCP 配置 | 按 §2 对号入座抄 **stdio shim 片段**（推荐通道）——**无需预铸身份**：shim 首次工具调用自动拉起总线＋向 `/bootstrap` 自铸身份（幂等复用；2026-12-01 零 init 起） |
 | ② | 新开会话，让它调一次 `bus_status`（显式传 `workspace_root`，见 §5） | 通了即接入完成 |
 | ③（仅 HTTP 直连） | 铸身份拿 token：`cd server && npm run init -- --ide <ide名> --name bus-<ide名>` | 你的 IDE 不支持 stdio 时才需要；幂等重跑不换身份；**token 存专用凭据文件 `~/.agent-bus/tokens.json`，principals.json 只存哈希（2026-12-01 #12 起）** |
-| ④（可选） | 值守登记／项目退出 | 想让**值守器自动投单**（宿主型席位 kimi/codex/opencode）→ `bus watch-enroll --ws <项目根> --agent <id> --ide kimi`（幂等可重跑）；**项目不要了** → `bus forget <项目路径>` 一条命令清干净（home 四清各留 .bak）。**池式席位（MiniMax Code／MiMo）不需要 ④**——它们走池占用语义，人在座即被值守覆盖 |
+| ④（可选） | 值守登记／项目退出 | 想让**值守器自动投单**（宿主型席位 kimi/codex/opencode）→ `npm run watch-enroll -- --ws <项目根> --agent <id> --ide kimi`（幂等可重跑）；**项目不要了** → `npm run forget -- <项目路径>` 一条命令清干净（home 四清各留 .bak）。**池式席位（MiniMax Code／MiMo）不需要 ④**——它们走池占用语义，人在座即被值守覆盖 |
 
 **总线不用手动启动**：shim 在首次工具调用时若发现总线没运行，会报一句「启动中」并**自动后台拉起**，重试即通。想手动常驻就在一个终端跑 `cd server && npm run up`（关终端总线停，shim 之后仍会自动再拉起）。诊断用 `npm run doctor -- --check`。
 
@@ -94,7 +96,7 @@ headers  = { "Authorization": "Bearer <token>" }   # token 来自 §1 init 输�
 
 ## §3 AGENTS.md 心跳注入（强烈建议）
 
-把 `server/templates/AGENTS-fragment.md` 的标记段抄进你项目的 `AGENTS.md`（或全局指令文件）。它只有一条核心纪律：**回复用户前若本轮没调过总线工具，先调一次 `bus_status`（首次显式传 `workspace_root`）**。没这条，纯拉模式下新会话永远看不到待办与委派回报——「不教礼＝聋子」。
+把 `server/templates/AGENTS-fragment.md` 的标记段抄进你项目的 `AGENTS.md`（或全局指令文件）。标记段含五条工作纪律，核心是：**回复用户前若本轮没调过总线工具，先调一次 `bus_status`（首次显式传 `workspace_root`）**。没这条，纯拉模式下新会话永远看不到待办与委派回报——「不教礼＝聋子」。
 
 ## §4 验证（三绿才算接完）
 
@@ -118,12 +120,12 @@ headers  = { "Authorization": "Bearer <token>" }   # token 来自 §1 init 输�
 | cline 上 HTTP/远程 MCP 失败 | 该版 cline 只认 `sse`，不认 `streamable-http` |
 | `TASK_NOT_FOUND` | 跨工作区任务隔离，正常行为；先在任务所在工作区 `bus_status` 观测 |
 | 委派下去的任务里调了硬件工具（串口/调试器类） | **委派任务禁携硬件工具**——硬件一律发起方自己调（委派会绕过归因父链） |
-| 端口冲突 | 默认 17341；正式改口＝编辑 `~/.agent-bus/config.json` 的 `port` 字段后 `bus restart`（`BUS_TEST_PORT_BASE` 是测试隔离变量，与正式端口无关） |
+| 端口冲突 | 默认 17341；正式改口＝编辑 `~/.agent-bus/config.json` 的 `port` 字段后 `npm run restart`（`BUS_TEST_PORT_BASE` 是测试隔离变量，与正式端口无关） |
 | 配置改了不生效 | Kimi/MiMo/MiniMax 只对新会话生效；zcode 须退出后改；Codex 新开会话 |
 
 ## §6 下一步
 
-- **值守登记与项目退出**（§0 表④的展开）：宿主型席位要值守器自动投单 → `bus watch-enroll`（幂等；白名单外的池式席位会显式拒绝＝你这类席位**本就不需要登记**）；项目退出 → `bus forget <路径>`（`--dry-run` 先看，`--force` 显式放行，各清留 .bak）。细节见《[总线使用指南-框架与流程图-v1](总线使用指南-框架与流程图-v1.md)》§4④。
+- **值守登记与项目退出**（§0 表④的展开）：宿主型席位要值守器自动投单 → `npm run watch-enroll -- ...`（幂等；白名单外的池式席位会显式拒绝＝你这类席位**本就不需要登记**）；项目退出 → `npm run forget -- <路径>`（`--dry-run` 先看，`--force` 显式放行，各清留 .bak）。细节见《[总线使用指南-框架与流程图-v1](总线使用指南-框架与流程图-v1.md)》§4④。
 - 日常操作（委派/认领/点卯/席位/项目分账）→《[总线使用指南-框架与流程图-v1](总线使用指南-框架与流程图-v1.md)》§0 一句话 → §2 身份体系 → §3 上手三步。
 - **想装自动接单/反向报事**（值守器 bus-watch、OpenCode/MiniMax/MiMo/Codex 各自的注入面、把任务结果推给 MiMo）→《IDE自动接单与唤醒通道指南（内部卷，不随开源快照）》。
 - 想知道每个 IDE 在真实部署里踩过什么坑、本项目的实例身份表 →《IDE接入实录-九IDE形状与流程（内部卷，不随开源快照）》（维护者向）。

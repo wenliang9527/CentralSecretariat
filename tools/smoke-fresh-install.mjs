@@ -18,11 +18,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveNpmCli } from "./lib/npm-cli.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVER = path.join(ROOT, "server");
-// npm 不能无 shell 直调（Windows：npm 是 .cmd shim）——走 Node 发行版自带的 npm-cli.js。
-const npmCli = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+// npm 不能无 shell 直调（Windows：npm 是 .cmd shim）——统一解析到 npm-cli.js。
+const npmCli = resolveNpmCli();
 let installAttempted = false; // restore 前置条件：install 实际跑过才需要还原
 // 端口必须落在孤儿哨兵击杀段（18500-18599）之外——t-0145 P2-4：曾用 18591，与哨兵并行即被误杀。
 const PORT = 18691;

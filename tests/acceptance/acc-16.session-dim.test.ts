@@ -19,6 +19,7 @@ import { mintPrincipal } from "../../server/src/deploy.js";
 import { normalizeWorkspaceRoot } from "../../server/src/workspace.js";
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const PORT_BASE = Number(process.env.BUS_TEST_PORT_BASE ?? 18500);
 
 // ── shim 动态 import 的安全环境（模块顶层读取 env；仅本文件进程受影响）────────
 // NO_SERVE=1：只装载 schema 表，不查 token、不进 stdio 服务（shim.mjs 的 import 安全守卫）
@@ -938,8 +939,8 @@ test("P2-r1 真机 as_tag 全链：真 shim 子进程点卯/带 as_tag 认领 �
   try {
     const home = path.join(root, "home");
     fs.mkdirSync(home, { recursive: true });
-    saveConfig(home, 18600);
-    writeJsonAtomic(path.join(home, "config.json"), { schema_version: 1, port: 18600, as_tag_infer: false }); // 解析层 v2：r1 钉协议链基线（无 as_tag＝盘上无 session_tag），infer 开语义归 acc-25
+    saveConfig(home, PORT_BASE + 70);
+    writeJsonAtomic(path.join(home, "config.json"), { schema_version: 1, port: PORT_BASE + 70, as_tag_infer: false }); // 解析层 v2：r1 钉协议链基线（无 as_tag＝盘上无 session_tag），infer 开语义归 acc-25
     const m1 = mintPrincipal({ home, ide: "cursor", name: "cursor-main" });
     const m2 = mintPrincipal({ home, ide: "cursor", name: "cursor-second" });
     // 单席编制：参议/seal=cursor-main/duty 含 entry/review=L1-lead/resident —— 恰好同时满足 V1-V9（V2 名册＝mint 出的封号）
@@ -947,8 +948,8 @@ test("P2-r1 真机 as_tag 全链：真 shim 子进程点卯/带 as_tag 认领 �
     const wsDir = path.join(root, "ws1");
     fs.mkdirSync(wsDir, { recursive: true });
     const wsDirF = wsDir.replaceAll("\\", "/");
-    srv = await startServer({ home, port: 18600 });
-    shim = await connectShimProc(home, "cursor-main", 18600);
+    srv = await startServer({ home, port: PORT_BASE + 70 });
+    shim = await connectShimProc(home, "cursor-main", PORT_BASE + 70);
     // ① 经 shim 点卯（IDE→stdio shim→HTTP→opCheckin）
     const ci = await shim.callTool({ name: "bus_checkin", arguments: { seat: "参议" } });
     assert.notEqual(ci.isError, true, `shim 点卯失败：${ci.content?.[0]?.text ?? "?"}`);

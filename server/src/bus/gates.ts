@@ -17,7 +17,9 @@ import type { Runtime, WorkspaceCtx } from "../bus.js";
  *  单号溯源走台账（最近单号点进行内，intent 可查），不在告警面堆单号。
  *  v4（t-0322 左相 P2-2·DT 预算）：㉙ 与检级触发面重叠 54/165、同挂双行 579B——两缺陷受众与
  *  修复动作不同（语义不合并），但**同一行带两个独立计数**（行内分段保留计数信息，最坏形态 DT 减半；t-0328 复检 P2-2 第三段并入后三计数——加行必先过 DT 预算断言 acc-50⑭；
- *  行名保留 ㉙ 代号供文档/台账 grep 续链）。 */
+ *  行名保留 ㉙ 代号供文档/台账 grep 续链）。
+ *  t-0441（2026-12-04 御裁「准」，左相堂议卷）：主判据换结构字段（acceptance/review_tier 非空，
+ *  见 nudgeReviewIntentWarning 行内注）——词表精度 8/28 实证不可作主判据，降级补充触发面。 */
 const REVIEW_INTENT_RE = /(复核|复审|审查|检单|复检|送检|会审|verdict|review)/i;
 const NUDGE_REVIEW_MERGED = "复核类提醒（㉙＋检级）：";
 export function nudgeReviewMergedWarning(rt2: Runtime, ctx: WorkspaceCtx, task: Task, which: "verdict" | "tier" | "tierVerdict"): void {
@@ -39,7 +41,12 @@ export function nudgeReviewMergedWarning(rt2: Runtime, ctx: WorkspaceCtx, task: 
 }
 export function nudgeReviewIntentWarning(rt2: Runtime, ctx: WorkspaceCtx, task: Task): void {
   if (task.verdict_required === true) return;
-  if (typeof task.intent !== "string" || !REVIEW_INTENT_RE.test(task.intent)) return;
+  // t-0441 裁决面口径（左相堂议卷 §4.5，2026-12-04 常政终裁「准」）：主判据从 intent 词表换
+  // **结构字段**——`acceptance` 非空 ‖ `review_tier` 非空 ⇒ 未声明 vr 即提醒（词表精度 8/28：
+  // 命中 28 张里 20 张是正文顺带提及、另有 11 张真复核单在词表外——自由文本不可机检，章程 §8.7）。
+  // 词表降级为补充触发面（软面不拒单，覆盖「既无字段也无验收判据但措辞是真复核单」的残余面）。
+  const structural = (Array.isArray(task.acceptance) && task.acceptance.length > 0) || task.review_tier !== undefined;
+  if (!structural && !(typeof task.intent === "string" && REVIEW_INTENT_RE.test(task.intent))) return;
   nudgeReviewMergedWarning(rt2, ctx, task, "verdict");
 }
 // 复核标记↔review_tier 双向闸的反向支（软提醒）v2——t-0321 左相 P2-4 修法：触发面从「有字段

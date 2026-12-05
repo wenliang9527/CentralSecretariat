@@ -68,13 +68,15 @@ test("acc-41①：外置载荷写入侧引用一律正斜杠——盘上字节�
     // 不经 JSON.parse——parse 会把 "events\\\\e1.json" 还原成 events\e1.json，看不出原文口径。
     assert.match(line, /"payload_ref":"events\/[^"\\]+"/, `payload_ref 必须是 events/<id>.json 形态；实际行=${line.slice(0, 200)}`);
     assert.equal(line.includes('"payload_ref":"events\\\\'), false, "盘上字节不得出现反斜杠引用（旧码形态）");
-    const parsed = JSON.parse(line) as { payload_ref: string; event_id: string };
+    const parsed = JSON.parse(line) as { payload_ref: string; event_id: string; payload_mtime_ms?: number };
     const ref = parsed.payload_ref;
     assert.equal(ref, payloadRefOf(parsed.event_id), "引用与 payloadRefOf(event_id) 一致（写侧单一产出点）");
     assert.equal(ref, `events/${parsed.event_id}.json`, "文件名随 event_id（非 task_id）");
     // 文件就地可取（正斜杠 Ref 直接 join 可打开，不经任何 replace）
     const file = path.join(ws1, ".agent-bus", ref);
     assert.equal(fs.existsSync(file), true, "外置载荷文件按正斜杠引用可直接定位");
+    assert.equal(typeof parsed.payload_mtime_ms, "number", "外置行须持久化 payload mtime（GC/doctor 同源）");
+    assert.ok(Math.abs(parsed.payload_mtime_ms! - fs.statSync(file).mtimeMs) < 1000, "payload_mtime_ms 与文件 mtime 同源");
     assert.match(fs.readFileSync(file, "utf8"), /外置载荷引用口径验收/, "载荷正文在位");
     // 归一函数对两种形态等价（读侧兼容的单一实现点）
     assert.equal(payloadRefToPath("events\\e1.json"), "events/e1.json", "反斜杠旧形态归一");

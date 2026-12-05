@@ -2,6 +2,8 @@
 
 欢迎参与。本卷讲清三件事：怎么把项目跑起来、改动要走什么纪律、提交前查什么。
 
+主仓文档导航见 README.md（内部过程卷，不随开源快照）（内部卷，不随开源快照）；运维、探针与验证脚本索引见 tools/README.md（内部卷，不随开源快照）。
+
 ## 环境与首次跑通
 
 - **Node ≥ 22.5**（engines 下界）；Windows 开发为主（哨兵/面板路径按 Windows 布局）。
@@ -11,15 +13,35 @@
   node tools/smoke-fresh-install.mjs
   ```
 
-  12/12 过即环境就绪。它抓出的典型坑（`.bin/tsx` 在 Windows 是 bash shim、init 后
+  冒烟汇总全部通过即环境就绪（步数随 `--skip-install` 与依赖还原分支变化，以脚本末行自报为准）。它抓出的典型坑（`.bin/tsx` 在 Windows 是 bash shim、init 后
   认证 401 等）都已修复在源里——你撞到的任何一步失败请优先报 issue。
 
 ## 开发者阅读地图（四问速查）
 
-1. **第一次改代码前跑什么**：`cd server && npm install` → `npm run typecheck` → 改后 `npm test`（全矩阵；急验单文件见下节）。
+1. **第一次改代码前跑什么**：`cd server && npm install` → `npm run typecheck` → 改后 `npm test`（server 套件；全矩阵在仓根跑 `node tools/test-all.mjs`，急验单文件见下节）。
 2. **一次 `bus_status` 请求经过哪些文件**：`server/src/shim.mjs`（stdio 壳＋自铸兜底）→ `http.ts`（HTTP/鉴权/bus.lock）→ `tools.ts`（schema 双载体）→ `bus.ts`（编排）→ `bus/ops-*.ts`（各工具实现）→ `store.ts`（台账/快照/seq）。
 3. **核心与宿主适配边界**：`server/src`＝总线核心；`packages/wake-core`＝唤醒候选纯函数层（桥/面板/hook 共用）；`plugins/*`＝宿主适配（桥/面板）；`tools/*`＝运维与测试（宿主形态 lib 在 `tools/lib/`）。
 4. **改哪必须跑哪**：写路径（`store.ts`/`bus.ts`）先读文件头铁律注释再跑全矩阵；池/当值/席位三域跑全矩阵（域间交叉断言，见「测试敏感区」）；唤醒链 → wake-core＋canary-wake＋ledger-stats；桥 → 桥套件；面板 → 面板套件＋bundle 哨兵。
+
+### `server/src/bus/` 模块地图
+
+`bus.ts` 只做运行时组装与对外类型；工具行为按域拆在 `bus/`：
+
+| 模块 | 职责 |
+|---|---|
+| `ops-skeleton.ts` | 骨架档／详情档装配 |
+| `ops-task.ts` | 认领、进度、完成、失败、取消 |
+| `ops-delegate.ts` | 委派、自主链接续、复核路由 |
+| `ops-duty.ts` | 点卯、挂印、当值查询 |
+| `lease-gates.ts` | 租约、会话、项目本位闸 |
+| `maintenance.ts` | 扫描、催办、GC、维护 |
+| `events.ts` | 事件写入与重放投影 |
+| `chain.ts`／`verdict.ts` | 自主链与裁决数据结构 |
+| `sensitive-gate.ts`／`gates.ts` | 敏感门与复核门 |
+| `duty.ts`／`workspace.ts` | 当值与工作区解析 |
+| `skill.ts`／`util.ts` | SKILL 下发与通用纯函数 |
+
+查旧卷里的 `bus.ts:行号` 时不要直接套到当前文件；先用 `git show <旧提交>:server/src/bus.ts` 看对应版本，再按函数名搜索现役模块。
 
 ## 仓布局
 
@@ -36,14 +58,17 @@
 一键全矩阵（含哨兵前置清障）：
 
 ```
-node tools/test-all.mjs          # 23 套件矩阵顺序跑，汇总退出码
+node tools/test-all.mjs          # 24 套件矩阵顺序跑，汇总退出码（含 tsc）
 node tools/test-all.mjs --fail-fast   # 首败即停
 ```
 
 根 `package.json` 提供同一批入口的根级别名（转发 server/tools；各包依赖仍需子目录安装）：
 `npm test`（全矩阵）／`npm run typecheck`（tsc --noEmit）／`npm run smoke`／`npm run docs:check`。
 
-server 套件按文件单跑（改哪跑哪，免等全量 2.5 分钟；套件口径＝tsx --test 外引 `../tests/`）：
+server 测试默认文件级串行（`--test-concurrency=1`）：`acc-17` 会临时改写 `server/src` 做指纹变异，
+`acc-11` 的 shim 实时读取同一源码；并行执行会互染并偶发假红。单文件调试仍可单独运行。
+
+server 套件按文件单跑（改哪跑哪，免等全量约 5 分钟；套件口径＝tsx --test 外引 `../tests/`）：
 
 ```
 cd server && npx tsx --test ../tests/acceptance/acc-14.delegate-name.test.ts
@@ -90,7 +115,7 @@ server 即可全矩阵。
 ## 提交规范
 
 - 单提交单主题；中文提交语（项目惯例），首行讲清「干了什么＋判据」。
-- 报错文案遵循「可行动性」：说清现象还要说下一步怎么办（server 的 57 条 BusError 是对照基准）。
+- 报错文案遵循「可行动性」：说清现象还要说下一步怎么办（server 的 `BusError` 文案是对照基准，不硬编码条数）。
 - 涉及新文档：同步 `docs/` 与根 README 导航；涉及新能力：CHANGELOG.md 的 Unreleased 段加行。
 - 新限制（使用者会撞的墙）：补进 [docs/已知限制.md](docs/已知限制.md)，现象/根因/绕行三段式。
 - 新建文档软规：每段一行、单行不超过 400 字；不折改存量卷，也不机器化校验此软规。

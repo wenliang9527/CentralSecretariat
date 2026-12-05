@@ -8,10 +8,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { appendJsonlLine, DEFAULTS, readJson, readJsonl, SCHEMA_VERSION, sha256hex, truncateUtf8, writeJsonAtomic } from "./store/base.js";
+import { appendJsonlLine, DEFAULTS, isPayloadGcExpiredByMtime, readJson, readJsonl, SCHEMA_VERSION, sha256hex, truncateUtf8, writeJsonAtomic } from "./store/base.js";
 
 // ── 门面 re-export（拆分前 store.js 公开面逐名保持；消费方零感知）──────────────────────────
-export { appendJsonlLine, DEFAULTS, payloadRefOf, payloadRefToPath, readJson, readJsonl, readJsonlGz, SCHEMA_VERSION, sha256hex, truncateUtf8, writeJsonAtomic } from "./store/base.js";
+export { appendJsonlLine, DEFAULTS, isPayloadGcExpiredByMtime, payloadRefOf, payloadRefToPath, readJson, readJsonl, readJsonlGz, SCHEMA_VERSION, sha256hex, truncateUtf8, writeJsonAtomic } from "./store/base.js";
 export type { JsonlReadResult } from "./store/base.js";
 export { CONFIG_KNOWN_KEYS, loadConfig, loadConfigChecked, saveConfig } from "./store/config.js";
 export type { ConfigLoad, LoadedConfig } from "./store/config.js";
@@ -120,6 +120,7 @@ export interface BusEvent {
   kind: EventKind;
   payload?: Record<string, unknown>;
   payload_ref?: string; // payload > 512B 时外置 .agent-bus/events/<event_id>.json
+  payload_mtime_ms?: number; // 外置 payload 写入时文件 mtime；GC 与 doctor 共用此真源
   /**
    * 会话维度（点卯制 P2，提案 §5.3）：调用时带的活跃当值 tag（自述非认证，仅审计）。
    * 可选字段且**不升 SCHEMA_VERSION**（参议 §4 定案：纯加字段，旧行缺字段＝旧语义）；
@@ -333,7 +334,7 @@ export function gcExternalPayloadsWithDigest(workspaceRoot: string, maxAgeMs = D
     const file = path.join(dir, name);
     try {
       const st = fs.statSync(file);
-      if (now - st.mtimeMs <= maxAgeMs) continue;
+      if (!isPayloadGcExpiredByMtime(st.mtimeMs, now, maxAgeMs)) continue;
       // 删前固化摘要（created 型）：intent 头 200 字＋to——重建降级恢复面
       let payload: Record<string, unknown> | undefined;
       try {

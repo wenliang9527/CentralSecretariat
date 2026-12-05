@@ -243,3 +243,32 @@ test("acc-52⑥f（t-0327 附记·t-0328 P2-2 并段）：review_tier 有而 ver
   const hit2 = env.rt.reconcileWarnings.find((w) => w.startsWith(`[${wsKey}] 复核类提醒（㉙＋检级）：`));
   assert.match(hit2!, /检级单缺裁决 1 次/, "已声明 verdict_required 不涨第三段（L0/显式声明面零误伤，M11 变异锚仍在）");
 });
+
+// ── ⑧ t-0441 裁决面口径（左相堂议卷 §4.5，2026-12-04 常政终裁「准」）：㉙ 主判据从 intent 词表
+// 换**结构字段**（acceptance 非空 ‖ review_tier 非空）；词表降级补充触发面。变异点：把
+// nudgeReviewIntentWarning 的 structural 判据写成恒 false → ⑧a 必红；写成恒 true → ⑧b 必红。
+test("acc-52⑧a（t-0441）：acceptance 非空且未声明 vr → 合并行提醒，不拒单（结构判据主面）", () => {
+  const wsKey = WS().replaceAll("\\", "/").toLowerCase();
+  const r = env.rt.opDelegate(A, { to: "B", intent: "施工单：改配置面三处", workspace_root: WS(), acceptance: ["验收一：三处全改", "验收二：测试绿"] });
+  assert.ok(r.task_id, "不拒单（软提醒面）");
+  const hit = env.rt.reconcileWarnings.find((w) => w.startsWith(`[${wsKey}] 复核类提醒（㉙＋检级）：`) && w.includes("未声明 verdict_required 1 次"));
+  assert.ok(hit, "acceptance 非空未声明 vr → 合并行㉙段命中（旧词表对此沉默：intent 无复核措辞）");
+  assert.match(hit!, /缺检级字段标记 0 次/, "无 review_tier 不涨检级段计数（文案恒含段名，钉计数值为 0）");
+});
+
+test("acc-52⑧b（t-0441）：acceptance 空且 review_tier 空 → 零提醒（知会单零误伤）", () => {
+  const wsKey = WS().replaceAll("\\", "/").toLowerCase();
+  const before = env.rt.reconcileWarnings.filter((w) => w.startsWith(`[${wsKey}] 复核类提醒（㉙＋检级）：`)).length;
+  const r = env.rt.opDelegate(A, { to: "B", intent: "知会：t-0402 产物已落 docs/，请知悉", workspace_root: WS() });
+  assert.ok(r.task_id, "知会单建单成功");
+  const after = env.rt.reconcileWarnings.filter((w) => w.startsWith(`[${wsKey}] 复核类提醒（㉙＋检级）：`)).length;
+  assert.equal(after, before, "双空字段＋无复核措辞 → 零提醒（知会/报备类零误伤——恒 true 变异必红）");
+});
+
+test("acc-52⑧c（t-0441）：词表降级补充触发面在——无字段无验收但 intent 真复核措辞仍提醒", () => {
+  const wsKey = WS().replaceAll("\\", "/").toLowerCase();
+  const r = env.rt.opDelegate(A, { to: "B", intent: "复审上一批导出树", workspace_root: WS() });
+  assert.ok(r.task_id, "不拒单（软提醒面）");
+  const hit = env.rt.reconcileWarnings.filter((w) => w.startsWith(`[${wsKey}] 复核类提醒（㉙＋检级）：`)).pop();
+  assert.ok(hit && hit.includes("未声明 verdict_required"), "词表面保留（降级补充，不拆光——真复核单残余面仍被提醒）");
+});

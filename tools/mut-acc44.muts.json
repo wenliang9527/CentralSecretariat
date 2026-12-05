@@ -1,0 +1,173 @@
+[
+  {
+    "id": "MUT-1",
+    "name": "去链豁免（chainExempt 恒 false）→ 宰相层认领链单又被 P-3 拦",
+    "file": "server/src/bus/ops-task.ts",
+    "from": "    const chainExempt = isChainLinkTask && tagSource === \"duty\";",
+    "to": "    const chainExempt = false as boolean;",
+    "expect": [
+      "⑨"
+    ]
+  },
+  {
+    "id": "MUT-2",
+    "name": "去链单会话绑定（放开到任意会话）→ 另一会话冒领不被拒",
+    "file": "server/src/bus/ops-task.ts",
+    "from": "    if (chainExempt && task.to_sid !== undefined && claimerSidForChain !== null && claimerSidForChain !== \"\" && claimerSidForChain !== task.to_sid) {",
+    "to": "    if (false as boolean) {",
+    "expect": [
+      "⑪"
+    ]
+  },
+  {
+    "id": "MUT-3",
+    "name": "并发闸不排除链单（链在飞时链主派不出新单）",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "        if (isChainLink(t)) continue;\n        concurrent += 1;",
+    "to": "        concurrent += 1;",
+    "expect": [
+      "⑱"
+    ]
+  },
+  {
+    "id": "MUT-4",
+    "name": "去链单独立上限（第 9 张在飞接续单照建）",
+    "file": "server/src/bus/chain.ts",
+    "from": "    if (inflightNow.length >= DEFAULTS.chainMaxLinks) {",
+    "to": "      if (false as boolean) {",
+    "expect": [
+      "⑱"
+    ]
+  },
+  {
+    "id": "MUT-5",
+    "name": "退回目标取错行（返工单退给复核方自己而非原执行方）",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "      const viaSid = source.chain_via?.by_sid;\n      const viaAgent = source.chain_via?.by;",
+    "to": "      const viaSid = undefined as string | undefined;\n      const viaAgent = undefined as string | undefined;",
+    "expect": [
+      "⑧"
+    ]
+  },
+  {
+    "id": "MUT-6",
+    "name": "去 to_sid 时限降级（链单卡在无人认领的会话上永不自愈）",
+    "file": "server/src/bus/maintenance.ts",
+    "from": "      if (!(chainAge > rt.chainToSidTimeoutMs)) return false;",
+    "to": "      if (chainAge > rt.chainToSidTimeoutMs) return false;",
+    "expect": [
+      "㉗a"
+    ]
+  },
+  {
+    "id": "MUT-7",
+    "name": "去急停级联认链（cancel 已终态首单只回执 ok 而链照跑）",
+    "file": "server/src/bus/ops-task.ts",
+    "from": "      if (task.chain !== undefined) {\n        const cascaded: string[] = [];",
+    "to": "      if (false as boolean) {\n        const cascaded: string[] = [];",
+    "expect": [
+      "㉒"
+    ]
+  },
+  {
+    "id": "MUT-8",
+    "name": "stubOf 漏 chain（终态回收后链字段蒸发）",
+    "file": "server/src/store/snapshot.ts",
+    "from": "    ...(t.chain !== undefined ? { chain: t.chain } : {}),\n    ...(t.chain_via !== undefined ? { chain_via: t.chain_via } : {}),",
+    "to": "",
+    "expect": [
+      "⑳"
+    ]
+  },
+  {
+    "id": "MUT-9",
+    "name": "重放不取顶层 chain_owner（链单 delegator 退化成 system）",
+    "file": "server/src/bus/events.ts",
+    "from": "        if (evOwner !== undefined && evOwner !== \"\") task.delegator = evOwner;",
+    "to": "        void evOwner;",
+    "expect": [
+      "⑳"
+    ]
+  },
+  {
+    "id": "MUT-10",
+    "name": "去 reviewer 自检（完成方自己审自己也放行）",
+    "file": "server/src/bus/chain.ts",
+    "from": "    if (kind === \"review\" && chain.reviewer_to === p.agent_id) {",
+    "to": "      if (false as boolean) {",
+    "expect": [
+      "⑮"
+    ]
+  },
+  {
+    "id": "MUT-11",
+    "name": "去轮数闸（round 已满仍建第二轮返工）",
+    "file": "server/src/bus/chain.ts",
+    "from": "    if (kind === \"rework\" && chain.round >= chain.max_rounds) {",
+    "to": "      if (false as boolean) {",
+    "expect": [
+      "⑬"
+    ]
+  },
+  {
+    "id": "MUT-12",
+    "name": "去「round 未满 revise 缺 next 拒」（链静默断在需修订）",
+    "file": "server/src/bus/chain.ts",
+    "from": "  if (args.verdict === \"revise\" && chain.round < chain.max_rounds) {",
+    "to": "    if (false as boolean) {",
+    "expect": [
+      "⑭"
+    ]
+  },
+  {
+    "id": "MUT-13",
+    "name": "去代建幂等键本体（existingLinkOf 恒 null）→ 崩溃重放后重复建接续单（双处调用同源，判据在函数本体）",
+    "file": "server/src/bus/chain.ts",
+    "from": "export function existingLinkOf(ctx: WorkspaceCtx, sourceTaskId: string): Task | null {\n  for (const t of ctx.tasks.values()) {\n    if (t.chain_via !== undefined && t.chain_via.from === sourceTaskId) return t;\n  }\n  return null;\n}",
+    "to": "  function existingLinkOf(ctx: WorkspaceCtx, sourceTaskId: string): Task | null {\n    void ctx;\n    void sourceTaskId;\n    return null;\n  }",
+    "expect": [
+      "⑲"
+    ]
+  },
+  {
+    "id": "MUT-14",
+    "name": "去总闸（auto_chain:false 形同虚设）",
+    "file": "server/src/bus/chain.ts",
+    "from": "    if (!rt2.autoChain) {\n      throw new BusError(\"VALIDATION_ERROR\", \"自主链总闸已关（config.json auto_chain:false）：拒绝一切 next。要开闸请删该键后 bus restart；本次请人工 bus_delegate 派下一单\", { auto_chain: false, field: \"next\" });\n    }",
+    "to": "",
+    "expect": [
+      "㉔"
+    ]
+  },
+  {
+    "id": "MUT-15",
+    "name": "acceptance 不进接续单意图（判据不随单走）",
+    "file": "server/src/bus/chain.ts",
+    "from": "  if (chain.acceptance !== undefined && chain.acceptance.length > 0) {",
+    "to": "    if (false as boolean) {",
+    "expect": [
+      "⑦"
+    ]
+  },
+  {
+    "id": "MUT-16",
+    "name": "接续单 created 行 agent_id 改记请求方（非 system）→ 回报/名册面口径崩",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "      kind: \"task.created\",\n      agent_id: \"system\",\n      task_id: taskId,",
+    "to": "      kind: \"task.created\",\n      agent_id: agent.agent_id,\n      task_id: taskId,",
+    "expect": [
+      "⑦"
+    ]
+  },
+  {
+    "id": "MUT-13b",
+    "name": "【方法论】只删 spawnChainLink 内的幂等键调用 —— 预期 GREEN：载入期补建段另有一道同源锚（existingLinkOf），单点删除不红",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "    const dup = existingLinkOf(ctx, source.task_id);\n    if (dup !== null) return dup;",
+    "to": "",
+    "expect": [
+      "⑲"
+    ],
+    "expectGreen": true
+  }
+]

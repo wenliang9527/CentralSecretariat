@@ -2,7 +2,7 @@
 name: agent-bus
 description: 多 IDE 协作总线(CentralSecretariat)的委派、接手与政事堂合议(堂议)。当需要查看或办理总线任务、委派协作、审议方案、点卯当值、上朝激活项目或挂印离席，或用户提到 bus_status、bus_claim、点卯、接印、挂印、堂议、封驳时使用。
 ---
-<!-- agent-bus skill-body-v3.5.0 ｜ 版本真源（本标记是 server 与池 stub 的唯一版本出处，改条款先改这里） -->
+<!-- agent-bus skill-body-v3.6.0 ｜ 版本真源（本标记是 server 与池 stub 的唯一版本出处，改条款先改这里） -->
 
 # agent-bus 多 IDE 协作总线
 

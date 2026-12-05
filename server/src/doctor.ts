@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { loadConfigChecked, loadPrincipals, loadTokensFile, type PrincipalsFile } from "./store.js";
+import { isPayloadGcExpiredByMtime, loadConfigChecked, loadPrincipals, loadTokensFile, payloadRefToPath, type PrincipalsFile } from "./store.js";
+import { codeFingerprint } from "./codefingerprint.js";
 
 /** #12 v2 探针明文双读：tokens.json 第一条 → 旧形态 issued[].token 退回 → null */
 function probeToken(home: string, issued: PrincipalsFile["issued"]): string | undefined {
@@ -44,6 +45,10 @@ export interface CheckResult {
   tools?: number;
   bus_status_ok?: boolean;
   principals?: number;
+  /** 上游源码指纹／本机盘上指纹／是否一致（doctor 与 shim 同判据） */
+  code_hash?: string;
+  disk_code_hash?: string;
+  code_hash_match?: boolean;
   /** docs 死链数（卫生档：只登记不判 unhealthy——doctor 是卫生员不是闸门；-1＝扫描面不可达） */
   deadlinks?: number;
   message?: string;
@@ -75,7 +80,7 @@ export async function checkRuntime(home: string, opts: { token?: string } = {}):
   const cfg = cl.cfg;
   const h = await healthz(cfg.port);
   if (!h) return { healthy: false, message: `端口 ${cfg.port} 无响应：总线未运行（node_modules/.bin/tsx bin/bus.ts up）` };
-  let parsed: { name?: string; version?: string; status?: string; pid?: number } = {};
+  let parsed: { name?: string; version?: string; status?: string; pid?: number; code_hash?: string } = {};
   try {
     parsed = JSON.parse(h.body);
   } catch {
@@ -84,6 +89,18 @@ export async function checkRuntime(home: string, opts: { token?: string } = {}):
   if (parsed.name !== "agent-bus") return { healthy: false, message: `/healthz name≠agent-bus：端口被他人占用（config.json 端口应 +1 重选）` };
   const base: CheckResult = { healthy: true, name: parsed.name, version: parsed.version, port: cfg.port, status: parsed.status };
   if (parsed.status !== "ready") return { ...base, message: `状态 ${parsed.status}（加载中，稍后再测）` };
+
+  const diskHash = codeFingerprint();
+  base.code_hash = parsed.code_hash;
+  base.disk_code_hash = diskHash;
+  base.code_hash_match = parsed.code_hash === diskHash;
+  if (!base.code_hash_match) {
+    return {
+      ...base,
+      healthy: false,
+      message: `上游 code_hash=${parsed.code_hash ?? "（旧码无此字段）"} 与盘上 ${diskHash} 不一致——总线进程在跑旧代码；执行 cd server && npm run restart 后重试`,
+    };
+  }
 
   const principals = loadPrincipals(home);
   base.principals = principals.principals.length;
@@ -188,7 +205,30 @@ function hoursSince(iso: string | undefined, now = Date.now()): string {
   return `${h}h 前`;
 }
 
-async function probeServerHealthz(home: string): Promise<FullProbe> {
+/** 外置 payload 的缺失是否属于 GC 设计态；新行用写入时持久化的 mtime，旧行才回退事件 ts。 */
+function isGcExpiredPayload(e: { payload_mtime_ms?: number; ts?: string }, now = Date.now()): boolean {
+  if (typeof e.payload_mtime_ms === "number") return isPayloadGcExpiredByMtime(e.payload_mtime_ms, now);
+  const t = typeof e.ts === "string" ? Date.parse(e.ts) : NaN;
+  return Number.isFinite(t) && isPayloadGcExpiredByMtime(t, now);
+}
+
+/** GC 删前固化的摘要行是「确已 GC」的权威证据；兼容没有 payload_mtime_ms 的旧台账。 */
+function gcDigestEventIds(workspaceRoot: string): Set<string> {
+  const ids = new Set<string>();
+  try {
+    const text = fs.readFileSync(path.join(workspaceRoot, ".agent-bus", "events", "payload-digests.jsonl"), "utf8");
+    for (const line of text.split("\n")) {
+      if (line.trim() === "") continue;
+      try {
+        const row = JSON.parse(line) as { event_id?: unknown };
+        if (typeof row.event_id === "string" && row.event_id !== "") ids.add(row.event_id);
+      } catch { /* 坏行不阻其余 */ }
+    }
+  } catch { /* 无摘要文件＝未发生摘要 GC 或旧版直删 */ }
+  return ids;
+}
+
+export async function probeServerHealthz(home: string): Promise<FullProbe> {
   const name = "server /healthz";
   try {
     const cl = loadConfigChecked(home); // 六①同批：坏配置早退（不拿默认端口去探）
@@ -211,10 +251,20 @@ async function probeServerHealthz(home: string): Promise<FullProbe> {
     if (body === "") return { name, level: "red", detail: `:${cfg.port} /healthz 不可达`, fix: "bus up", sideEffect: "会拉起总线进程（无中断）" };
     const j = JSON.parse(body) as { status?: string; code_hash?: string; pid?: number; started_at?: string };
     if (j.status !== "ready") return { name, level: "yellow", detail: `status=${j.status}（加载中？稍后复跑）` };
+    const diskHash = codeFingerprint();
+    if (j.code_hash !== diskHash) {
+      return {
+        name,
+        level: "red",
+        detail: `status=ready pid=${j.pid} 上游 code_hash=${j.code_hash ?? "（旧码无此字段）"} 与盘上 ${diskHash} 不一致——总线进程在跑旧代码`,
+        fix: "cd server && npm run restart",
+        sideEffect: "重启共用总线进程；会短暂中断工具调用",
+      };
+    }
     return {
       name,
       level: "green",
-      detail: `status=ready pid=${j.pid} code_hash=${j.code_hash ?? "?"} started_at=${j.started_at ?? "（旧码无此字段——重启后出现）"}`,
+      detail: `status=ready pid=${j.pid} code_hash=${diskHash} started_at=${j.started_at ?? "（旧码无此字段——重启后出现）"}`,
     };
   } catch (e) {
     return { name, level: "red", detail: `探针异常：${e instanceof Error ? e.message : String(e)}`, fix: "bus up" };
@@ -273,7 +323,7 @@ function probeHookCursors(home: string): FullProbe {
   return { name, level: "yellow", detail: `${pending.length} 个会话有 pendingWakeSeq 未消费（下一 Stop 会重报一次，自愈收敛）：${pending.join("；")}` };
 }
 
-async function probeLedgers(home: string): Promise<FullProbe> {
+export async function probeLedgers(home: string): Promise<FullProbe> {
   const name = "台账一致性（行数＋payload 外置抽查＋外来代计数）";
   let wsFile: string;
   try {
@@ -288,6 +338,7 @@ async function probeLedgers(home: string): Promise<FullProbe> {
       loadPrincipals(home).issued.flatMap((i) => (typeof i?.agent_id === "string" ? [i.agent_id] : [])),
     );
     let ghostRows = 0;
+    let gcExpiredMissing = 0;
     const ghostTop: string[] = [];
     for (const w of j.workspaces ?? []) {
       const ledger = path.join(w.root, ".agent-bus", "events.jsonl");
@@ -299,17 +350,22 @@ async function probeLedgers(home: string): Promise<FullProbe> {
         continue;
       }
       checked += 1;
+      const gcDigestIds = gcDigestEventIds(w.root);
       const rows = text.trim() === "" ? [] : text.trim().split("\n");
       for (const row of rows) {
         try {
-          const e = JSON.parse(row) as { payload_ref?: string; agent_id?: string };
+          const e = JSON.parse(row) as { event_id?: string; payload_ref?: string; agent_id?: string; ts?: string; payload_mtime_ms?: number };
           if (typeof e.agent_id === "string" && e.agent_id !== "" && e.agent_id !== "system" && !roster.has(e.agent_id)) {
             ghostRows += 1;
             if (ghostTop.length < 3) ghostTop.push(`${w.key}:${e.agent_id}`);
           }
           if (typeof e.payload_ref === "string" && e.payload_ref !== "") {
-            const p = path.join(w.root, ".agent-bus", e.payload_ref.replace(/\\/g, "/"));
-            if (!fs.existsSync(p)) problems.push(`${w.key} 外置 payload 缺失：${e.payload_ref}`);
+            const p = path.join(w.root, ".agent-bus", payloadRefToPath(e.payload_ref));
+            if (!fs.existsSync(p)) {
+              const eventId = e.event_id ?? e.payload_ref.split(/[\\/]/).pop()?.replace(/\.json$/, "");
+              if (isGcExpiredPayload(e) || (eventId !== undefined && gcDigestIds.has(eventId))) gcExpiredMissing += 1;
+              else problems.push(`${w.key} 外置 payload 缺失：${e.payload_ref}`);
+            }
           }
         } catch {
           problems.push(`${w.key} 台账尾行非 JSON`);
@@ -324,7 +380,7 @@ async function probeLedgers(home: string): Promise<FullProbe> {
         detail: `已查 ${checked} 账：外来代 ${ghostRows} 行（${ghostTop.join("、")}…）——agent_id 不在本机名册；增量复发＝有新写入源（典型：测试传真工作区路径），先查 acc-11③ 类用例`,
       };
     }
-    return { name, level: "green", detail: `已查 ${checked} 账（行数可读＋尾 5 行外置 payload 完整＋外来代 0 行）` };
+    return { name, level: "green", detail: `已查 ${checked} 账（行数可读＋外置 payload 无新鲜缺失＋外来代 0 行${gcExpiredMissing > 0 ? `；超 7 日 GC 缺失 ${gcExpiredMissing} 条按设计豁免` : ""}）` };
   } catch (e) {
     return { name, level: "red", detail: `workspaces.json 不可读：${e instanceof Error ? e.message : String(e)}`, fix: "bus status（首次调用显式传 workspace_root 注册）" };
   }
@@ -362,6 +418,7 @@ export function probeLedgerInvariants(home: string): FullProbe {
         continue; // 台账不可读由 probeLedgers 红档负责
       }
       checked += 1;
+      const gcDigestIds = gcDigestEventIds(w.root);
       const createdCount = new Map<string, number>();
       const finalSeqs = new Map<string, number[]>();
       const expiredMax = new Map<string, number>();
@@ -369,7 +426,7 @@ export function probeLedgerInvariants(home: string): FullProbe {
       for (const line of text.split("\n")) {
         const s = line.trim();
         if (s === "") continue;
-        let r: { event_id?: string; seq?: number; kind?: string; task_id?: string; payload_ref?: string };
+        let r: { event_id?: string; seq?: number; kind?: string; task_id?: string; payload_ref?: string; ts?: string; payload_mtime_ms?: number };
         try {
           r = JSON.parse(s);
         } catch {
@@ -390,8 +447,9 @@ export function probeLedgerInvariants(home: string): FullProbe {
           }
         }
         if (typeof r.payload_ref === "string" && r.payload_ref.startsWith("events")) {
-          const p = path.join(w.root, ".agent-bus", r.payload_ref.replace(/\\/g, "/"));
-          if (!fs.existsSync(p)) missingPayload += 1;
+          const p = path.join(w.root, ".agent-bus", payloadRefToPath(r.payload_ref));
+          const eventId = r.event_id ?? r.payload_ref.split(/[\\/]/).pop()?.replace(/\.json$/, "");
+          if (!fs.existsSync(p) && !isGcExpiredPayload(r) && !(eventId !== undefined && gcDigestIds.has(eventId))) missingPayload += 1;
         }
       }
       for (const [tid, n] of createdCount) {

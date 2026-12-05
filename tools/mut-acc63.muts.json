@@ -1,0 +1,22 @@
+[
+  {
+    "id": "MUT-63-1",
+    "name": "bootstrap 开关失效（恒不 404）→ SECURITY §3 承诺「bootstrap_enabled:false 关闭铸造开口」落空",
+    "file": "server/src/http.ts",
+    "from": "      if (loadConfigChecked(home).cfg.bootstrap_enabled === false) {",
+    "to": "      if (false) {",
+    "expect": [
+      "acc-63②"
+    ]
+  },
+  {
+    "id": "MUT-63-2",
+    "name": "吊销假删（认证主表 filter 改恒真保留）→ 吊销后 token 仍可用＝SECURITY §3「吊销即时面」落空（acc-63④ 首跑钓出的内存面洞同款）",
+    "file": "server/src/deploy.ts",
+    "from": "  data.principals = data.principals.filter((p) => p.agent_id !== agentId);",
+    "to": "  void agentId; // MUT-63-2 认证主表不删",
+    "expect": [
+      "acc-63④"
+    ]
+  }
+]

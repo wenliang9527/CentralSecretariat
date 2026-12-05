@@ -1,0 +1,32 @@
+[
+  {
+    "id": "MUT-62-1",
+    "name": "检测级开关失效（无当值恒不警）→ 桥探活挂印死实锤面不接派单（t-0427 场景复现）",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "      if (!hasActivePresence) {",
+    "to": "      if (false) {",
+    "expect": [
+      "acc-62①"
+    ]
+  },
+  {
+    "id": "MUT-62-2",
+    "name": "单侧躺单闸失效（名下超窗躺单恒不警）→ 常政裁「10 分钟没接单」判据落空（from 随三级判据套层改 10 空格缩进，2026-12-04）",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "          if (!hasInflight && oldest !== undefined) targetOfflineWarning = { agent_id: target.agent_id, level: \"idle_queue\", reason: \"unclaimed_backlog\", oldest_task_id: oldest.task_id, oldest_unclaimed_ms: oldest.ageMs };",
+    "to": "          if (false as boolean) targetOfflineWarning = { agent_id: target.agent_id, level: \"idle_queue\", reason: \"unclaimed_backlog\", oldest_task_id: oldest.task_id, oldest_unclaimed_ms: oldest.ageMs };",
+    "expect": [
+      "acc-62②"
+    ]
+  },
+  {
+    "id": "MUT-62-3",
+    "name": "桥心跳停跳判据失效（bridge_stale 恒不警）→ detected 已知边界（桥死→挂印无人执行→duty 冻结）永无守卫覆盖",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "        if (heartbeatEntries.length > 0 && !hasFreshHeartbeat) {",
+    "to": "        if (false) {",
+    "expect": [
+      "acc-62⑨"
+    ]
+  }
+]

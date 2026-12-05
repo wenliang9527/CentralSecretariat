@@ -2,6 +2,7 @@
   "name": "wake-core",
   "version": "1.0.0",
   "type": "module",
+  "license": "MIT",
   "engines": {
     "node": ">=22.5"
   },

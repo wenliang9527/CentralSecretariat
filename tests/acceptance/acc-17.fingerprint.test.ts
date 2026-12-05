@@ -23,6 +23,7 @@ import { connectShimProcess, startIsolatedBus, tmpRoot, type ShimClientHandle } 
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const srcDir = path.join(repoRoot, "server", "src");
+const PORT_BASE = Number(process.env.BUS_TEST_PORT_BASE ?? 18500);
 
 test("B1-a 指纹稳定：同源码连续多次计算必须同值（否则每次启动都像变了）", () => {
   const a = codeFingerprint();
@@ -181,7 +182,7 @@ test("B1-g shim 指纹每次现算（行为）：改内容立即拦、只改 mti
   const orig = fs.readFileSync(target, "utf8");
   let dirty = false;
   let shim: ShimClientHandle | null = null;
-  const bus = await startIsolatedBus(home, 18501, "cursor-main");
+  const bus = await startIsolatedBus(home, PORT_BASE + 1, "cursor-main");
   try {
     shim = await connectShimProcess(home, "cursor-main");
     const call = async (): Promise<{ isError?: boolean; content: { text: string }[] }> =>

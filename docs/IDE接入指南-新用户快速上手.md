@@ -23,16 +23,28 @@
 
 ## §0.1 一键安装（推荐）
 
+npm 用户优先用全局安装，获得稳定 shim 路径：
+
+```bash
+npm install -g @wenliang9527/agent-bus
+bus setup --ide <你的IDE> --workspace <项目根绝对路径> --dry-run
+bus setup --ide <你的IDE> --workspace <项目根绝对路径> --yes --with-agents
+```
+
+源码树内也可运行：
+
 ```bash
 cd <仓库>/server
 node bin/bus.mjs setup --ide <你的IDE> --workspace <项目根绝对路径> --dry-run
 node bin/bus.mjs setup --ide <你的IDE> --workspace <项目根绝对路径> --yes --with-agents
 ```
 
+- 前置 Node ≥22.5；setup 会在写入前显式预检。
+- `npx @wenliang9527/agent-bus setup` 可用，但 npm 缓存目录是临时路径，setup 会提示改用全局安装。
 - 首版支持：`zcode/dsh/kimi/codex/cline/opencode/mcode/mimo/trae/cursor/claude-code`。
 - `minimax`（配置路径冲突）与 `step`（形态未核实）首版显式不支持。
 - `dsh`／`mimo` 输出引导片段，不猜写 YAML／JSONC；其余尽量自动写入并备份。
-- `--with-agents` 才会投放项目根 `AGENTS.md`；已有文件只追加标记段，不覆盖。
+- `--with-agents` 才会投放项目根 `AGENTS.md`；已有文件只追加标记段，不覆盖；dry-run 会预告新建、备份追加或跳过。
 
 ## §1 铸身份（仅 HTTP 直连需要；stdio shim 零 init——首调自铸）
 

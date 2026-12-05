@@ -58,8 +58,8 @@
 | [`acc-61.directed-nudge.test.ts`](acc-61.directed-nudge.test.ts) | acc-61① 定向单 30min 催办＋阈值阶梯＋撤销面；②每受方在飞 ≤2 防洪水闸；③断租双通报＋emit 顶层 lease_notice 锚… | 4 |
 | [`acc-62.delegate-presence-guard.test.ts`](acc-62.delegate-presence-guard.test.ts) | acc-62① 派单面失位守卫三级（常政裁「10 分钟没接单」＋补裁「前提是没有正在处理任务」＋三级 bridge_stale）：①detected 检测级（当值表零活跃条目＝桥探活挂印死实锤）且单照建；②idle_queue 单侧证据级（名下超窗躺单附最老 id＋躺龄）；③躺单未超窗不判；④催办单不算证据；⑤干净席零字段；⑥名下有在飞在干活→躺单只是排队不判；⑦池席双源（左相 P1-1）；⑧跨区范围外不可见（左相 P2-1）；⑨bridge_stale 桥心跳停跳附 seat/tag/停跳时长（互斥单出）；⑩心跳新鲜/缺键双不判面；锚＝mut-acc62 三发… | 10 |
 | [`acc-63.bootstrap-gate-revoke.test.ts`](acc-63.bootstrap-gate-revoke.test.ts) | acc-63① SECURITY 件（常政旨「继续开工」§3 两承诺销账）：①开关缺省＝开＋config_flags 恒显 bootstrap=on；②bootstrap_enabled:false → 404 掩存在性＋免重启生效；③非法类型回落开＋报警；④吊销即时面（revoke 后 token 立即 401——内存/盘三面计数齐）；⑤查无 agent 显式 404；⑥无 Bearer 401；⑦吊销自己＝轮换（self_revoked＋吊完即死）；⑧纯函数面 server 未起可用；锚＝mut-acc63 两发… | 8 |
-| [`acc-64.package-bin.test.ts`](acc-64.package-bin.test.ts) | DX-02：private 兜底、npm bin 指向 mjs、pack 内容闭包、bin-only 指纹分级 | 4 |
-| [`acc-65.setup-wizard.test.ts`](acc-65.setup-wizard.test.ts) | DX-03：支持矩阵、dry-run、JSON/TOML 写入、AGENTS 投放、隔离验证 | 6 |
+| [`acc-64.package-bin.test.ts`](acc-64.package-bin.test.ts) | DX-02：private 兜底、npm bin 指向 mjs、pack 内容闭包、bin-only 指纹分级、CI scope 路径派生 | 5 |
+| [`acc-65.setup-wizard.test.ts`](acc-65.setup-wizard.test.ts) | DX-03：支持矩阵、dry-run、JSON/TOML 写入、AGENTS 投放、隔离验证、Node 预检、npx 警告 | 9 |
 | [`acc-66.token-output.test.ts`](acc-66.token-output.test.ts) | DX-04：日志脱敏、HTTP snippet 明文、--mask-token、tokens.json 0600 | 4 |
 | [`acc-67.skill-brief-budget.test.ts`](acc-67.skill-brief-budget.test.ts) | DX-05：tools/list／首次 status 字节预算、brief/full 下发 | 1 |
 | [`acc-68.delegate-preset.test.ts`](acc-68.delegate-preset.test.ts) | DX-06：simple/review/chain preset 与 §8.7 回归 | 5 |

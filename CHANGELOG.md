@@ -12,6 +12,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **发布评审修复（2026-12-05）**：CI pack 冒烟改为统一脚本，tarball 与 scope 安装目录从真源派生；setup 增加 Node ≥22.5 预检、npx 缓存路径警告与 AGENTS dry-run 提示；澄清 doctor/status 帮助分工，README 增加英文快速开始与全局安装建议。
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

@@ -34,13 +34,7 @@ jobs:
           node tools/bench-dx.mjs --check
       # Windows 与本地共用同一矩阵，避免 CI 只跑子集造成看守漂移。
       - name: npm 包安装冒烟（pack→install→bus --help）
-        shell: bash
-        run: |
-          cd server
-          npm pack --pack-destination "$RUNNER_TEMP"
-          mkdir -p "$RUNNER_TEMP/bus-pack-test"
-          npm install --prefix "$RUNNER_TEMP/bus-pack-test" "$RUNNER_TEMP"/agent-bus-*.tgz
-          node "$RUNNER_TEMP/bus-pack-test/node_modules/agent-bus/bin/bus.mjs" --help
+        run: node tools/ci-pack-smoke.mjs
       - name: 全矩阵（typecheck＋server＋插件＋文档/变异/门面锚）
         run: node tools/test-all.mjs
 
@@ -62,13 +56,7 @@ jobs:
           npm --prefix server run build
           node tools/bench-dx.mjs --check
       - name: npm 包安装冒烟（pack→install→bus --help）
-        shell: bash
-        run: |
-          cd server
-          npm pack --pack-destination "$RUNNER_TEMP"
-          mkdir -p "$RUNNER_TEMP/bus-pack-test"
-          npm install --prefix "$RUNNER_TEMP/bus-pack-test" "$RUNNER_TEMP"/agent-bus-*.tgz
-          node "$RUNNER_TEMP/bus-pack-test/node_modules/agent-bus/bin/bus.mjs" --help
+        run: node tools/ci-pack-smoke.mjs
       - name: 同一矩阵 POSIX profile（server 仅 fixtures＋acc-11/58，其余套件与 Windows 同注册表）
         run: node tools/test-all.mjs --platform linux
 

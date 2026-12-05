@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { applySetup, planSetup, SUPPORTED_IDES, UNSUPPORTED_IDES } from "../../server/src/setup.js";
+import { applySetup, planSetup, assertSupportedNode, npxCacheWarning, SUPPORTED_IDES, UNSUPPORTED_IDES } from "../../server/src/setup.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const serverDir = path.join(repoRoot, "server");
@@ -73,4 +73,33 @@ test("acc-65⑥ 包内 AGENTS 模板存在且含完整标记段", () => {
   const tpl = fs.readFileSync(path.join(serverDir, "templates", "AGENTS-workspace.md"), "utf8");
   assert.match(tpl, /# --- agent-bus begin ---/);
   assert.match(tpl, /# --- agent-bus end ---/);
+});
+
+test("acc-65⑦ Node 版本预检：22.5 通过，旧版显式拒绝", () => {
+  assert.doesNotThrow(() => assertSupportedNode("v22.5.0"));
+  assert.doesNotThrow(() => assertSupportedNode("v24.0.0"));
+  assert.throws(() => assertSupportedNode("v22.4.1"), /Node >=22\.5/);
+  assert.throws(() => assertSupportedNode("v20.0.0"), /Node >=22\.5/);
+});
+
+test("acc-65⑧ npx 缓存运行给显著警告", () => {
+  assert.equal(npxCacheWarning({}, "/repo/server/bin/setup.mjs"), undefined);
+  const byUa = npxCacheWarning({ npm_config_user_agent: "npm/10.9.9 node/v22.5.0 npx/10.9.9" }, "/repo/server/bin/setup.mjs");
+  assert.match(byUa ?? "", /缓存/);
+  assert.match(byUa ?? "", /npm install -g/);
+  const byPath = npxCacheWarning({}, "C:/npm-cache/_npx/abc/node_modules/@wenliang9527/agent-bus/bin/bus.mjs");
+  assert.match(byPath ?? "", /缓存/);
+});
+
+test("acc-65⑨ dry-run 预告 AGENTS 新建／备份追加／跳过", () => {
+  const ws = tmpWorkspace();
+  try {
+    const opts = { ide: "cursor", workspace: ws, dryRun: true, yes: true, withAgents: true };
+    assert.ok(planSetup(opts).notes.some((n) => /新建 AGENTS\.md/.test(n)));
+    const agents = path.join(ws, "AGENTS.md");
+    fs.writeFileSync(agents, "# Existing\n");
+    assert.ok(planSetup(opts).notes.some((n) => /备份.*追加/.test(n)));
+    fs.writeFileSync(agents, "# --- agent-bus begin ---\n# --- agent-bus end ---\n");
+    assert.ok(planSetup(opts).notes.some((n) => /跳过/.test(n)));
+  } finally { fs.rmSync(ws, { recursive: true, force: true }); }
 });

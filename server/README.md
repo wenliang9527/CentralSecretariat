@@ -10,6 +10,8 @@ bus --help
 npx @wenliang9527/agent-bus setup --ide cursor --workspace <项目根绝对路径> --dry-run
 ```
 
+要求 Node ≥22.5；setup 写入前会预检。`npx` 缓存路径可能随清理失效，长期使用建议全局安装。
+
 源码开发路径：
 
 ```bash

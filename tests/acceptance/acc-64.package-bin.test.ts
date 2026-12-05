@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { codeFingerprints } from "../../server/src/codefingerprint.js";
 import { resolveNpmCli } from "../../tools/lib/npm-cli.mjs";
+import { installedPackageDir, tarballNameFromPackJson } from "../../tools/ci-pack-smoke.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const serverDir = path.join(repoRoot, "server");
@@ -48,6 +49,12 @@ test("acc-64③ npm pack→install 后 bus.mjs 可运行（覆盖依赖 hoist）
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("acc-64⑤ CI pack smoke 派生 scope tarball 与安装目录", () => {
+  const raw = JSON.stringify([{ filename: "wenliang9527-agent-bus-0.1.0.tgz" }]);
+  assert.equal(tarballNameFromPackJson(raw), "wenliang9527-agent-bus-0.1.0.tgz");
+  assert.equal(installedPackageDir("C:/tmp/prefix", "@wenliang9527/agent-bus"), path.join("C:/tmp/prefix", "node_modules", "@wenliang9527", "agent-bus"));
 });
 
 test("acc-64④ 只改 bin 启动器：src 不变、bin 变、combined 变", () => {

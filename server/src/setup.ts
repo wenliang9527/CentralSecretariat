@@ -44,6 +44,22 @@ export interface SetupPlan {
   notes: string[];
 }
 
+export function assertSupportedNode(version = process.version): void {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if (!m) throw new Error(`无法解析 Node 版本：${version}`);
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  if (major < 22 || (major === 22 && minor < 5)) {
+    throw new Error(`Node >=22.5  required；当前 ${version}。请升级 Node 后重试。`);
+  }
+}
+
+export function npxCacheWarning(env: NodeJS.ProcessEnv = process.env, entry = process.argv[1]): string | undefined {
+  const ua = env.npm_config_user_agent ?? "";
+  if (!/\bnpx\b/i.test(ua) && !/[\\/]_npx[\\/]/i.test(entry ?? "")) return undefined;
+  return "检测到 npx 临时缓存运行：写入的 shim 路径可能随 npm 缓存清理失效。建议先 npm install -g @wenliang9527/agent-bus，再运行 bus setup。";
+}
+
 function homePath(...parts: string[]): string {
   return path.join(os.homedir(), ...parts);
 }
@@ -70,6 +86,8 @@ export function planSetup(opts: SetupOptions): SetupPlan {
   const workspace = path.resolve(opts.workspace);
   const agent = `bus-${opts.ide}`;
   const notes: string[] = [];
+  const npxWarning = npxCacheWarning();
+  if (npxWarning) notes.push(npxWarning);
   let mode: SetupPlan["mode"];
   let configPath: string | undefined;
   let configText: string | undefined;
@@ -126,8 +144,15 @@ export function planSetup(opts: SetupOptions): SetupPlan {
     configText = JSON.stringify(doc, null, 2) + "\n";
   }
 
+  if (configPath) notes.push(fs.existsSync(configPath) ? "配置文件已存在，将备份后合并" : "将新建配置文件");
   const agentsPath = path.join(workspace, "AGENTS.md");
   const agentsText = opts.withAgents ? fs.readFileSync(AGENTS_TEMPLATE, "utf8") : undefined;
+  if (opts.withAgents) {
+    const old = fs.existsSync(agentsPath) ? fs.readFileSync(agentsPath, "utf8") : "";
+    if (old.includes("# --- agent-bus begin ---")) notes.push("AGENTS.md 已含 agent-bus 标记段，将跳过");
+    else if (old !== "") notes.push("AGENTS.md 已存在，将备份并追加 agent-bus 标记段");
+    else notes.push("将新建 AGENTS.md 并写入 agent-bus 标记段");
+  }
   return { ide: opts.ide, workspace, mode, configPath, configText, command, agentsPath, agentsText, notes };
 }
 
@@ -197,6 +222,7 @@ async function verifyIsolated(ide: string, workspace: string): Promise<void> {
 }
 
 export async function applySetup(opts: SetupOptions): Promise<{ plan: SetupPlan; written: string[]; backups: string[]; verified: boolean }> {
+  assertSupportedNode();
   const plan = planSetup(opts);
   const written: string[] = [];
   const backups: string[] = [];
@@ -242,6 +268,7 @@ export async function applySetup(opts: SetupOptions): Promise<{ plan: SetupPlan;
 export async function runSetup(argv: string[]): Promise<void> {
   if (argv.includes("--help")) {
     console.log("用法：bus setup --ide <ide> --workspace <绝对路径> [--dry-run] [--yes] [--with-agents]");
+    console.log("要求：Node >=22.5；npx 缓存运行会提示改用全局安装以获得稳定 shim 路径。");
     return;
   }
   const { values } = parseArgs({
@@ -266,6 +293,7 @@ export async function runSetup(argv: string[]): Promise<void> {
     console.log(JSON.stringify(result.plan, null, 2));
     return;
   }
+  for (const note of result.plan.notes) console.log(`[setup] ${note}`);
   console.log(`[setup] ✓ ${result.plan.ide} 接入完成；写入 ${result.written.length} 项，隔离验证 ${result.verified ? "通过" : "未运行"}`);
   for (const f of result.written) console.log(`  - ${f}`);
   for (const b of result.backups) console.log(`  备份：${b}`);

@@ -2038,6 +2038,8 @@ __export(setup_exports, {
   SUPPORTED_IDES: () => SUPPORTED_IDES,
   UNSUPPORTED_IDES: () => UNSUPPORTED_IDES,
   applySetup: () => applySetup,
+  assertSupportedNode: () => assertSupportedNode,
+  npxCacheWarning: () => npxCacheWarning,
   planSetup: () => planSetup,
   runSetup: () => runSetup
 });
@@ -2050,6 +2052,20 @@ import { parseArgs } from "node:util";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 import { createRequire as createRequire2 } from "node:module";
 import { createInterface } from "node:readline/promises";
+function assertSupportedNode(version = process.version) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if (!m) throw new Error(`\u65E0\u6CD5\u89E3\u6790 Node \u7248\u672C\uFF1A${version}`);
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  if (major < 22 || major === 22 && minor < 5) {
+    throw new Error(`Node >=22.5  required\uFF1B\u5F53\u524D ${version}\u3002\u8BF7\u5347\u7EA7 Node \u540E\u91CD\u8BD5\u3002`);
+  }
+}
+function npxCacheWarning(env = process.env, entry2 = process.argv[1]) {
+  const ua = env.npm_config_user_agent ?? "";
+  if (!/\bnpx\b/i.test(ua) && !/[\\/]_npx[\\/]/i.test(entry2 ?? "")) return void 0;
+  return "\u68C0\u6D4B\u5230 npx \u4E34\u65F6\u7F13\u5B58\u8FD0\u884C\uFF1A\u5199\u5165\u7684 shim \u8DEF\u5F84\u53EF\u80FD\u968F npm \u7F13\u5B58\u6E05\u7406\u5931\u6548\u3002\u5EFA\u8BAE\u5148 npm install -g @wenliang9527/agent-bus\uFF0C\u518D\u8FD0\u884C bus setup\u3002";
+}
 function homePath(...parts) {
   return path13.join(os2.homedir(), ...parts);
 }
@@ -2075,6 +2091,8 @@ function planSetup(opts) {
   const workspace = path13.resolve(opts.workspace);
   const agent = `bus-${opts.ide}`;
   const notes = [];
+  const npxWarning = npxCacheWarning();
+  if (npxWarning) notes.push(npxWarning);
   let mode;
   let configPath;
   let configText;
@@ -2145,8 +2163,15 @@ function planSetup(opts) {
     }
     configText = JSON.stringify(doc, null, 2) + "\n";
   }
+  if (configPath) notes.push(fs11.existsSync(configPath) ? "\u914D\u7F6E\u6587\u4EF6\u5DF2\u5B58\u5728\uFF0C\u5C06\u5907\u4EFD\u540E\u5408\u5E76" : "\u5C06\u65B0\u5EFA\u914D\u7F6E\u6587\u4EF6");
   const agentsPath = path13.join(workspace, "AGENTS.md");
   const agentsText = opts.withAgents ? fs11.readFileSync(AGENTS_TEMPLATE, "utf8") : void 0;
+  if (opts.withAgents) {
+    const old = fs11.existsSync(agentsPath) ? fs11.readFileSync(agentsPath, "utf8") : "";
+    if (old.includes("# --- agent-bus begin ---")) notes.push("AGENTS.md \u5DF2\u542B agent-bus \u6807\u8BB0\u6BB5\uFF0C\u5C06\u8DF3\u8FC7");
+    else if (old !== "") notes.push("AGENTS.md \u5DF2\u5B58\u5728\uFF0C\u5C06\u5907\u4EFD\u5E76\u8FFD\u52A0 agent-bus \u6807\u8BB0\u6BB5");
+    else notes.push("\u5C06\u65B0\u5EFA AGENTS.md \u5E76\u5199\u5165 agent-bus \u6807\u8BB0\u6BB5");
+  }
   return { ide: opts.ide, workspace, mode, configPath, configText, command, agentsPath, agentsText, notes };
 }
 function writeWithBackup(file, text) {
@@ -2224,6 +2249,7 @@ async function verifyIsolated(ide, workspace) {
   }
 }
 async function applySetup(opts) {
+  assertSupportedNode();
   const plan = planSetup(opts);
   const written = [];
   const backups = [];
@@ -2264,6 +2290,7 @@ async function applySetup(opts) {
 async function runSetup(argv) {
   if (argv.includes("--help")) {
     console.log("\u7528\u6CD5\uFF1Abus setup --ide <ide> --workspace <\u7EDD\u5BF9\u8DEF\u5F84> [--dry-run] [--yes] [--with-agents]");
+    console.log("\u8981\u6C42\uFF1ANode >=22.5\uFF1Bnpx \u7F13\u5B58\u8FD0\u884C\u4F1A\u63D0\u793A\u6539\u7528\u5168\u5C40\u5B89\u88C5\u4EE5\u83B7\u5F97\u7A33\u5B9A shim \u8DEF\u5F84\u3002");
     return;
   }
   const { values } = parseArgs({
@@ -2288,6 +2315,7 @@ async function runSetup(argv) {
     console.log(JSON.stringify(result.plan, null, 2));
     return;
   }
+  for (const note of result.plan.notes) console.log(`[setup] ${note}`);
   console.log(`[setup] \u2713 ${result.plan.ide} \u63A5\u5165\u5B8C\u6210\uFF1B\u5199\u5165 ${result.written.length} \u9879\uFF0C\u9694\u79BB\u9A8C\u8BC1 ${result.verified ? "\u901A\u8FC7" : "\u672A\u8FD0\u884C"}`);
   for (const f of result.written) console.log(`  - ${f}`);
   for (const b of result.backups) console.log(`  \u5907\u4EFD\uFF1A${b}`);
@@ -6688,11 +6716,11 @@ function printHelp() {
   bus setup --ide <ide> --workspace <\u7EDD\u5BF9\u8DEF\u5F84> [--dry-run] [--yes] [--with-agents]
                                           \u4E00\u952E\u5199 stdio shim \u914D\u7F6E\u3001\u53EF\u9009\u6295\u653E AGENTS.md\uFF0C\u5E76\u7528\u9694\u79BB\u5B9E\u4F8B\u9A8C\u8BC1
   bus status [--workspace <root>] [--agent <id>] [--all] [--json]
-                                          \u4EBA\u7C7B\u53EA\u8BFB\u89C2\u8D26\uFF1B\u4E0D\u6CE8\u518C\u5DE5\u4F5C\u533A\u3001\u4E0D\u5199\u53F0\u8D26
+                                          \u4EBA\u7C7B\u53EA\u8BFB\u89C2\u8D26\uFF1A\u770B\u4EFB\u52A1\u3001\u5E2D\u4F4D\u4E0E\u5F53\u503C\uFF1B\u4E0D\u6CE8\u518C\u5DE5\u4F5C\u533A\u3001\u4E0D\u5199\u53F0\u8D26
   bus tasks [--workspace <root>] [--status <ready|claimed|working|blocked|completed|failed|cancelled|expired>] [--agent <id>] [--all] [--json]
                                           \u53EA\u8BFB\u4EFB\u52A1\u5217\u8868\uFF1B\u72B6\u6001\u679A\u4E3E\u4E0E TaskStatus \u4E00\u81F4
   bus stats [--json]                     \u53EA\u8BFB\u53F0\u8D26\u8FD0\u8425\u6307\u6807
-  bus doctor [--check] [--full]           \u9759\u6001\u8DEF\u5F84\u8868 / \u8FD0\u884C\u65F6\u6821\u9A8C / --full\uFF1D\u53EA\u8BFB\u5168\u8BCA\u65AD\uFF08server\xB7\u6865\xB7\u9762\u677F\xB7hook\xB7\u53F0\u8D26\uFF0C\u4E09\u6863\u8F93\u51FA\uFF09
+  bus doctor [--check] [--full]           \u73AF\u5883\u5065\u5EB7\u4E0E\u8FD0\u884C\u65F6\u6821\u9A8C\uFF08\u4E0D\u662F\u4EFB\u52A1\u89C2\u8D26\uFF09\uFF1B--full\uFF1D\u53EA\u8BFB\u5168\u8BCA\u65AD
   bus log [--all] [--json] [--workspace <root>] [--since <iso|30m|2h|1d>]
                                           \u805A\u5408\u5404\u5DE5\u4F5C\u533A\u4E8B\u4EF6\uFF08--all \u542B\u5F52\u6863\u6BB5\u4E0E\u53F0\u8D26\uFF09\uFF1B--since \u53EA\u663E\u8BE5\u65F6\u523B
                                           \u4E4B\u540E\u7684\u4E8B\u4EF6\uFF08ISO 8601 \u6216\u76F8\u5BF9\u65F6\u957F m/h/d\uFF09\uFF0C\u89E3\u6790\u8D25\u663E\u5F0F\u62A5\u9519 exit 2

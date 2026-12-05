@@ -14,6 +14,7 @@
 | `verify-dx.mjs` | DX 专项验证入口 |
 | `install-host-plugin.mjs` | DSH／zcode 插件安装向导；默认 dry-run |
 | `release-candidate.mjs` | 生成发布候选包、SPDX SBOM 与 SHA256 校验和；不执行发布 |
+| `ci-pack-smoke.mjs` | CI pack→install→help；派生 scope 包 tarball 与安装目录 |
 
 ## 日常验证（主仓全量）
 

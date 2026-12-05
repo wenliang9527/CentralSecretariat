@@ -207,6 +207,14 @@ test("DX-10 构建入口：prepack 构建＋dist 默认＋CI 体验预算", () =
   assert.match(read(".github/workflows/ci.yml"), /bench-dx\.mjs --check/, "CI 必须运行体验预算门");
 });
 
+test("CI pack smoke 不硬编码 scope 包路径", () => {
+  const ci = read(".github/workflows/ci.yml");
+  assert.doesNotMatch(ci, /agent-bus-\*\.tgz/, "CI 不得硬编码非 scope tarball glob");
+  assert.doesNotMatch(ci, /node_modules\/agent-bus\/bin\/bus\.mjs/, "CI 不得硬编码非 scope 安装目录");
+  assert.match(ci, /node tools\/ci-pack-smoke\.mjs/, "CI 应调用统一 pack smoke");
+  if (!IS_SNAPSHOT) assert.ok(read("tools/export-oss.mjs").includes('"tools/ci-pack-smoke.mjs"'), "pack smoke 必须随快照导出");
+});
+
 test("DX-12 发布候选：手动触发＋确认门＋SBOM／校验和", () => {
   if (IS_SNAPSHOT) return; // 发布 workflow 只属主仓
   const wf = read(".github/workflows/release.yml");

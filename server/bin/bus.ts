@@ -100,11 +100,11 @@ function printHelp(): void {
   bus setup --ide <ide> --workspace <绝对路径> [--dry-run] [--yes] [--with-agents]
                                           一键写 stdio shim 配置、可选投放 AGENTS.md，并用隔离实例验证
   bus status [--workspace <root>] [--agent <id>] [--all] [--json]
-                                          人类只读观账；不注册工作区、不写台账
+                                          人类只读观账：看任务、席位与当值；不注册工作区、不写台账
   bus tasks [--workspace <root>] [--status <ready|claimed|working|blocked|completed|failed|cancelled|expired>] [--agent <id>] [--all] [--json]
                                           只读任务列表；状态枚举与 TaskStatus 一致
   bus stats [--json]                     只读台账运营指标
-  bus doctor [--check] [--full]           静态路径表 / 运行时校验 / --full＝只读全诊断（server·桥·面板·hook·台账，三档输出）
+  bus doctor [--check] [--full]           环境健康与运行时校验（不是任务观账）；--full＝只读全诊断
   bus log [--all] [--json] [--workspace <root>] [--since <iso|30m|2h|1d>]
                                           聚合各工作区事件（--all 含归档段与台账）；--since 只显该时刻
                                           之后的事件（ISO 8601 或相对时长 m/h/d），解析败显式报错 exit 2

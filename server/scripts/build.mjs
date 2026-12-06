@@ -45,7 +45,14 @@ try {
   fs.cpSync(path.join(serverDir, "templates"), path.join(tmpDir, "templates"), { recursive: true });
   fs.copyFileSync(path.join(serverDir, "src", "shim.mjs"), path.join(tmpDir, "shim.mjs"));
   for (const name of ["dsh-agent-bus-bridge", "dsh-agent-bus-panel"]) {
-    fs.cpSync(path.join(serverDir, "..", "plugins", name), path.join(tmpDir, "plugins", name), { recursive: true });
+    const src = path.join(serverDir, "..", "plugins", name);
+    const dest = path.join(tmpDir, "plugins", name);
+    fs.mkdirSync(dest, { recursive: true });
+    for (const file of ["package.json", "cordis.patch.yml", "dsh-plugin.naming.json", "LICENSE"]) {
+      const from = path.join(src, file);
+      if (fs.existsSync(from)) fs.copyFileSync(from, path.join(dest, file));
+    }
+    fs.cpSync(path.join(src, "src"), path.join(dest, "src"), { recursive: true });
   }
   if (fs.existsSync(outDir)) fs.renameSync(outDir, backupDir);
   try { fs.renameSync(tmpDir, outDir); }

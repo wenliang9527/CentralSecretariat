@@ -11,5 +11,5 @@
     "smoke": "node tools/smoke-fresh-install.mjs",
     "docs:check": "node tools/scan-deadlinks.mjs --quiet"
   },
-  "version": "0.2.0"
+  "version": "0.2.1"
 }

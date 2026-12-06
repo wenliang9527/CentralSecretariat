@@ -67,7 +67,7 @@ t-0147 是它第一次咬到审稿人自己。
 全段击杀会误杀他树测试总线）。另：行尾坑同族——本仓 doctor.ts 是 CRLF、bus.ts 是 LF，
 写变异/锚按**该文件实际行尾**取，锚不命中先查行尾再查逻辑（检员曾假绿一轮）。
 
-**现役口径（t-0357 P3-2 补）**：改 `server/src` 下任何文件（**连注释都算**）→ 内容哈希 code_hash 变 → 总线拦工具调用报指纹不符 → `cd server && npx tsx bin/bus.ts restart` 载新码即愈；tools/ 与 docs/ 改动不触闸。
+**现役口径（t-0357 P3-2 补）**：改 `server/src` 下任何文件（**连注释都算**）→ 内容哈希 code_hash 变 → 总线拦工具调用报指纹不符 → `bus restart` 载新码即愈；tools/ 与 docs/ 改动不触闸。
 
 ## 11. 盘上锚三查：对文件、对字段、实读一行（t-0179 批盯单空转 1h 实弹）
 
@@ -172,7 +172,7 @@ hash，池文件无该字段）。终局＝**双闸分工**：discover 只当「
 
 ## 23. 运维四课（2026-11-29~12-01 零散实弹收拢）
 
-- **`npm run restart` 空转**：package.json 无 stop/start script 时 npm restart 等于没操作（静默无害但误以为已重启）——bus 重启正解 `cd server && npx tsx bin/bus.ts restart`，重启后看 `/healthz` 的 `code_hash`/`started_at` 换新才算数（12-01 深夜误「重启」被旧 started_at 识破）。
+- **`npm run restart` 空转**：package.json 无 stop/start script 时 npm restart 等于没操作（静默无害但误以为已重启）——bus 重启正解 `bus restart`，重启后看 `/healthz` 的 `code_hash`/`started_at` 换新才算数（12-01 深夜误「重启」被旧 started_at 识破）。
 - **bus_delegate VALIDATION_ERROR ≠ 未建单**（t-0368/0369 双单课）：校验报错后先对账（bus_status 看有没有半途建出的单）再重发——连发会重复建单；acceptance 上限 3 条、报错先读字段名（field 提示直指超限项）。
 - **NTFS ADS 雷**：文件名/标识串带盘符冒号（如 `D:path` slug）在 Windows 落盘成 NTFS 备用数据流——目录看着存在、内容不可见（值守席位 slug 实弹）。任何「路径段拼进文件名」先替换冒号。
 - **中文提交信息经文件承载**：`git commit -F <file>`（message 写临时文件）避开命令行内联中文的转义/编码层；`git add -A` 会把无关未跟踪卷一起带上（御史候旨卷两次险些入库）——提交前 `git status --short` 逐文件点名 add。

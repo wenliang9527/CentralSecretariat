@@ -28,6 +28,9 @@ jobs:
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
+      - name: 生产依赖安全审计
+        working-directory: server
+        run: npm audit --omit=dev --registry=https://registry.npmjs.org
       - name: 构建 dist 与体验预算
         run: |
           npm --prefix server run build
@@ -51,6 +54,9 @@ jobs:
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
+      - name: 生产依赖安全审计
+        working-directory: server
+        run: npm audit --omit=dev --registry=https://registry.npmjs.org
       - name: 构建 dist 与体验预算
         run: |
           npm --prefix server run build
@@ -75,6 +81,9 @@ jobs:
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
+      - name: 生产依赖安全审计
+        working-directory: server
+        run: npm audit --omit=dev --registry=https://registry.npmjs.org
       - name: 构建 dist 与体验预算
         run: |
           npm --prefix server run build

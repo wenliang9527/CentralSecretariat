@@ -98,3 +98,19 @@ test("acc-69⑥ refresh-runtime 刷新稳定 launcher 指针且不注册工作�
     assert.equal(fs.existsSync(path.join(home, "workspaces.json")), false);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test("acc-69⑦ resolveBusHome 与 homeOf 对 AGENT_BUS_HOME 口径一致", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc69-home-resolve-"));
+  const saved = process.env.AGENT_BUS_HOME;
+  process.env.AGENT_BUS_HOME = home;
+  try {
+    const { resolveBusHome } = await import("../../server/src/home.js");
+    const { homeOf } = await import("../../server/src/doctor.js");
+    assert.equal(resolveBusHome(), path.resolve(home));
+    assert.equal(homeOf(), path.resolve(home));
+  } finally {
+    if (saved === undefined) delete process.env.AGENT_BUS_HOME;
+    else process.env.AGENT_BUS_HOME = saved;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

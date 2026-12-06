@@ -56,6 +56,7 @@ import { wireOpsTask } from "./bus/ops-task.js";
 import { wireOpsDelegate } from "./bus/ops-delegate.js";
 import { wireMaintenance } from "./bus/maintenance.js";
 import { wireEvents } from "./bus/events.js";
+import { resolveBusHome } from "./home.js";
 
 /**
  * 值守覆盖自报判读（t-0365 乙）：读 <home>/hook-state/active-ws.json（bus-watch 每轮自报现役 ws
@@ -540,7 +541,7 @@ export interface CheckoutResult {
 // ---------------------------------------------------------------------------
 
 export function createRuntime(opts: RuntimeOptions = {}): Runtime {
-  const home = opts.home ?? path.join(process.env["AGENT_BUS_HOME"] ?? process.env["USERPROFILE"] ?? process.env["HOME"] ?? ".", ".agent-bus");
+  const home = opts.home ?? resolveBusHome();
   const nowFn = opts.now ?? (() => Date.now());
   // —— B2（拟案 v2 §1.4，2026-11-28）：闭包可变态显式化 ——
   // recon 实况：状态主体本就在 rt/ctx 对象上（workspaces Map 在 rt、tasks Map 在 WorkspaceCtx），

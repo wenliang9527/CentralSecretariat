@@ -25,6 +25,7 @@ import { normalizeWorkspaceRoot as wsNormalize } from "./workspace.js";
 import { registerBusTools } from "./tools.js";
 import { bootstrapPrincipal, revokePrincipal } from "./deploy.js";
 import { codeFingerprints } from "./codefingerprint.js";
+import { resolveBusHome } from "./home.js";
 
 // 源码指纹（B1/S1）：进程启动时算一次并固定——它标识"这份进程跑的是哪份源码"，
 // 不该随请求变化。src 主指纹用于阻断，bin 辅助指纹只提示。
@@ -116,7 +117,7 @@ function probeHealthz(port: number): Promise<boolean> {
  */
 export async function startServer(opts: StartOptions = {}): Promise<StartResult> {
   // 进程内互斥靠 bus.lock（A7）；模块变量仅跟踪「当前服务工具调用的实例」（生产＝单实例）
-  const home = opts.home ?? path.join(process.env["AGENT_BUS_HOME"] ?? process.env["USERPROFILE"] ?? process.env["HOME"] ?? ".", ".agent-bus");
+  const home = opts.home ?? resolveBusHome();
   fs.mkdirSync(home, { recursive: true });
 
   const cfg = loadConfig(home);

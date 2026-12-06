@@ -86,3 +86,26 @@ test("acc-71⑦ setup --lang en 投放英文 AGENTS 模板", async () => {
     fs.rmSync(ws, { recursive: true, force: true });
   }
 });
+
+test("acc-71⑧ help/dry-run/status/quickstart 不创建真实 home", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc71-no-home-"));
+  const ws = path.join(root, "workspace");
+  fs.mkdirSync(ws, { recursive: true });
+  try {
+    const cases = [
+      { name: "help", args: ["--help"], cwd: root },
+      { name: "dry-run", args: ["setup", "--ide", "cursor", "--dry-run"], cwd: ws },
+      { name: "status", args: ["status", "--json"], cwd: root },
+      { name: "quickstart", args: ["quickstart", "--json"], cwd: root },
+    ];
+    for (const c of cases) {
+      const home = path.join(root, `home-${c.name}`);
+      const r = spawnSync(process.execPath, [tsxCli, busTs, ...c.args], {
+        cwd: c.cwd, env: { ...process.env, AGENT_BUS_HOME: home }, encoding: "utf8", timeout: 60_000,
+      });
+      if (c.name === "status") assert.equal(r.status, 1, `${c.name}: ${r.stderr}`);
+      else assert.equal(r.status, 0, `${c.name}: ${r.stderr}`);
+      assert.equal(fs.existsSync(home), false, `${c.name} 不应创建 AGENT_BUS_HOME`);
+    }
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

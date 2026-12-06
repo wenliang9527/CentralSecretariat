@@ -50,7 +50,7 @@ test("acc-70② 构建产物可运行且模板随行；dist 不进入源码指�
   const map = JSON.parse(fs.readFileSync(path.join(distDir, "bus.mjs.map"), "utf8"));
   assert.equal(map.sourcesContent, undefined, "source map 不得内嵌源码，避免导出泄露扫描误报");
   const help = execFileSync(process.execPath, [path.join(distDir, "bus.mjs"), "--help"], { encoding: "utf8" });
-  assert.match(help, /agent-bus v0.2.0/);
+  assert.match(help, /agent-bus v0.2.1/);
   assert.match(help, /bus setup/);
   assert.deepEqual(codeFingerprints(serverDir), before, "dist 构建不得改变 src/bin 指纹");
 });
@@ -64,6 +64,8 @@ test("acc-70③ pack→install 后默认走 dist，隐藏 tsx 仍可运行", asy
     assert.ok(info.files.some((f: { path: string }) => f.path === "dist/bus.mjs"));
     assert.ok(info.files.some((f: { path: string }) => f.path === "dist/shim.mjs"));
     assert.ok(!info.files.some((f: { path: string }) => f.path.startsWith("src/")));
+    assert.ok(!info.files.some((f: { path: string }) => f.path.startsWith("dist/plugins/") && f.path.includes("/test/")), "发布包不应包含插件测试");
+    assert.ok(!info.files.some((f: { path: string }) => f.path.endsWith("/_b.log")), "发布包不应包含运行日志");
     const prefix = path.join(tmp, "prefix");
     execFileSync(process.execPath, [resolveNpmCli(), "install", "--prefix", prefix, path.join(tmp, info.filename), "--no-audit", "--no-fund"], { stdio: "ignore" });
     const pkg = JSON.parse(fs.readFileSync(path.join(serverDir, "package.json"), "utf8"));
@@ -81,7 +83,7 @@ test("acc-70③ pack→install 后默认走 dist，隐藏 tsx 仍可运行", asy
     }
     try {
       const help = execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "--help"], { encoding: "utf8" });
-      assert.match(help, /agent-bus v0.2.0/);
+      assert.match(help, /agent-bus v0.2.1/);
       const workspace = path.join(tmp, "workspace");
       fs.mkdirSync(workspace, { recursive: true });
       execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "setup", "--ide", "cursor", "--workspace", workspace, "--yes", "--with-agents"], { stdio: "ignore" });

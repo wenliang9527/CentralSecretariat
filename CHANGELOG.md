@@ -12,6 +12,20 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-06
+
+### Fixed
+
+- **生产依赖安全**：`cross-spawn` override 到 7.1.2，修复 Windows 命令注入 critical 公告；CI 与发布门加入 `npm audit --omit=dev`。
+- **CLI 零副作用**：`bus --help`、`setup --dry-run`、`status`、`quickstart` 不再创建真实 `AGENT_BUS_HOME`。
+- **home 解析统一**：新增 `resolveBusHome()`，`AGENT_BUS_HOME` 不再被二次拼接 `.agent-bus`。
+- **发布包裁剪**：DSH 插件仅复制 runtime 文件，排除测试与运行日志。
+
+### Changed
+
+- **项目定位**：补充“不同模型在各自原生 IDE 中发挥最佳实力，agent-bus 让这些会话协作”的说明。
+- **活跃文档**：统一 npm-first 与 `bus` 命令，移除已实现功能的“待实现”描述。
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
@@ -279,7 +293,8 @@
 - server/package.json：`tsx` 从 devDependencies 移入 dependencies——
   `npm install --omit=dev` 安装后 `bus` 命令不再瘫痪。
 
-[Unreleased]: https://github.com/wenliang9527/CentralSecretariat/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/wenliang9527/CentralSecretariat/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.2.1
 [0.2.0]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.2.0
 [0.1.1]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.1.1
 [0.1.0]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.1.0

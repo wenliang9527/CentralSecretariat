@@ -1,6 +1,6 @@
 {
   "name": "@wenliang9527/agent-bus",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "CentralSecretariat — 多 IDE / 多 Agent 协作总线（MCP Streamable HTTP, 单机单例）",
   "type": "module",
   "private": true,
@@ -53,5 +53,8 @@
     "esbuild": "^0.28.2",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2"
   }
 }

@@ -63,6 +63,6 @@
 | [`acc-66.token-output.test.ts`](acc-66.token-output.test.ts) | DX-04：日志脱敏、HTTP snippet 明文、--mask-token、tokens.json 0600 | 4 |
 | [`acc-67.skill-brief-budget.test.ts`](acc-67.skill-brief-budget.test.ts) | DX-05：tools/list／首次 status 字节预算、brief/full 下发 | 1 |
 | [`acc-68.delegate-preset.test.ts`](acc-68.delegate-preset.test.ts) | DX-06：simple/review/chain preset 与 §8.7 回归 | 5 |
-| [`acc-69.cli-readonly.test.ts`](acc-69.cli-readonly.test.ts) | DX-07：人类 CLI 只读、TaskStatus、未注册提示、JSON、refresh-runtime | 6 |
-| [`acc-70.build-artifact.test.ts`](acc-70.build-artifact.test.ts) | DX-10：dist-only 构建、无 tsx 发布包、dist shim 冷启、bench 预算 | 4 |
-| [`acc-71.quickstart.test.ts`](acc-71.quickstart.test.ts) | 0.2.0：隔离 quickstart、JSON、setup 默认值、英文 help／AGENTS | 7 |
+| [`acc-69.cli-readonly.test.ts`](acc-69.cli-readonly.test.ts) | DX-07：人类 CLI 只读、TaskStatus、未注册提示、JSON、refresh-runtime、home 解析 | 7 |
+| [`acc-70.build-artifact.test.ts`](acc-70.build-artifact.test.ts) | DX-10：dist-only 构建、无 tsx 发布包、插件运行时裁剪、dist shim 冷启、bench 预算 | 4 |
+| [`acc-71.quickstart.test.ts`](acc-71.quickstart.test.ts) | 0.2.0：隔离 quickstart、JSON、setup 默认值、英文 help／AGENTS、CLI 零副作用 | 8 |

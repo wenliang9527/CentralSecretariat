@@ -6,19 +6,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { readJson, loadConfig, loadConfigChecked, loadPrincipals, loadTokensFile, loadWorkspacesFile, readJsonl, readJsonlGz, releaseBusLock, type BusEvent, type BusLockContent, type LedgerRow } from "../src/store.js";
 import { maskToken, mintPrincipal, snippetFor, writeMarkedSection } from "../src/deploy.js";
-import { printStaticPaths, checkRuntime, homeOf } from "../src/doctor.js";
+import { printStaticPaths, checkRuntime } from "../src/doctor.js";
+import { resolveBusHome } from "../src/home.js";
 import { normalizeWorkspaceRoot } from "../src/workspace.js";
 import { listPools, poolPathOf } from "../src/pool.js";
 import { cliNodeArgs } from "../src/paths.js";
 
-const VERSION = "0.2.0";
+const VERSION = "0.2.1";
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const cmd = argv[0] ?? "help";
   const lang: "zh" | "en" = argv.includes("--lang=en") || (argv.includes("--lang") && argv[argv.indexOf("--lang") + 1] === "en") ? "en" : "zh";
-  const home = process.env["AGENT_BUS_HOME"] ? path.resolve(process.env["AGENT_BUS_HOME"]) : homeOf();
-  fs.mkdirSync(home, { recursive: true });
+  const home = resolveBusHome();
   if (cmd === "help" || cmd === "--help" || cmd === "-h" || (cmd === "--lang" && argv.includes("--help"))) {
     printHelp(lang);
     return;

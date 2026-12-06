@@ -9,6 +9,7 @@ import { loadConfigChecked, loadPrincipals, loadTokensFile, type PrincipalsFile 
 import { codeFingerprints } from "./codefingerprint.js";
 import { probeLedgerSuite } from "./doctor-ledgers.js";
 import { inspectRuntime } from "./runtime.js";
+import { resolveBusHome } from "./home.js";
 export { probeLedgers, probeLedgerInvariants, probeOperationalStats } from "./doctor-ledgers.js";
 
 /** #12 v2 探针明文双读：tokens.json 第一条 → 旧形态 issued[].token 退回 → null */
@@ -187,7 +188,7 @@ export async function checkRuntime(home: string, opts: { token?: string } = {}):
 }
 
 export function homeOf(): string {
-  return path.join(process.env["AGENT_BUS_HOME"] ?? process.env["USERPROFILE"] ?? process.env["HOME"] ?? ".", ".agent-bus");
+  return resolveBusHome();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { writeJsonAtomic } from "../../server/src/store/base.js";
@@ -14,6 +15,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const serverDir = path.join(repoRoot, "server");
 // tsx 由 server/ 持有（tests 目录无依赖）——从 server 侧解析（acc-70 同款 createRequire 手法）
 const tsxCli = path.join(path.dirname(createRequire(path.join(serverDir, "package.json")).resolve("tsx/package.json")), "dist", "cli.mjs");
+const execFileAsync = promisify(execFile);
 
 function fixture() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc69-home-"));
@@ -97,6 +99,36 @@ test("acc-69⑥ refresh-runtime 刷新稳定 launcher 指针且不注册工作�
     assert.ok(fs.existsSync(doc.runtime));
     assert.equal(fs.existsSync(path.join(home, "workspaces.json")), false);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test("acc-69⑧ check-staged 从 tokens.json 取凭据并优先 server 新鲜面", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc69-check-staged-"));
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc69-check-ws-"));
+  let srv: import("../../server/src/http.js").StartResult | null = null;
+  try {
+    writeJsonAtomic(path.join(home, "config.json"), { schema_version: 1, port: 18313 });
+    const { mintPrincipal } = await import("../../server/src/deploy.js");
+    const { createRuntime } = await import("../../server/src/bus.js");
+    const { startServer } = await import("../../server/src/http.js");
+    const m = mintPrincipal({ home, ide: "cursor", name: "bus-check-staged" });
+    const rt = createRuntime({ home });
+    rt.load();
+    rt.join(rt.findPrincipal(m.token)!, ws);
+    srv = await startServer({ home, runtime: rt, port: 18313 });
+    const direct = await fetch(`http://127.0.0.1:18313/state?workspace_root=${encodeURIComponent(ws)}`, {
+      headers: { Authorization: `Bearer ${m.token}` },
+    });
+    assert.equal(direct.status, 200, "测试座架应先能直连 /state");
+
+    const { stdout, stderr } = await execFileAsync(process.execPath, [tsxCli, path.join(serverDir, "bin", "bus.ts"), "check-staged", "--files", "a.ts", "--workspace_root", ws], {
+      env: { ...process.env, AGENT_BUS_HOME: home }, encoding: "utf8",
+    });
+    assert.match(stdout, /server :18313/, `健康 home 必须从 tokens.json 取凭据并直连 server，不得回落 state.json；stdout=${stdout} stderr=${stderr}`);
+  } finally {
+    if (srv) await srv.close();
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
 });
 
 test("acc-69⑦ resolveBusHome 与 homeOf 对 AGENT_BUS_HOME 口径一致", async () => {

@@ -102,10 +102,10 @@ test("处置2·差集告警：跨段 task.created − 重建任务集 ≠ ∅ �
   const ws = wsList[0]!;
   try {
     const busDir = path.join(ws, ".agent-bus");
-    // 已封段里建过任务（重放只读当前段 → 该任务不会被重建），快照损坏（tasks 空）
+    // 已封段里建过任务；HX-04 会补录重放，但外置载荷缺失 → task.created 拒建，差集告警仍应点名。
     fs.writeFileSync(
       path.join(busDir, "events-1.jsonl"),
-      `${JSON.stringify({ seq: 1, event_id: "e1", ts: iso(Date.now()), kind: "task.created", task_id: "t-old", agent_id: "A1", workspace_root: ws, payload: { to: "B", intent: "早期段任务" }, schema_version: SCHEMA_VERSION })}\n`,
+      `${JSON.stringify({ seq: 1, event_id: "e1", ts: iso(Date.now()), kind: "task.created", task_id: "t-old", agent_id: "A1", workspace_root: ws, payload_ref: "events/missing.json", schema_version: SCHEMA_VERSION })}\n`,
       "utf8",
     );
     fs.writeFileSync(path.join(busDir, "events.jsonl"), "", "utf8");

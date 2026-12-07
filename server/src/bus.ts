@@ -29,6 +29,7 @@ import {
   principalsMtimeOf,
   migrateOnDutyToDuty,
   readJsonl,
+  isArchiveName,
   type BusEvent,
   type BusLockContent,
   type DutyEntry,
@@ -840,6 +841,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     };
     for (const w of rt.workspaces.workspaces) {
       const ctx = registerWorkspace(w.key, w.root);
+      for (const warning of ctx.stream.recoveryWarnings) rt.reconcileWarnings.push(`[${w.key}] ${warning}`);
       const { recovered, truncatedTail } = ctx.stream.replay(seen);
       if (truncatedTail) rt.reconcileWarnings.push(`[${w.key}] events.jsonl 末尾截断行已容忍`);
       // 外来代统计：**必须直读盘上原始行**，不能用 ctx.stream.events——
@@ -979,7 +981,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       // gunzipSync 一次性成本有界；名册过滤口径与活跃段一致。
       let archiveFiles: string[] = [];
       try {
-        archiveFiles = fs.readdirSync(path.join(busDirAbs, "archive")).filter((n) => /^events.*\.jsonl\.gz$/.test(n));
+        archiveFiles = fs.readdirSync(path.join(busDirAbs, "archive")).filter((n) => isArchiveName(n));
       } catch { /* 无归档目录＝首启常态 */ }
       for (const n of archiveFiles) {
         let raw = "";

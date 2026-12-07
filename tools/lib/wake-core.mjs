@@ -21,6 +21,15 @@ export const TAIL_BYTES = 64 * 1024;
 export const TAIL_MAX_LINES = 200;
 
 export function readJson(p) { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return undefined; } }
+
+/** state.json 活跃定向单补扫：尾窗漏掉旧 created 时兜底，字段不全按不可读降级。 */
+function activeStateTasksOf(busDir) {
+  const doc = readJson(path.join(busDir, "state.json"));
+  if (!doc || !Array.isArray(doc.tasks)) return { tasks: [], warning: "state.json 不可读" };
+  const tasks = doc.tasks.filter((t) => t && typeof t.task_id === "string" && typeof t.status === "string" && typeof t.delegatee === "string");
+  return { tasks, warning: undefined };
+}
+
 /** ws 归一（t-0363）：反斜杠→斜杠、小写、去尾斜杠。空/非串→空串（调用方据此判「无值」）。 */
 export function normWsKey(p) { return String(p ?? "").replace(/\\/g, "/").toLowerCase().replace(/\/+$/, ""); }
 
@@ -298,9 +307,19 @@ export function judgeSeat({ busDir, ws, agent, cursorPath, principalCursor, dry,
         hitTasks.push(row.task_id);
       }
     }
+    let stateScan;
+    if (hitSeq === null) {
+      stateScan = activeStateTasksOf(busDir);
+      for (const t of stateScan.tasks) {
+        if (t.status !== "ready" || t.delegatee !== agent || settled.has(t.task_id) || hitTasks.includes(t.task_id)) continue;
+        hitTasks.push(t.task_id);
+      }
+      if (hitTasks.length > 0) hitSeq = Math.max(maxNew, mainSeq);
+    }
     if (hitSeq === null) {
       if (!dry) writeCursor(cursorPath, { seq: Math.max(maxNew, mainSeq, principalCursor), pendingWakeSeq: null });
-      return { action: "idle", line: `无命中（mainSeq=${mainSeq} tailMax=${rows.length ? rows[rows.length - 1].seq : "-"}）` };
+      const warning = stateScan?.warning ? `；state.json 补扫降级（${stateScan.warning}）` : "";
+      return { action: "idle", line: `无命中（mainSeq=${mainSeq} tailMax=${rows.length ? rows[rows.length - 1].seq : "-"}）${warning}` };
     }
     mainSeq = Math.max(maxNew, mainSeq);
     pendingTasks = hitTasks;
@@ -314,6 +333,11 @@ export function judgeSeat({ busDir, ws, agent, cursorPath, principalCursor, dry,
       const { event, payloadState } = hydrate(busDir, row);
       if (payloadState === "unavailable") continue;
       if (classify(event, agent) === TARGET.hit) hitTasks.push(row.task_id);
+    }
+    const stateScan = activeStateTasksOf(busDir);
+    for (const t of stateScan.tasks) {
+      if (t.status !== "ready" || t.delegatee !== agent || settled.has(t.task_id) || pendingTasks.includes(t.task_id)) continue;
+      hitTasks.push(t.task_id);
     }
     if (hitTasks.length > 0) pendingTasks = [...new Set([...pendingTasks, ...hitTasks])];
   }

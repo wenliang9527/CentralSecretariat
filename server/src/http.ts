@@ -127,8 +127,14 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
   const lock = acquireStartupLock(home, preferred);
   if (!lock.ok) throw new Error(lock.message);
 
-  runtime = opts.runtime ?? createRuntime({ home });
-  if (!opts.runtime) runtime.load();
+  try {
+    runtime = opts.runtime ?? createRuntime({ home });
+    if (!opts.runtime) runtime.load();
+  } catch (e) {
+    releaseBusLock(lock.lockFile, process.pid);
+    runtime = null;
+    throw e;
+  }
 
   // #12 v2（2026-12-01）：up 时自动迁移——issued[] 旧形态明文搬进 tokens.json（幂等 no-op 二次跑）；
   // 抛错不阻启动（迁移失败＝保持旧形态，宁保留不丢，下次 up 再试）
@@ -188,6 +194,7 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
   const rtRef = runtime!;
   const startedAt = new Date().toISOString(); // P2 结构批（bus doctor 前置）：进程启动时刻——uptime 判「新码旧码」一行 enough（t-0120/0121 两次人工比对进程时间摩擦清账）
   const srv = http.createServer((req, res) => {
+    try {
     // host/origin 守卫（§4 加固件，SDK 自带）：返回 false = 已代答（403），不得继续
     if (!hostGuard(req, res)) return;
     if (!originGuard(req, res)) return;
@@ -225,14 +232,34 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
         return;
       }
       const params = new URL(url, "http://127.0.0.1").searchParams;
-      const wsParam = params.get("workspace_root") ?? undefined;
+      const wsParam = params.get("workspace_root");
+      if (wsParam !== null && wsParam.trim() === "") {
+        json(res, 400, { error: "INVALID", message: "workspace_root 不能为空", field: "workspace_root" });
+        return;
+      }
       const principal = rtRef.findPrincipal(auth.token);
+      if (!principal) {
+        json(res, 401, { error: "UNAUTHENTICATED", message: "token 无效：联系用户重跑 bus init" });
+        return;
+      }
+      const allowed = new Set(principal.workspace_roots);
+      let requestedKey: string | undefined;
+      if (wsParam !== null) {
+        try {
+          requestedKey = wsNormalize(wsParam).key;
+        } catch {
+          json(res, 400, { error: "INVALID", message: "workspace_root 无效", field: "workspace_root" });
+          return;
+        }
+        if (!allowed.has(requestedKey)) {
+          json(res, 403, { error: "WORKSPACE_FORBIDDEN", message: "无权访问该工作区" });
+          return;
+        }
+      }
       const tasks: unknown[] = [];
       for (const w of rtRef.ws.values()) {
-        if (wsParam) {
-          const { key } = wsNormalize(wsParam);
-          if (w.key !== key) continue;
-        }
+        if (!allowed.has(w.key)) continue;
+        if (requestedKey !== undefined && w.key !== requestedKey) continue;
         for (const t of w.tasks.values()) {
           if (t.status !== "completed" && t.status !== "failed" && t.status !== "cancelled" && t.status !== "expired") {
             tasks.push({
@@ -246,7 +273,6 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
         }
       }
       json(res, 200, { schema_version: SCHEMA_VERSION, generated_at: new Date(rtRef.now()).toISOString(), tasks });
-      void principal;
       return;
     }
     // POST /bootstrap：零 init 自铸（2026-12-01 常政令，MCP 接入面减负）——本机回环进程（shim 等）
@@ -346,12 +372,25 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
       return;
     }
     nodeHandler(req, res);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      console.error(`[http] unhandled request error: ${message}`);
+      if (!res.headersSent) json(res, 500, { error: "INTERNAL", message: "内部错误" });
+      else res.destroy();
+    }
   });
 
-  await new Promise<void>((resolve, reject) => {
-    srv.once("error", reject);
-    srv.listen(boundPort, "127.0.0.1", () => resolve()); // 只绑 127.0.0.1（§4）
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      srv.once("error", reject);
+      srv.listen(boundPort, "127.0.0.1", () => resolve()); // 只绑 127.0.0.1（§4）
+    });
+  } catch (e) {
+    releaseBusLock(lock.lockFile, process.pid);
+    try { runtime?.close(); } catch { /* 启动失败：保留原始错误 */ }
+    runtime = null;
+    throw e;
+  }
 
   // 30s 扫描定时器（lease 回收 / 空闲 TTL；不依赖有人 poll）
   scanTimer = setInterval(() => {
@@ -372,12 +411,15 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
     async close() {
       if (scanTimer) clearInterval(scanTimer);
       scanTimer = null;
-      runtime?.close();
-      releaseBusLock(lock.lockFile, process.pid);
-      srv.closeIdleConnections?.(); // keep-alive/半开连接不阻塞关停
-      srv.closeAllConnections?.();
-      await new Promise<void>((resolve) => srv.close(() => resolve()));
-      runtime = null;
+      try {
+        runtime?.close();
+      } finally {
+        releaseBusLock(lock.lockFile, process.pid);
+        srv.closeIdleConnections?.(); // keep-alive/半开连接不阻塞关停
+        srv.closeAllConnections?.();
+        await new Promise<void>((resolve) => srv.close(() => resolve()));
+        runtime = null;
+      }
     },
   };
 }

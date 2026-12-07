@@ -5,9 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { setupAccEnv, cleanupAccEnv, type AccEnv } from "./helpers.js";
-import { EVENT_KINDS, readJsonl, readJsonlGz, type BusEvent, type LedgerRow } from "../../server/src/store.js";
-import { BusError } from "../../server/src/bus.js";
+import { setupAccEnv, cleanupAccEnv, tmpRoot, type AccEnv } from "./helpers.js";
+import { EVENT_KINDS, readJsonl, readJsonlGz, EventStream, saveWorkspacesFile, type BusEvent, type LedgerRow } from "../../server/src/store.js";
+import { BusError, createRuntime } from "../../server/src/bus.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tsxCli = path.join(here, "..", "..", "server", "node_modules", "tsx", "dist", "cli.mjs");
@@ -291,4 +291,53 @@ test("验收 13③④：A12 watermark 三边界", async () => {
   }
 });
 
-/** 验收 11 已由 acc-11.shim.test.ts 实装验收（M2 交付，2026-11-13）：①-a 可读错误 / ①-b 自愈 / ② 双 IDE 单实例 / ③ 即时转发 */
+test("HX-04A：rename 后索引未提交，重启补录封段并重建任务态", () => {
+  const root = tmpRoot("bus-acc-hx04a-");
+  const home = path.join(root, "home");
+  const ws = path.join(root, "ws");
+  const busDir = path.join(ws, ".agent-bus");
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(busDir, { recursive: true });
+  const stream = new EventStream(ws, { segmentSize: 2 });
+  const base = { workspace_root: ws.replaceAll("\\", "/"), schema_version: 1 };
+  stream.append({ ...base, event_id: "e1", seq: 1, ts: new Date().toISOString(), agent_id: "A", kind: "task.created", task_id: "t-0001", payload: { to: "B", intent: "crash-window" } });
+  const mutable = stream as unknown as { saveIndex(): void };
+  mutable.saveIndex = () => { throw new Error("__CRASH_AFTER_RENAME__"); };
+  assert.throws(() => stream.append({ ...base, event_id: "e2", seq: 2, ts: new Date().toISOString(), agent_id: "B", kind: "task.claimed", task_id: "t-0001", payload: { epoch: 1 } }), /__CRASH_AFTER_RENAME__/);
+  stream.close();
+  assert.equal(fs.existsSync(path.join(busDir, "events-1.jsonl")), true, "封段已落盘");
+  assert.equal(fs.readFileSync(path.join(busDir, "events.jsonl"), "utf8"), "", "新段头已建但索引未提交");
+
+  saveWorkspacesFile(home, { schema_version: 1, workspaces: [{ key: ws.replaceAll("\\", "/").toLowerCase(), root: ws }] });
+  const rt = createRuntime({ home });
+  try {
+    rt.load();
+    const ctx = rt.ws.get(ws.replaceAll("\\", "/").toLowerCase());
+    assert.ok(ctx?.tasks.has("t-0001"), "未索引封段必须被恢复重放");
+    assert.equal(ctx?.tasks.get("t-0001")?.status, "claimed", "封段内状态推进必须恢复");
+    assert.equal(fs.existsSync(path.join(busDir, "segments.json.pre-recovery")), true, "首次恢复前保留索引备份");
+  } finally {
+    rt.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("HX-04B：轮转目标已存在时保留旧封段，不得覆盖", () => {
+  const ws = tmpRoot("bus-acc-hx04b-");
+  const busDir = path.join(ws, ".agent-bus");
+  const stream = new EventStream(ws, { segmentSize: 1 });
+  const sentinel = "old-sealed-segment\n";
+  fs.writeFileSync(path.join(busDir, "events-1.jsonl"), sentinel, "utf8");
+  try {
+    assert.doesNotThrow(() => stream.append({ event_id: "e1", seq: 1, ts: new Date().toISOString(), agent_id: "A", workspace_root: ws.replaceAll("\\", "/"), kind: "agent.joined", schema_version: 1 }));
+    const dups = fs.readdirSync(busDir).filter((n) => n.startsWith("events-1.jsonl.dup-"));
+    assert.equal(dups.length, 1, "同名旧封段应被改名为 dup 保留");
+    assert.equal(fs.readFileSync(path.join(busDir, dups[0]!), "utf8"), sentinel, "旧封段内容不得丢失");
+    assert.notEqual(fs.readFileSync(path.join(busDir, "events-1.jsonl"), "utf8"), sentinel, "新封段应写入目标名");
+  } finally {
+    stream.close();
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+/** 验收 11 已由 acc-11.shim.test.ts 实装验收（M2 交付，2026-11-13）：①-a 可读错误 / ①-b 自愈 / ② 双 IDE 单例 / ③ 即时转发 */

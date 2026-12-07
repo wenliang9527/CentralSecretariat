@@ -5,11 +5,13 @@ import fs from "node:fs";
 import net from "node:net";
 import http from "node:http";
 import path from "node:path";
-import { setupAccEnv, cleanupAccEnv, type AccEnv, tmpRoot, T0 } from "./helpers.js";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { setupAccEnv, cleanupAccEnv, type AccEnv, tmpRoot, T0, waitHealthyPort, killBusHome } from "./helpers.js";
 import { startServer, type StartResult } from "../../server/src/http.js";
 import { BusError } from "../../server/src/bus.js";
 import { mintPrincipal, writeMarkedSection } from "../../server/src/deploy.js";
-import { loadConfig, loadPrincipals, saveConfig, DEFAULTS } from "../../server/src/store.js";
+import { loadConfig, loadPrincipals, saveConfig, saveWorkspacesFile, DEFAULTS } from "../../server/src/store.js";
 
 test("验收 6：token 不进被 git 跟踪文件；bus init 幂等", () => {
   const root = tmpRoot("bus-acc6-");
@@ -251,6 +253,80 @@ test("验收 9-附：/state 只读端点（bearer 认证）＋healthz 503 starti
     assert.ok(Array.isArray((good as { tasks: unknown[] }).tasks));
   } finally {
     if (srv) await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("HX-03：runtime.load 异常必须释放 bus.lock", async () => {
+  const root = tmpRoot("bus-acc-hx03-");
+  const home = path.join(root, "home");
+  const wsFile = path.join(root, "not-a-directory");
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(wsFile, "x", "utf8");
+  saveWorkspacesFile(home, {
+    schema_version: 1,
+    workspaces: [{ key: wsFile.replaceAll("\\", "/").toLowerCase(), root: wsFile }],
+  });
+  try {
+    await assert.rejects(() => startServer({ home, port: 18314 }), /ENOTDIR|not a directory/);
+    assert.equal(fs.existsSync(path.join(home, "bus.lock")), false, "load 失败后不得遗留启动锁");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("HX-01：/state 按 principal 工作区隔离，未观测工作区返回 403", async () => {
+  const env = setupAccEnv([
+    { id: "A", ide: "claude-code", token: "tok-A" },
+    { id: "B", ide: "cursor", token: "tok-B" },
+  ]);
+  let srv: StartResult | null = null;
+  try {
+    const A = env.principal("A");
+    const B = env.principal("B");
+    env.rt.join(A, env.ws("ws1"));
+    env.rt.join(B, env.ws("ws2"));
+    env.rt.opDelegate(A, { to: B.agent_id, intent: "ws1 任务", workspace_root: env.ws("ws1") });
+    env.rt.opDelegate(B, { to: A.agent_id, intent: "ws2 任务", workspace_root: env.ws("ws2") });
+    srv = await startServer({ home: env.home, runtime: env.rt, port: 18311 });
+
+    const own = await fetchRaw(18311, "/state", "tok-A");
+    assert.equal(own.status, 200);
+    const ownBody = JSON.parse(own.body) as { tasks: Array<{ workspace_root: string }> };
+    assert.ok(ownBody.tasks.length > 0, "A 应看到自己工作区的活跃任务");
+    assert.ok(ownBody.tasks.every((t) => t.workspace_root.includes("ws1")), "无参 /state 不得返回 ws2 任务");
+
+    const forbidden = await fetchRaw(18311, `/state?workspace_root=${encodeURIComponent(env.ws("ws2"))}`, "tok-A");
+    assert.equal(forbidden.status, 403, "显式查询未观测工作区必须 403");
+  } finally {
+    if (srv) await srv.close();
+    else env.rt.close();
+    fs.rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
+test("HX-06：/state 畸形 workspace_root 返回 400 且进程存活", async () => {
+  const root = tmpRoot("bus-acc-hx06-");
+  const home = path.join(root, "home");
+  fs.mkdirSync(home, { recursive: true });
+  saveConfig(home, 18312);
+  const m = mintPrincipal({ home, ide: "cursor", name: "bus-hx06" });
+  const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "server");
+  const tsxCli = path.join(serverRoot, "node_modules", "tsx", "dist", "cli.mjs");
+  const child = spawn(process.execPath, [tsxCli, path.join(serverRoot, "bin", "bus.ts"), "up"], {
+    env: { ...process.env, AGENT_BUS_HOME: home },
+    stdio: "ignore",
+  });
+  try {
+    assert.equal(await waitHealthyPort(18312, 15_000), true, "隔离总线应先 ready");
+    assert.equal((await fetchRaw(18312, "/state?workspace_root=%20%20", "")).status, 401, "无 token 仍先 401");
+    const bad = await fetchRaw(18312, "/state?workspace_root=%20%20", m.token);
+    assert.equal(bad.status, 400, `纯空白 workspace_root 必须 400；实际 body=${bad.body}`);
+    const health = await fetchRaw(18312, "/healthz", "");
+    assert.equal(health.status, 200, "畸形请求不得杀死总线进程");
+  } finally {
+    killBusHome(home);
+    if (child.exitCode === null && !child.killed) child.kill("SIGKILL");
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

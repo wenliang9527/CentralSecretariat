@@ -5,8 +5,8 @@
 | 卷 | 首个用例主题 | 用例数 |
 |---|---|---|
 | [`acc-1-8.functional.test.ts`](acc-1-8.functional.test.ts) | 验收 1：跨 IDE 互相发现… | 6 |
-| [`acc-6-10.http.test.ts`](acc-6-10.http.test.ts) | 验收 6：token 不进被 git 跟踪文件；bus init 幂等… | 12 |
-| [`acc-11-13.rotation.test.ts`](acc-11-13.rotation.test.ts) | 验收 12①：11-kind 白名单＋高频信号不进流… | 6 |
+| [`acc-6-10.http.test.ts`](acc-6-10.http.test.ts) | 验收 6：token 不进被 git 跟踪文件；bus init 幂等；`/state` 工作区隔离、畸形入参存活与启动锁异常清理… | 15 |
+| [`acc-11-13.rotation.test.ts`](acc-11-13.rotation.test.ts) | 验收 12①：11-kind 白名单＋高频信号不进流；轮转崩溃恢复与同名封段保护… | 8 |
 | [`acc-11.shim.test.ts`](acc-11.shim.test.ts) | 换段参数化自证：PORT_BASE 严格等于 env 派生（或回落 18500）… | 8 |
 | [`acc-14.delegate-name.test.ts`](acc-14.delegate-name.test.ts) | P1-B①：task.created 的 payload.to 记录解析后的 agent_id（事件级审计面零变化）… | 3 |
 | [`acc-15.delegated-summary.test.ts`](acc-15.delegated-summary.test.ts) | N1：委派方 detail 档 delegated_updates.done[].summary ＝ 台账 80B 截断 | 1 |
@@ -63,6 +63,6 @@
 | [`acc-66.token-output.test.ts`](acc-66.token-output.test.ts) | DX-04：日志脱敏、HTTP snippet 明文、--mask-token、tokens.json 0600 | 4 |
 | [`acc-67.skill-brief-budget.test.ts`](acc-67.skill-brief-budget.test.ts) | DX-05：tools/list／首次 status 字节预算、brief/full 下发 | 1 |
 | [`acc-68.delegate-preset.test.ts`](acc-68.delegate-preset.test.ts) | DX-06：simple/review/chain preset 与 §8.7 回归 | 5 |
-| [`acc-69.cli-readonly.test.ts`](acc-69.cli-readonly.test.ts) | DX-07：人类 CLI 只读、TaskStatus、未注册提示、JSON、refresh-runtime、home 解析 | 7 |
+| [`acc-69.cli-readonly.test.ts`](acc-69.cli-readonly.test.ts) | DX-07：人类 CLI 只读、TaskStatus、未注册提示、JSON、refresh-runtime、home 解析、check-staged 新鲜面 | 8 |
 | [`acc-70.build-artifact.test.ts`](acc-70.build-artifact.test.ts) | DX-10：dist-only 构建、无 tsx 发布包、插件运行时裁剪、dist shim 冷启、bench 预算 | 4 |
 | [`acc-71.quickstart.test.ts`](acc-71.quickstart.test.ts) | 0.2.0：隔离 quickstart、JSON、setup 默认值、英文 help／AGENTS、CLI 零副作用 | 8 |

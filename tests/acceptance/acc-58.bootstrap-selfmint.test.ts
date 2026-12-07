@@ -146,7 +146,7 @@ test("锚④ 验证面即时性：bootstrap 铸出的 token 当轮即可过 bear
     saveConfig(home, PORT_BASE + 30);
     srv = await startServer({ home, port: PORT_BASE + 30 }); // 启动时 principals 为空
     const r = await bootstrap(PORT_BASE + 30, { ide: "zcode", name: "bus-zcode" });
-    const st = await fetchRetry(`http://127.0.0.1:${PORT_BASE + 30}/state?workspace_root=D:/nowhere`, {
+    const st = await fetchRetry(`http://127.0.0.1:${PORT_BASE + 30}/state`, {
       headers: { authorization: `Bearer ${r.json.token}` },
     });
     assert.equal(st.status, 200, "常驻期新铸身份立即可认证（findPrincipal mtime 重载）");

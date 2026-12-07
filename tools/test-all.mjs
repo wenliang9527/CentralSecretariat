@@ -1,6 +1,6 @@
 // test-all.mjs — 一键测试矩阵（#2）
 //
-// 顺序跑全部 25 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--profile full|quick] [--skip-sentinel] [--fail-fast] [--platform all|windows|linux|darwin]
+// 顺序跑全部 26 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--profile full|quick] [--skip-sentinel] [--fail-fast] [--platform all|windows|linux|darwin]
 // --profile quick 固定四件：typecheck／facade／doc-anchors／smoke --skip-install；不替代全矩阵。
 // 默认 Windows 跑全套，Linux/macOS 跑各自 POSIX 安全子集；显式 --platform all 可强制全套。
 // --platform linux/darwin 只替换 server 套件；套件注册表仍是同一份，CI 不手抄清单。
@@ -106,6 +106,7 @@ const SUITES = [
   // 纯文件读零依赖，跨平台安全（CI 双 job 行）。
   { name: "facade-consistency（门面数字一致性锚）", cwd: ".", cmd: "node", args: ["--test", "tools/test-facade-consistency.mjs"] },
   { name: "release-candidate（发布候选 SBOM／校验和）", cwd: ".", cmd: "node", args: ["--test", "tools/test-release-candidate.mjs"] },
+  { name: "release-workflow（发布 workflow 静态锚）", cwd: ".", cmd: "node", args: ["--test", "tools/test-release-workflow.mjs"] },
 ];
 
 const quickSuite = (prefix) => SUITES.find((s) => s.name.startsWith(prefix));

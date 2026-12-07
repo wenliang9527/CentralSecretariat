@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import process from "node:process";
 import fs from "node:fs";
 import path from "node:path";
-import { readJson, loadConfig, loadConfigChecked, loadPrincipals, loadTokensFile, loadWorkspacesFile, readJsonl, readJsonlGz, releaseBusLock, type BusEvent, type BusLockContent, type LedgerRow } from "../src/store.js";
+import { readJson, loadConfig, loadConfigChecked, loadPrincipals, loadTokensFile, loadWorkspacesFile, readJsonl, readJsonlGz, releaseBusLock, isArchiveName, type BusEvent, type BusLockContent, type LedgerRow } from "../src/store.js";
 import { maskToken, mintPrincipal, snippetFor, writeMarkedSection } from "../src/deploy.js";
 import { printStaticPaths, checkRuntime } from "../src/doctor.js";
 import { resolveBusHome } from "../src/home.js";
@@ -12,7 +12,7 @@ import { normalizeWorkspaceRoot } from "../src/workspace.js";
 import { listPools, poolPathOf } from "../src/pool.js";
 import { cliNodeArgs } from "../src/paths.js";
 
-const VERSION = "0.2.1";
+const VERSION = "0.2.2";
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -577,7 +577,7 @@ function cmdLog(home: string, argv: string[]): void {
       }
       const archiveDir = path.join(busDir, "archive");
       if (fs.existsSync(archiveDir)) {
-        for (const f of fs.readdirSync(archiveDir).filter((f) => f.endsWith(".jsonl.gz"))) {
+        for (const f of fs.readdirSync(archiveDir).filter((f) => isArchiveName(f))) {
           void readJsonlGz<BusEvent>(path.join(archiveDir, f)).then((r) => {
             for (const e of r.rows) if (inWindow(e.ts)) console.log(formatEvent(e, asJson));
           });
@@ -605,6 +605,20 @@ function formatEvent(e: BusEvent, asJson: boolean): string {
   return `seq=${e.seq} ${e.ts} ${e.kind}${task}${agent}`;
 }
 
+function pickCheckStagedToken(home: string, workspaceRoot?: string): string {
+  const entries = Object.values(loadTokensFile(home).tokens).filter((e) => typeof e.token === "string" && e.token !== "");
+  if (entries.length === 0) return "";
+  let wantedKey: string | undefined;
+  if (workspaceRoot !== undefined) {
+    try { wantedKey = normalizeWorkspaceRoot(workspaceRoot).key; } catch { /* 非法路径留给 /state 返回 400 */ }
+  }
+  const principals = new Map(loadPrincipals(home).principals.map((p) => [p.agent_id, p]));
+  const matching = wantedKey === undefined ? [] : entries.filter((e) => principals.get(e.agent_id)?.workspace_roots.includes(wantedKey));
+  const pool = matching.length > 0 ? matching : entries;
+  pool.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return pool[0]?.token ?? "";
+}
+
 async function cmdCheckStaged(home: string, argv: string[]): Promise<void> {
   const { values } = parseArgs({
     args: argv.slice(1),
@@ -623,15 +637,21 @@ async function cmdCheckStaged(home: string, argv: string[]): Promise<void> {
   let tasks: TaskState[] | null = null;
   let source = "";
   const cfg = loadConfig(home);
+  const token = pickCheckStagedToken(home, values.workspace_root);
+  if (!token) console.error("[check-staged] 本机无可用凭据，改用 state.json（陈旧面）");
   try {
     const r = await fetch(`http://127.0.0.1:${cfg.port}/state${values.workspace_root ? `?workspace_root=${encodeURIComponent(values.workspace_root)}` : ""}`, {
-      headers: { Authorization: `Bearer ${loadPrincipals(home).issued[0]?.token ?? ""}` },
+      headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(1500),
     });
     if (r.ok) {
       const j = (await r.json()) as { tasks: TaskState[] };
       tasks = j.tasks;
       source = `server :${cfg.port}`;
+    } else if (r.status === 401) {
+      console.error("[check-staged] server 名册不认此凭据，回落 state.json");
+    } else if (r.status === 403) {
+      console.error("[check-staged] 该身份未观测本工作区，回落 state.json");
     }
   } catch {
     /* 回落 */

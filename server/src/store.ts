@@ -15,7 +15,7 @@ export { appendJsonlLine, DEFAULTS, isPayloadGcExpiredByMtime, payloadRefOf, pay
 export type { JsonlReadResult } from "./store/base.js";
 export { CONFIG_KNOWN_KEYS, loadConfig, loadConfigChecked, saveConfig } from "./store/config.js";
 export type { ConfigLoad, LoadedConfig } from "./store/config.js";
-export { EventStream, GlobalSeq } from "./store/segments.js";
+export { EventStream, GlobalSeq, sealedNameOf, archiveNameOf, isArchiveName } from "./store/segments.js";
 export type { SegmentMeta, SegmentsIndex } from "./store/segments.js";
 export { SnapshotStore } from "./store/snapshot.js";
 

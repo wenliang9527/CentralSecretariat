@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { setupAccEnv, cleanupAccEnv, T0, type AccEnv } from "./helpers.js";
-import { GlobalSeq, SCHEMA_VERSION } from "../../server/src/store.js";
+import { GlobalSeq, SCHEMA_VERSION, archiveNameOf, isArchiveName } from "../../server/src/store.js";
 
 let env: AccEnv;
 
@@ -105,7 +105,10 @@ test("acc-38③：抬底素材含归档段——seq.json 回退＋快照丢失�
   const busDir = path.join(env.ws("ws1"), ".agent-bus");
   const raw = fs.readFileSync(path.join(busDir, "events.jsonl"));
   fs.mkdirSync(path.join(busDir, "archive"), { recursive: true });
-  fs.writeFileSync(path.join(busDir, "archive", "events-1.jsonl.gz"), zlib.gzipSync(raw));
+  // 生产写侧 archiveOldestIfNeeded() 产 `<seg>.jsonl.gz`；不要手写 read-side 才认的旧形状。
+  const archiveName = archiveNameOf(1);
+  assert.equal(isArchiveName(archiveName), true, "写侧归档名必须进入抬底扫描面");
+  fs.writeFileSync(path.join(busDir, "archive", archiveName), zlib.gzipSync(raw));
   fs.writeFileSync(path.join(busDir, "events.jsonl"), "");
   const wsKey = env.ws("ws1").replaceAll("\\", "/").toLowerCase();
   (env.rt as unknown as { ws: Map<string, { tasks: Map<string, unknown> }> }).ws.get(wsKey)!.tasks.clear();

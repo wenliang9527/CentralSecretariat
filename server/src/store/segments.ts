@@ -7,6 +7,7 @@
 // 依赖面：base 叶（读写原语＋gzipP/gunzipP＋payloadRefOf）＋node 内建；BusEvent 走类型面。
 import fs from "node:fs";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { appendJsonlLine, DEFAULTS, gzipP, payloadRefOf, readJson, readJsonl, readJsonlGz, SCHEMA_VERSION, writeJsonAtomic } from "./base.js";
 import type { BusEvent } from "../store.js";
 
@@ -84,6 +85,19 @@ export interface SegmentsIndex {
   segments: SegmentMeta[];
 }
 
+/** 写侧封段／归档文件名单一真源；读侧另兼容历史 `events-<seg>.jsonl.gz`。 */
+export function sealedNameOf(seg: number): string {
+  return `events-${seg}.jsonl`;
+}
+
+export function archiveNameOf(seg: number): string {
+  return `${seg}.jsonl.gz`;
+}
+
+export function isArchiveName(name: string): boolean {
+  return /^(?:events-)?\d+\.jsonl\.gz$/.test(name);
+}
+
 /**
  * 每工作区事件流：当前段 `events.jsonl`，已封段 `events-<seg>.jsonl`，归档 `archive/<seg>.jsonl.gz`。
  * 切段顺序（R-3）：写新段头 → segments.json temp+rename+fsync → 切游标 → 异步 gzip 最老段。
@@ -96,6 +110,9 @@ export class EventStream {  readonly dir: string; // <workspace_root>/.agent-bus
   private currentMaxSeq = 0;
   /** 内存索引（§15.3 尺子 ≈200 B/事件）：活跃段事件 */
   readonly events: BusEvent[] = [];
+  /** 启动恢复发现的未索引封段；仅这些段需要额外重放，避免旧段覆盖新快照。 */
+  private recoveredFiles: string[] = [];
+  readonly recoveryWarnings: string[] = [];
   private archiving = false;
   private archiveFailures = 0;
   private onRotated?: () => void; // 轮转后回调（强制快照）
@@ -104,6 +121,7 @@ export class EventStream {  readonly dir: string; // <workspace_root>/.agent-bus
     this.dir = path.join(workspaceRoot, ".agent-bus");
     this.onRotated = opts.onRotated;
     this.index = this.loadIndex();
+    this.reconcileSegments();
     this.openCurrent();
   }
 
@@ -132,6 +150,110 @@ export class EventStream {  readonly dir: string; // <workspace_root>/.agent-bus
       }
     }
     return { schema_version: SCHEMA_VERSION, next_seg: nextSeg, segments };
+  }
+
+  private segmentStats(file: string, archived = false): { count: number; min_seq: number; max_seq: number } {
+    let text = "";
+    try {
+      text = archived ? gunzipSync(fs.readFileSync(file)).toString("utf8") : fs.readFileSync(file, "utf8");
+    } catch {
+      return { count: 0, min_seq: 0, max_seq: 0 };
+    }
+    let count = 0;
+    let min = Number.POSITIVE_INFINITY;
+    let max = 0;
+    for (const line of text.split("\n")) {
+      if (line === "") continue;
+      try {
+        const ev = JSON.parse(line) as { seq?: unknown };
+        if (typeof ev.seq !== "number" || !Number.isFinite(ev.seq)) continue;
+        count += 1;
+        min = Math.min(min, ev.seq);
+        max = Math.max(max, ev.seq);
+      } catch { /* 坏行容忍；统计只采可信 seq */ }
+    }
+    return { count, min_seq: count > 0 ? min : 0, max_seq: max };
+  }
+
+  /** 索引是提示，磁盘是权威：补录 rename 后未提交的封段，并纠正错位指针。 */
+  private reconcileSegments(): void {
+    if (!fs.existsSync(this.dir)) return;
+    let changed = false;
+    const names = fs.readdirSync(this.dir);
+    for (const name of names) {
+      const m = /^events-(\d+)\.jsonl$/.exec(name);
+      if (!m) continue;
+      const seg = Number(m[1]);
+      const file = sealedNameOf(seg);
+      const full = path.join(this.dir, file);
+      const stats = this.segmentStats(full);
+      const entry = this.index.segments.find((s) => s.seg === seg);
+      if (!entry) {
+        this.index.segments.push({ seg, min_seq: stats.min_seq, max_seq: stats.max_seq, file, archived: false });
+        this.recoveredFiles.push(full);
+        this.recoveryWarnings.push(`补录未索引封段 ${file}`);
+        changed = true;
+        continue;
+      }
+      if (entry.file === file) {
+        if (stats.count > 0 && (entry.min_seq !== stats.min_seq || entry.max_seq !== stats.max_seq)) {
+          entry.min_seq = stats.min_seq;
+          entry.max_seq = stats.max_seq;
+          changed = true;
+        }
+        continue;
+      }
+      const existingFull = path.join(this.dir, entry.file);
+      const existingStats = fs.existsSync(existingFull) ? this.segmentStats(existingFull) : { count: 0, min_seq: 0, max_seq: 0 };
+      if (stats.count > 0 && stats.count >= existingStats.count) {
+        entry.file = file;
+        entry.min_seq = stats.min_seq;
+        entry.max_seq = stats.max_seq;
+        entry.archived = false;
+        this.recoveredFiles.push(full);
+        this.recoveryWarnings.push(`纠正封段指针 ${entry.file}（保留 ${stats.count} 行）`);
+        changed = true;
+      } else if (stats.count > 0) {
+        const dup = `${file}.dup-${Date.now()}`;
+        fs.renameSync(full, path.join(this.dir, dup));
+        this.recoveryWarnings.push(`重复段号 ${seg} 行数较少，保留为 ${dup}`);
+      }
+    }
+
+    const archiveDir = path.join(this.dir, "archive");
+    if (fs.existsSync(archiveDir)) {
+      for (const name of fs.readdirSync(archiveDir)) {
+        if (!isArchiveName(name)) continue;
+        const m = /^(?:events-)?(\d+)\.jsonl\.gz$/.exec(name);
+        if (!m) continue;
+        const seg = Number(m[1]);
+        const entry = this.index.segments.find((s) => s.seg === seg);
+        if (entry?.archived) continue;
+        const stats = this.segmentStats(path.join(archiveDir, name), true);
+        if (!entry) {
+          this.index.segments.push({ seg, min_seq: stats.min_seq, max_seq: stats.max_seq, file: sealedNameOf(seg), archived: true });
+          this.recoveryWarnings.push(`补录未索引归档 ${name}`);
+          changed = true;
+        } else if (!fs.existsSync(path.join(this.dir, entry.file))) {
+          entry.archived = true;
+          entry.min_seq = stats.min_seq;
+          entry.max_seq = stats.max_seq;
+          this.recoveryWarnings.push(`封段缺失，改记归档 ${name}`);
+          changed = true;
+        }
+      }
+    }
+
+    const maxSeg = this.index.segments.reduce((max, s) => Math.max(max, s.seg), 0);
+    if (this.index.next_seg <= maxSeg) {
+      this.index.next_seg = maxSeg + 1;
+      changed = true;
+    }
+    if (changed) {
+      const backup = `${this.metaFile()}.pre-recovery`;
+      if (fs.existsSync(this.metaFile()) && !fs.existsSync(backup)) fs.copyFileSync(this.metaFile(), backup);
+      this.saveIndex();
+    }
   }
 
   private saveIndex(): void {
@@ -168,25 +290,39 @@ export class EventStream {  readonly dir: string; // <workspace_root>/.agent-bus
     return this.currentCount;
   }
 
-  /** 启动重放：当前段容忍截断行、event_id 去重；恢复 min/max seq 与行数 */
+  /** 启动重放：当前段＋恢复发现的未索引封段；按 seq 排序、event_id 去重。 */
   replay(seenEventIds: Set<string>): { recovered: BusEvent[]; truncatedTail: boolean } {
     const cur = this.index.segments.find((s) => !s.archived && s.file === "events.jsonl");
-    const r = readJsonl<BusEvent>(this.currentFile());
-    const recovered: BusEvent[] = [];
-    for (const e of r.rows) {
-      if (seenEventIds.has(e.event_id)) continue; // 幂等去重（§7.2）
-      seenEventIds.add(e.event_id);
-      this.events.push(e);
-      recovered.push(e);
-      if (e.seq > this.currentMaxSeq) this.currentMaxSeq = e.seq;
-      if (this.currentMinSeq === 0 || e.seq < this.currentMinSeq) this.currentMinSeq = e.seq;
+    const currentFile = this.currentFile();
+    const files = [currentFile, ...this.recoveredFiles.filter((f) => f !== currentFile)];
+    const items: Array<{ event: BusEvent; isCurrent: boolean }> = [];
+    let truncatedTail = false;
+    for (const file of files) {
+      const r = readJsonl<BusEvent>(file);
+      truncatedTail = truncatedTail || r.truncatedTail;
+      for (const event of r.rows) items.push({ event, isCurrent: file === currentFile });
     }
-    this.currentCount = recovered.length;
+    items.sort((a, b) => a.event.seq - b.event.seq);
+    const recovered: BusEvent[] = [];
+    let currentCount = 0;
+    for (const { event, isCurrent } of items) {
+      if (seenEventIds.has(event.event_id)) continue; // 幂等去重（§7.2）
+      seenEventIds.add(event.event_id);
+      this.events.push(event);
+      recovered.push(event);
+      if (isCurrent) {
+        currentCount += 1;
+        if (event.seq > this.currentMaxSeq) this.currentMaxSeq = event.seq;
+        if (this.currentMinSeq === 0 || event.seq < this.currentMinSeq) this.currentMinSeq = event.seq;
+      }
+    }
+    this.currentCount = currentCount;
     if (cur) {
       cur.min_seq = this.currentMinSeq || cur.min_seq;
       cur.max_seq = this.currentMaxSeq || cur.max_seq;
     }
-    return { recovered, truncatedTail: r.truncatedTail };
+    this.recoveredFiles = [];
+    return { recovered, truncatedTail };
   }
 
   /** 追加事件（无 fsync）；超阈值 payload 外置；满段触发切段 */
@@ -225,8 +361,14 @@ export class EventStream {  readonly dir: string; // <workspace_root>/.agent-bus
     }
     const cur = this.index.segments.find((s) => !s.archived && s.file === "events.jsonl");
     if (cur && this.currentCount > 0) {
-      const sealedName = `events-${cur.seg}.jsonl`;
-      fs.renameSync(this.currentFile(), path.join(this.dir, sealedName));
+      const sealedName = sealedNameOf(cur.seg);
+      const target = path.join(this.dir, sealedName);
+      if (fs.existsSync(target)) {
+        const dup = `${sealedName}.dup-${Date.now()}`;
+        fs.renameSync(target, path.join(this.dir, dup));
+        this.recoveryWarnings.push(`轮转目标已存在，旧封段保留为 ${dup}`);
+      }
+      fs.renameSync(this.currentFile(), target);
       cur.file = sealedName;
     }
     // 新段头
@@ -259,7 +401,7 @@ export class EventStream {  readonly dir: string; // <workspace_root>/.agent-bus
         const src = path.join(this.dir, oldest.file);
         const destDir = path.join(this.dir, "archive");
         fs.mkdirSync(destDir, { recursive: true });
-        const gz = path.join(destDir, `${oldest.seg}.jsonl.gz`);
+        const gz = path.join(destDir, archiveNameOf(oldest.seg));
         const raw = fs.readFileSync(src);
         const packed = await gzipP(raw);
         fs.writeFileSync(gz, packed);

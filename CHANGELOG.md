@@ -12,6 +12,22 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-06
+
+### Fixed
+
+- **HTTP 正确性**：`/state` 按身份已观测工作区隔离；空／畸形 `workspace_root` 返回 400，不再杀死总线进程；未预期 handler 异常返回 500 并留日志。
+- **启动可靠性**：`runtime.load()`／`listen()` 失败释放 `bus.lock`，关停使用 `finally`。
+- **事件段恢复**：启动补录 rename 后未提交的封段，纠正索引指针；同名封段改名为 `dup` 保留；首次恢复前备份 `segments.json`。
+- **归档抬底**：统一写侧归档名单一真源，真实 `<seg>.jsonl.gz` 进入 seq／task_id 抬底，读侧兼容旧 `events-<seg>.jsonl.gz`。
+- **唤醒漏单**：尾窗无命中时从 `state.json` 补扫活跃定向单，终态／他人／已认领任务不补投。
+- **pre-commit 新鲜面**：`bus check-staged` 从 `tokens.json` 选择凭据直连 `/state`，区分 401／403 与无凭据降级。
+
+### Changed
+
+- **Release workflow**：npm 与 GitHub Release 合并为顺序单 job；tag 显式绑定 workflow SHA；第二步失败报告 `partial_release`；candidate 与源包版本强制一致。
+- **发布工程**：新增 release workflow 静态锚并进入 26 套件矩阵与 OSS 导出白名单。
+
 ## [0.2.1] - 2026-12-06
 
 ### Fixed
@@ -293,7 +309,8 @@
 - server/package.json：`tsx` 从 devDependencies 移入 dependencies——
   `npm install --omit=dev` 安装后 `bus` 命令不再瘫痪。
 
-[Unreleased]: https://github.com/wenliang9527/CentralSecretariat/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/wenliang9527/CentralSecretariat/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.2.2
 [0.2.1]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.2.1
 [0.2.0]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.2.0
 [0.1.1]: https://github.com/wenliang9527/CentralSecretariat/releases/tag/v0.1.1

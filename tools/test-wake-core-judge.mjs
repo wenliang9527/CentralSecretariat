@@ -378,6 +378,26 @@ test("intentHeadsOf⑳ 外置 payload 文件（>512B 外置面）→ 头附入�
   assert.equal(heads.get("t-ext"), "外置单的意图头——读文件面可达", "外置 payload 经文件读取取头");
 });
 
+test("judgeSeat tail 漏单：旧 created 被 200 条噪声挤出后，从 state.json 补扫活跃定向单", () => {
+  const dir = tmpDir();
+  const cursorPath = path.join(dir, "cursor.json");
+  writeCursor(cursorPath, { seq: 0, pendingWakeSeq: null, pendingTasks: [] });
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({
+    schema_version: 1,
+    tasks: [
+      { task_id: "t-old", status: "ready", delegatee: AGENT, delegator: "A" },
+      { task_id: "t-done", status: "completed", delegatee: AGENT, delegator: "A" },
+      { task_id: "t-other", status: "ready", delegatee: "someone-else", delegator: "A" },
+    ],
+  }));
+  const rows = [{ seq: 1, kind: "task.created", agent_id: "A", task_id: "t-old", payload: { to: AGENT, intent: "old" } }];
+  for (let i = 2; i <= 201; i++) rows.push({ seq: i, kind: "agent.joined", agent_id: "A" });
+  const tail = { rows: rows.slice(-200), max: 201 };
+  const r = judgeSeat({ busDir: dir, ws: "w1", agent: AGENT, cursorPath, principalCursor: 0, dry: false, tail, roster: ROSTER });
+  assert.equal(r.action, "deliver", "尾窗丢掉旧 created 后必须由 state.json 补回");
+  assert.deepEqual(r.tasks, ["t-old"], "只补活跃定向单，终态与他人任务排除");
+});
+
 test("intentHeadsOf㉑ GC 后走 payload-digests 摘要（#20 面复用）＋洪水防（>3 单只取前 3）", () => {
   const dir = tmpDir();
   const evDir = path.join(dir, "events");

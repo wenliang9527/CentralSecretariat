@@ -92,7 +92,11 @@ export function readJson<T>(file: string): T | null {
   }
 }
 
-/** temp + rename 原子替换 + fsync（S-c：元数据必须 fsync） */
+/** temp + rename 原子替换 + fsync（S-c：元数据必须 fsync）。RLY-02（t-0468）补**目录 fsync**：
+ *  rename 后仅 fsync 文件 fd 不保证**目录项**落盘（POSIX 断电语义——rename 是目录操作，须对
+ *  目录 fd fsync 才能把改名持久化；缺它＝崩溃后文件可能回退到旧 inode 即半写复活）。
+ *  Windows 无目录句柄 fsync 等价（FlushFileBuffers 对目录句柄不支持）——边界显式登记：
+ *  Windows 上跳过目录 fsync（NTFS 元数据日志已保证 rename 原子性，风险面显著小于 POSIX）。 */
 export function writeJsonAtomic(file: string, obj: unknown, mode?: number): void {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
@@ -105,6 +109,18 @@ export function writeJsonAtomic(file: string, obj: unknown, mode?: number): void
     fs.closeSync(fd);
   }
   fs.renameSync(tmp, file);
+  if (process.platform !== "win32") {
+    // POSIX：目录 fd fsync 把 rename 的目录项改动落盘（断电后文件名→新 inode 才可靠）
+    let dirFd: number | null = null;
+    try {
+      dirFd = fs.openSync(dir, fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY ?? 0));
+      fs.fsyncSync(dirFd);
+    } catch {
+      /* 目录 fsync 不可用（文件系统不支持）：尽力而为，文件 fd fsync 已保证内容面 */
+    } finally {
+      if (dirFd !== null) fs.closeSync(dirFd);
+    }
+  }
 }
 
 /** JSONL append —— 不 fsync（S-c：实测 fsync 慢 420 倍，靠 page cache + 截断行容忍兜底） */
@@ -148,7 +164,11 @@ export function readJsonl<T>(file: string, opts?: { gzip?: boolean }): JsonlRead
   return out;
 }
 
-export async function readJsonlGz<T>(file: string): Promise<JsonlReadResult<T>> {
+/** 分批让出可观测面（t-0476 三检 P1 终稿＝左相方案 3）：每真实触发一次让出调一次 onYield——
+ *  生产调用不传＝零开销；验收锚传计数器，直接测「让出发生了多少次」（此前 yield 总计数/maxGap
+ *  两版行为锚均被 await gunzip 期间的事件循环边角噪声淹没——BATCH 调大到永不触发，探针计数
+ *  照样上万／maxGap 反而更小，MUT-74-B2 两版全 GREEN 假绿，左相三检与右相实测双实锚）。 */
+export async function readJsonlGz<T>(file: string, opts?: { onYield?: () => void }): Promise<JsonlReadResult<T>> {
   const out: JsonlReadResult<T> = { rows: [], truncatedTail: false };
   let raw: Buffer;
   try {
@@ -158,7 +178,15 @@ export async function readJsonlGz<T>(file: string): Promise<JsonlReadResult<T>> 
   }
   const text = raw.toString("utf8");
   const lines = text.split("\n");
+  // RLY-02（t-0471 P2-2）：解析校验分批让出事件循环——50k 行逐行 JSON.parse 同步段实测
+  // 60ms+（bus_progress 心跳被整段卡住＝p95 长尾）。每 2000 行 setImmediate 让出一次，
+  // 归档校验全程不再有超心跳窗的连续同步段。
+  const BATCH = 2000;
   for (let i = 0; i < lines.length - 1; i++) {
+    if (i > 0 && i % BATCH === 0) {
+      await new Promise<void>((r) => setImmediate(r));
+      opts?.onYield?.();
+    }
     const line = lines[i];
     if (!line) continue;
     try {

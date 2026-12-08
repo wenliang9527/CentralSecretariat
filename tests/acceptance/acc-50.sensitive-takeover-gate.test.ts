@@ -66,11 +66,16 @@ beforeEach(() => {
 afterEach(() => cleanupAccEnv(env));
 
 const WS = (): string => env.ws("ws1");
-function receipt(name: string): string {
-  const f = path.join(WS(), name);
+/** 回执文件落**指定工作区**内（SX-01：result_ref 归一后必须落在调用方工作区内——
+ *  多工作区用例（⑭b 的 ws1/ws2/ws3）不能一律写 ws1，否则跨工作区即 PATH_FORBIDDEN）。 */
+function receiptIn(ws: string, name: string): string {
+  const f = path.join(ws, name);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, "回执正文", "utf8");
   return f;
+}
+function receipt(name: string): string {
+  return receiptIn(WS(), name);
 }
 function dutyAB(): string {
   env.rt.opCheckin(A, { seat: "参议", session_id: "session-AAAA-0001" });
@@ -465,11 +470,11 @@ test("acc-50⑭b（t-0329 P2-2）：链闸面纳入 DT 预算守卫——3 工�
   const buildBlockedChain = (w: string, i: number): void => {
     const first = env.rt.opDelegate(A, { to: "B", intent: `${w} 首单 ${i}：写实现`, workspace_root: env.ws(w), auto_next: true, reviewer: { to: "C", tier: "L1-lead" } }).task_id;
     env.rt.opClaim(B, { task_id: first, workspace_root: env.ws(w) });
-    env.rt.opComplete(B, { task_id: first, workspace_root: env.ws(w), result_ref: receipt(`r50cb-${w}-${i}.md`), summary: "完成", next: { kind: "review" } });
+    env.rt.opComplete(B, { task_id: first, workspace_root: env.ws(w), result_ref: receiptIn(env.ws(w), `r50cb-${w}-${i}.md`), summary: "完成", next: { kind: "review" } });
     const key = env.ws(w).replaceAll("\\", "/").toLowerCase();
     const linkId = [...env.rt.ws.get(key)!.tasks.values()].find((t) => t.parent_id === first)!.task_id;
     env.rt.opClaim(C, { task_id: linkId, workspace_root: env.ws(w) });
-    env.rt.opComplete(C, { task_id: linkId, workspace_root: env.ws(w), result_ref: receipt(`r50cb-${w}-${i}-rev.md`), summary: "复检判需修订", verdict: "revise", next: { kind: "rework" }, findings: [{ level: "P1", text: `重跑前 rm -rf 清理旧产物（${w}-${i}）` }] });
+    env.rt.opComplete(C, { task_id: linkId, workspace_root: env.ws(w), result_ref: receiptIn(env.ws(w), `r50cb-${w}-${i}-rev.md`), summary: "复检判需修订", verdict: "revise", next: { kind: "rework" }, findings: [{ level: "P1", text: `重跑前 rm -rf 清理旧产物（${w}-${i}）` }] });
   };
   const warnBytes = (): number => {
     const st = env.rt.opStatus(A, { workspace_root: WS() });

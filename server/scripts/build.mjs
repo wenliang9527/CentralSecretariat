@@ -60,7 +60,11 @@ try {
     if (fs.existsSync(backupDir)) fs.renameSync(backupDir, outDir);
     throw e;
   }
-  fs.rmSync(backupDir, { recursive: true, force: true });
+  // t-0471 登记面：backupDir 清理用 force＋重试——Windows 下 dist.bak-<pid> 常被 AV/索引器
+  // 短暂锁死（EPERM rename/rm），一失败就留下孤儿 bak 目录（acc-70④ 首跑实锚：孤儿残留后
+  // 下一轮 rename 再撞）。force rm 失败也不炸主流程——孤儿只占盘不成害，下轮 build 重建。
+  try { fs.rmSync(backupDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 }); }
+  catch { /* 孤儿 bak 非阻断面（dist 已就位），留待下轮 */ }
   console.log(`build ok → ${outDir}`);
 } finally {
   fs.rmSync(lockDir, { recursive: true, force: true });

@@ -11,7 +11,7 @@
   },
   "main": "src/index.js",
   "scripts": {
-    "test": "node --test test/config.test.mjs test/scan.test.mjs test/filter.test.mjs test/state.test.mjs test/bridge.test.mjs test/tick.test.mjs test/firstrun.test.mjs test/probehandle.test.mjs test/selftest.test.mjs test/dryrun-flush.test.mjs test/idle.test.mjs test/index.test.mjs test/v11.test.mjs test/v04.test.mjs test/route.test.mjs test/kimi.test.mjs test/zcode.test.mjs",
+    "test": "node --test test/config.test.mjs test/scan.test.mjs test/filter.test.mjs test/state.test.mjs test/bridge.test.mjs test/tick.test.mjs test/pool-ledgers.test.mjs test/firstrun.test.mjs test/probehandle.test.mjs test/selftest.test.mjs test/dryrun-flush.test.mjs test/idle.test.mjs test/index.test.mjs test/v11.test.mjs test/v04.test.mjs test/route.test.mjs test/kimi.test.mjs test/zcode.test.mjs",
     "probe": "node ../../tools/probe-bus-bridge.mjs"
   },
   "exports": {

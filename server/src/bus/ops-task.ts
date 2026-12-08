@@ -4,7 +4,6 @@
 // deps 逐函数实测（dep-scan；t-0426 复核 P2-1 修订）：五 op 的 emit/finishTerminal 七处调用
 // 全走 ix() 舱口（裸调 0 处——施工实录曾误写「裸调」，已改口）；home 实际经 rt.home。
 // 实际注入：rt/nowFn/ix/resolveAndObserve/buildSK/findTaskFor/lease 三闸/inferAsTagIfSingle。
-import fs from "node:fs";
 import { BusError } from "../bus.js";
 import type {
   ClaimArgs,
@@ -27,6 +26,8 @@ import { listPools, normalizePoolWsKey } from "../pool.js";
 import { imperialApprovalOf, sensitiveHitOf } from "./sensitive-gate.js";
 import { assembleReceipt, hasVerdictHead, validateVerdictArgs } from "./verdict.js";
 import { isTerminal, toForwardSlash, toPublicTask } from "./util.js";
+import { guardClientPath } from "./path-guard.js";
+import { ackOutboxForTask } from "./wake-outbox.js";
 import { availableTagsOf, sessionOfTag, sessionTagOf, sessionTagSourceOf, sidRecordDutyPoolSids } from "./duty.js";
 import { parseChainGateLine } from "./gates.js";
 import { chainInflightOf, validateCompleteChainArgs } from "./chain.js";
@@ -199,6 +200,11 @@ export function wireOpsTask(deps: OpsTaskDeps) {
       ...(sessionTag !== undefined ? (() => { const sid = sessionOfTag(rt, sessionTag, ctx.key, p.agent_id); return sid ? { session_id: sid } : {}; })() : {}),
       payload: { epoch: task.lease_epoch, lease_expires_ms: task.lease_expires!, prev_status: prev, lease_ms: task.lease_ms, ...(chainExempt ? { chain_exempt: true } : {}), ...(chainSidUnresolved ? { claimer_sid_unresolved: true } : {}) },
     });
+    // ── RLY-01 ack（方案卷 §五·RLY-01 步骤 4）：认领即结清该单投递 ───────────────────────
+    // 语义＝「已被接手，不必再唤醒任何人」。ack 后到终态前不再投（方案卷验收门「不设 24h 这类
+    // 无判据的时长」——结清判据是**事件**不是时间）。断租回 ready 时由 server 断租催办另开新单，
+    // outbox 旧 delivery 保持 acked（不复活：复活会让同一投递反复投，正是要防的重复副作用）。
+    if (rt.wakeOutboxEnabled) ackOutboxForTask(ctx.root, task.task_id, rt.isoNow());
     const artifacts = task.artifacts.map((a) => ({ ...a }));
     return {
       ok: true,
@@ -247,13 +253,17 @@ export function wireOpsTask(deps: OpsTaskDeps) {
       return { ok: true, task_id: task.task_id, status: "blocked", state_digest: buildSK(p, [ctx.key]) };
     }
 
-    // artifact_ref：只引用已落盘文件（server 只校验存在性）
+    // artifact_ref：SX-01（Phase 2 线 A①）——客户端可控路径入参，走统一 path guard：
+    // 根边界（PATH_FORBIDDEN）→ 普通文件（NOT_A_FILE）。修前只有 existsSync，越界与目录冒充都放行。
+    // files_touched 不纳（只做冲突匹配，允许相对路径、不要求存在——方案卷 §五.2）。
     if (args.artifact_ref !== undefined) {
-      if (!fs.existsSync(args.artifact_ref)) {
-        throw new BusError("VALIDATION_ERROR", `artifact_ref 指向的文件不存在（只引用已落盘文件）：${args.artifact_ref}`, { field: "artifact_ref", got: args.artifact_ref });
-      }
+      const guardedArtifact = guardClientPath("artifact_ref", args.artifact_ref, ctx.root, {
+        mode: rt.pathGuardMode,
+        allow: rt.pathGuardAllow,
+        warn: (msg) => rt.reconcileWarnings.push(msg),
+      });
       const n = (task.artifacts.at(-1)?.n ?? 0) + 1;
-      const entry = { n, kind: "artifact", path: toForwardSlash(args.artifact_ref) };
+      const entry = { n, kind: "artifact", path: toForwardSlash(guardedArtifact) };
       task.artifacts.push(entry);
     }
     if (task.status === "claimed") task.status = "working"; // 首次 progress：claimed→working（不单独设工具）
@@ -311,9 +321,13 @@ export function wireOpsTask(deps: OpsTaskDeps) {
     })();
     checkLeaseOwnerEpoch(task, p);
     checkLeaseSession(task, sessionTag, ctx.key, p.agent_id); // 池席护栏（t-0142 实弹）：complete 端同闸——冒领收据从这里堵
-    if (!fs.existsSync(args.result_ref)) {
-      throw new BusError("VALIDATION_ERROR", `result_ref 指向的文件不存在：${args.result_ref}`, { field: "result_ref", got: args.result_ref });
-    }
+    // SX-01（Phase 2 线 A①）：result_ref 同走统一 path guard——根边界 → 普通文件。
+    // 修前只有 existsSync：`../../etc/passwd` 式引用、目录冒充、symlink 逃逸全放行。
+    const guardedResultRef = guardClientPath("result_ref", args.result_ref, ctx.root, {
+      mode: rt.pathGuardMode,
+      allow: rt.pathGuardAllow,
+      warn: (msg) => rt.reconcileWarnings.push(msg),
+    });
     // 批 0（v4 §3.5）：裁决面校验**先于任何状态改写**——拒单不得留下半截终态
     // （task.status/result_ref 已改而事件未落＝内存态与台账劈叉，A10 守卫靠台账反而看不出）。
     validateVerdictArgs(task, args);
@@ -327,10 +341,10 @@ export function wireOpsTask(deps: OpsTaskDeps) {
       if (args.verdict === undefined) return args.summary;
       const raw = args.summary ?? "";
       if (hasVerdictHead(raw)) return raw;
-      return assembleReceipt(args.verdict, args.findings, raw, args.result_ref);
+      return assembleReceipt(args.verdict, args.findings, raw, guardedResultRef);
     })();
     task.status = "completed";
-    task.result_ref = toForwardSlash(args.result_ref);
+    task.result_ref = toForwardSlash(guardedResultRef);
     task.lease_owner = undefined;
     task.lease_expires = undefined;
     task.active_files = [];

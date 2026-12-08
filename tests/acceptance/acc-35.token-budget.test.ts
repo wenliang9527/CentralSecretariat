@@ -59,7 +59,7 @@ test("预算门：典型单任务场景 DT ≤2048B、SK ≤1024B（防 digest �
   // DT 取径：opStatus 返回的 state_digest 是 DetailDigest。两载体分层断言。
   const claimRet = env.rt.opClaim(B, { task_id: d.task_id, workspace_root: env.ws("ws1"), as_tag: cB.tag, lease_ms: 3_600_000 });
   env.rt.opProgress(B, { task_id: d.task_id, workspace_root: env.ws("ws1"), as_tag: cB.tag, summary: "半程汇报：前置检查完成" });
-  const receipt = path.join(env.home, "out.md");
+  const receipt = path.join(env.ws("ws1"), "out.md"); // SX-01：result_ref 须在工作区内（原 env.home 越界）
   fs.writeFileSync(receipt, "回执", "utf8");
   const completeRet = env.rt.opComplete(B, { task_id: d.task_id, workspace_root: env.ws("ws1"), as_tag: cB.tag, result_ref: receipt, summary: "收据一句" });
   const st = env.rt.opStatus(A, { workspace_root: env.ws("ws1") });

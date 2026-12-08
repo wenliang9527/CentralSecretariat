@@ -1,0 +1,103 @@
+[
+  {
+    "id": "MUT-73-1",
+    "name": "派单不写 outbox（三段式整段拆掉）→ 投递意图重回尾窗依赖＝本件病灶原样回来",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "    if (rt.wakeOutboxEnabled) {\n      const prepared: WakeOutboxEntry = {",
+    "to": "    if (false) {\n      const prepared: WakeOutboxEntry = {",
+    "expect": [
+      "acc-73①-b"
+    ]
+  },
+  {
+    "id": "MUT-73-2",
+    "name": "prepared 之后不升 pending（事件已落但态不升）→ 投递面永远看不到该单（崩点常态化的病）",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "    if (rt.wakeOutboxEnabled) {\n      const pendingEntry: WakeOutboxEntry = {",
+    "to": "    if (false) {\n      const pendingEntry: WakeOutboxEntry = {",
+    "expect": [
+      "acc-73①-b",
+      "acc-73①"
+    ]
+  },
+  {
+    "id": "MUT-73-3",
+    "name": "认领不结清（claim ack 拆掉）→ 认领后到终态前反复重投＝重复副作用",
+    "file": "server/src/bus/ops-task.ts",
+    "from": "    if (rt.wakeOutboxEnabled) ackOutboxForTask(ctx.root, task.task_id, rt.isoNow());",
+    "to": "    if (false) ackOutboxForTask(ctx.root, task.task_id, rt.isoNow());",
+    "expect": [
+      "acc-73③-a"
+    ]
+  },
+  {
+    "id": "MUT-73-4",
+    "name": "终态不结清（finishTerminal ack 拆掉）→ 终态后仍投",
+    "file": "server/src/bus/events.ts",
+    "from": "    if (rt.wakeOutboxEnabled) ackOutboxForTask(ctx.root, task.task_id, rt.isoNow());",
+    "to": "    if (false) ackOutboxForTask(ctx.root, task.task_id, rt.isoNow());",
+    "expect": [
+      "acc-73③-b"
+    ]
+  },
+  {
+    "id": "MUT-73-5",
+    "name": "启动对账丢弃分支失效（prepared 幽灵永不丢弃）→ 崩在两步之间造出幽灵投递",
+    "file": "server/src/bus/wake-outbox.ts",
+    "from": "    if (d === \"drop\") {\n      appendOutbox(wsRoot, { ...e, state: \"dropped\", ts: nowIso });\n      dropped.push(e.delivery_id);",
+    "to": "    if (false) {\n      appendOutbox(wsRoot, { ...e, state: \"dropped\", ts: nowIso });\n      dropped.push(e.delivery_id);",
+    "expect": [
+      "acc-73②-a"
+    ]
+  },
+  {
+    "id": "MUT-73-6",
+    "name": "启动对账补建分支失效（事件已落、outbox 缺失不重建）→ 崩溃窗口永久丢投递意图",
+    "file": "server/src/bus/wake-outbox.ts",
+    "from": "    if (covered.has(taskId)) continue;",
+    "to": "    if (true) continue;",
+    "expect": [
+      "acc-73②-b"
+    ]
+  },
+  {
+    "id": "MUT-73-7",
+    "name": "delivery_id 改随机（去重面失效）→ 同一投递裂成多个 delivery＝重投重复副作用",
+    "file": "server/src/bus/wake-outbox.ts",
+    "from": "  return `d-${taskId}-${crypto.createHash(\"sha256\").update(`${taskId}|${targetAgent}`).digest(\"hex\").slice(0, 8)}`;",
+    "to": "  return `d-${taskId}-${crypto.randomBytes(4).toString(\"hex\")}`;",
+    "expect": [
+      "acc-73④"
+    ]
+  },
+  {
+    "id": "MUT-73-8",
+    "name": "读侧镜像漂移（workspace_key 不归一）→ 值守器与 server 对同一文件不同判＝投递面错乱",
+    "file": "tools/lib/wake-outbox.mjs",
+    "from": "    if (normWsKey(e.workspace_key) !== want) continue;",
+    "to": "    if (e.workspace_key !== workspaceKey) continue;",
+    "expect": [
+      "acc-73⑨"
+    ]
+  },
+  {
+    "id": "MUT-73-9",
+    "name": "回滚开关失效（load() 里 config 键不生效）→ 回滚面名存实亡",
+    "file": "server/src/bus.ts",
+    "from": "    rt.wakeOutboxEnabled = cl.cfg.wake_outbox_enabled !== false;",
+    "to": "    rt.wakeOutboxEnabled = true;",
+    "expect": [
+      "acc-73⑤-b"
+    ]
+  },
+  {
+    "id": "MUT-73-10",
+    "name": "outbox 损坏静默清空（fail-safe 变 fail-silent）→ 投递状态被抹掉且无人知",
+    "file": "server/src/bus/wake-outbox.ts",
+    "from": "  if (res.truncatedTail) problems.push(`${WAKE_OUTBOX_FILE} 末尾截断/中途损坏行已跳过（未清空）`);",
+    "to": "  if (res.truncatedTail) { fs.rmSync(file, { force: true }); }",
+    "expect": [
+      "acc-73⑤-a"
+    ]
+  }
+]

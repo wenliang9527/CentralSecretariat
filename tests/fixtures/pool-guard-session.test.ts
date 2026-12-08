@@ -17,7 +17,11 @@ import { createRuntime, BusError } from "../../server/src/bus.js";
 import { writeJsonAtomic, SCHEMA_VERSION } from "../../server/src/store.js";
 import { mintPrincipal } from "../../server/src/deploy.js";
 
-const WS = "d:/ws/pool-guard";
+// 工作区根：SX-01 起 result_ref/artifact_ref 必须落在**调用方工作区内**，故这里要一个真目录。
+// 旧值 "d:/ws/pool-guard" 是纯字面量（盘上不存在），guard 上线后无法在其内放收据。
+// 现取「每个用例自己的 home 下的 ws 子目录」——随 home 一起 rmSync 清掉，不留 tmpdir 残渣
+// （acc-24 卫生总闸会扫 tmpdir 残留；独立 mkdtemp 会撞门）。setup() 内赋值。
+let WS = "";
 
 function tmpHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "bus-sess-guard-"));
@@ -37,6 +41,8 @@ function seedDuty(home: string, agentId: string): void {
 
 async function setup() {
   const home = tmpHome();
+  WS = path.join(home, "ws");
+  fs.mkdirSync(WS, { recursive: true });
   const rt = createRuntime({ home });
   const minted = mintPrincipal({ home, ide: "zcode", name: "guard" });
   const other = mintPrincipal({ home, ide: "dsh", name: "delegatee-x" });
@@ -45,7 +51,9 @@ async function setup() {
   assert.ok(p, "principal 就绪");
   seedDuty(home, p.agent_id);
   rt.reloadDutyIfChanged();
-  const result_ref = path.join(home, "receipt.txt");
+  // SX-01（2026-12-07）：result_ref 是客户端路径入参，归一后必须落在调用方工作区内。
+  // 旧用例把收据写在总线 home（越界）——home 是总线数据目录，不是工作区；改落工作区内。
+  const result_ref = path.join(WS, "receipt.txt");
   fs.writeFileSync(result_ref, "收据", "utf8");
   const d = rt.opDelegate(p, { to: other.agent_id, intent: "护栏回归靶单", review_tier: "L1-lead", workspace_root: WS }); // 复核单豁免通道（t-0142 实况：御史代派复核单）
   return { home, rt, p, task_id: d.task_id, result_ref };

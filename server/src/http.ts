@@ -23,7 +23,8 @@ import {
 } from "./bus.js";
 import { normalizeWorkspaceRoot as wsNormalize } from "./workspace.js";
 import { registerBusTools } from "./tools.js";
-import { bootstrapPrincipal, revokePrincipal } from "./deploy.js";
+import { bootstrapPrincipal, revokePrincipal, hasAdminCapability, adminCapabilityHint, isKnownIssued } from "./deploy.js";
+import { loadPrincipals, savePrincipals, loadTokensFile, saveTokensFile } from "./store.js";
 import { codeFingerprints } from "./codefingerprint.js";
 import { resolveBusHome } from "./home.js";
 
@@ -44,6 +45,55 @@ export interface StartOptions {
   port?: number;
   /** 注入已有 runtime（测试用）；缺省自建并 load() */
   runtime?: Runtime;
+}
+
+// SX-02 限流窗口（每进程内存计数——单机单实例回环面，重启即清零；只记 created=true 新铸）
+const bootstrapWindow: number[] = [];
+/** 测试注入口（**测试专用，不属公开 API**——t-0463 P2-2 建议钉明；生产面零消费，
+ *  acc-63⑩ 定标用——窗是进程级共享，锚按已用额设 lim 自洽） */
+export function bootstrapWindowForTest(): readonly number[] {
+  return bootstrapWindow;
+}
+
+/** SX-02 名称字段统一校验（t-0463 P1-2：ide 与 name 共用同一判据——两者同样派生 agent_id
+ *  前缀与 tokens.json key `${ide}:${name}`，坏值污染标识符空间；`ide` 含 `\n` 曾可伪造审计行）。
+ *  合法＝1..64 字符＋[A-Za-z0-9._-]。返回 null＝非法。 */
+function validNameField(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (s === "" || s.length > 64 || !/^[A-Za-z0-9._-]+$/.test(s)) return null;
+  return s;
+}
+
+/** 审计行入参转义（t-0463 P1-2）：`\n`／`\r` 原样进 stdout＝攻击者可伪造任意审计行
+ *  （实弹：ide 含 \n 注入了假 [revoke] 行，与真行同格式无法区分）。统一压成 \n/\r 字面转义。 */
+function auditSafe(s: string): string {
+  return s.replace(/\r/g, "\\r").replace(/\n/g, "\\n");
+}
+
+/** P1-3 同源判据：幂等复用＝issued 有条目**且 tokens.json 明文在位**——与 mintPrincipal 的
+ *  复用条件逐字一致（tokens.json 被删＝明文遗失＝bootstrapPrincipal 会删条目重铸＝真新铸，
+ *  必须占额。旧判据只看 issued 表，正是白嫖窗口的根因）。 */
+function isKnownIssuedWithPlaintext(home: string, ide: string, name: string): boolean {
+  const known = isKnownIssued(home, ide, name);
+  if (!known) return false;
+  const t = loadTokensFile(home).tokens[`${ide}:${name}`];
+  return typeof t?.token === "string" && t.token !== "";
+}
+
+/** P1-3 回滚面：把刚铸出的身份三面删净（issued/principals/tokens.json）——限流 429 前用。
+ *  只删本次 mintPrincipal 刚写入的条目（agent_id 精确匹配），不碰他者。 */
+function rollbackMint(home: string, ide: string, name: string, agentId: string): void {
+  const data = loadPrincipals(home);
+  data.issued = data.issued.filter((i) => !(i.agent_id === agentId && i.ide === ide && i.name === name));
+  data.principals = data.principals.filter((p) => p.agent_id !== agentId);
+  savePrincipals(home, data);
+  const tf = loadTokensFile(home);
+  const key = `${ide}:${name}`;
+  if (tf.tokens[key]?.agent_id === agentId) {
+    delete tf.tokens[key];
+    saveTokensFile(home, tf);
+  }
 }
 
 export interface StartResult {
@@ -299,14 +349,45 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
       req.on("end", () => {
         try {
           const j = JSON.parse(body || "{}") as { ide?: unknown; name?: unknown };
-          const name = typeof j.name === "string" && j.name.trim() !== "" ? j.name.trim() : null;
+          // SX-02 名称校验（P1-2 扩 ide 面）：ide 与 name 共用同一判据（validNameField）——
+          // 两者同样派生 agent_id 前缀与 tokens.json key；缺省 ide＝name（既有行为）。
+          const name = validNameField(j.name);
           if (!name) {
-            json(res, 400, { error: "INVALID", message: "name 必填（--agent 名，惯例 bus-<ide>）" });
+            json(res, 400, { error: "INVALID", message: "name 必填且非法值拒：须 1..64 字符且只含字母/数字/点/下划线/连字符（惯例 bus-<ide>）" });
             return;
           }
-          const ide = typeof j.ide === "string" && j.ide.trim() !== "" ? j.ide.trim() : name;
+          const rawIde = j.ide === undefined ? name : validNameField(j.ide);
+          if (!rawIde) {
+            json(res, 400, { error: "INVALID", message: "ide 非法：须 1..64 字符且只含字母/数字/点/下划线/连字符（与 name 同判据——防 agent_id/tokens key 污染与审计行伪造）" });
+            return;
+          }
+          const ide = rawIde;
+          // SX-02 限流（每进程滑动窗，无持久面——单机单实例回环，重启即清）。P1-3 修法（检单
+          // §二建议 a）：闸与记账**同源**——预检只做快速通道（幂等复用照直过），真正占额判定
+          // 以 mintPrincipal 的 created 结果为准：created=true 且窗满 → 回滚本次铸（删刚写入的
+          // issued/principal/tokens 条目）再 429，铸/回滚同一临界区无半铸态。旧写法「预检见
+          // issued 即放行」被明文遗失重铸路径完整绕过（删 tokens.json 后每轮白嫖新铸）。
+          const lim = loadConfigChecked(home).cfg.bootstrap_rate_limit ?? 20;
+          const now = Date.now();
+          bootstrapWindow.splice(0, bootstrapWindow.length, ...bootstrapWindow.filter((t) => now - t < 60_000));
+          if (lim > 0 && bootstrapWindow.length >= lim && !isKnownIssuedWithPlaintext(home, ide, name)) {
+            console.error(`[bootstrap] ✗ 限流：1 分钟窗内已新铸 ${bootstrapWindow.length} 次（上限 ${lim}）`); // 审计留痕
+            json(res, 429, { error: "TOO_MANY_REQUESTS", message: `bootstrap 限流：每分钟新铸上限 ${lim} 次（幂等复用不受限；调 config.json bootstrap_rate_limit 或 0 关闭）` });
+            return;
+          }
           const m = bootstrapPrincipal({ home, ide, name });
-          console.error(`[bootstrap] 自铸 ide=${ide} name=${name} agent_id=${m.agent_id} created=${m.created}`); // 审计留痕（server stdout）
+          if (m.created && lim > 0) {
+            if (bootstrapWindow.length >= lim) {
+              // 窗满的新铸：回滚刚铸的身份（预检的 isKnownIssuedWithPlaintext 已把幂等复用
+              // 放行，走到这里必然是真新铸）——同临界区内铸/回滚，无半铸态、无白嫖窗口。
+              rollbackMint(home, ide, name, m.agent_id);
+              console.error(`[bootstrap] ✗ 限流：1 分钟窗内已新铸 ${bootstrapWindow.length} 次（上限 ${lim}）`); // 审计留痕
+              json(res, 429, { error: "TOO_MANY_REQUESTS", message: `bootstrap 限流：每分钟新铸上限 ${lim} 次（幂等复用不受限；调 config.json bootstrap_rate_limit 或 0 关闭）` });
+              return;
+            }
+            bootstrapWindow.push(now); // 只记新铸（幂等复用不计额）
+          }
+          console.error(`[bootstrap] 自铸 ide=${auditSafe(ide)} name=${auditSafe(name)} agent_id=${auditSafe(m.agent_id)} created=${m.created}`); // 审计留痕（server stdout，入参已转义）
           json(res, 200, { agent_id: m.agent_id, token: m.token, created: m.created });
         } catch (e) {
           json(res, 500, { error: "BOOTSTRAP_FAILED", message: e instanceof Error ? e.message : String(e) });
@@ -316,11 +397,14 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
     }
     // POST /revoke：身份吊销即时面（2026-12-04 常政旨「继续开工」，SECURITY §3「吊销无即时面
     // （stop→改盘→up 三步）」销账）。Bearer 必须（破坏性操作不进无 Bearer 面——与 /bootstrap
-    // 的鸡生蛋理由相反：吊销者必有身份）；单机单用户假设下持任意有效凭据即可吊销任意身份
-    // （能读 tokens.json 本就能改盘，同信任级——SECURITY 叙事一致）。语义＝deploy.revokePrincipal：
-    // 内存 issued＋tokens.json＋盘三面同步删，吊销后该身份全部 token 立即 401（findPrincipal
-    // 即时查不到）。当值/池占用清场不在此面（靠既有桥探活 sessionNotFound→自动挂印闭环），
-    // 文档如实。审计＝server stdout [revoke] 行（与 [bootstrap] 同惯例）。
+    // 的鸡生蛋理由相反：吊销者必有身份）。SX-02 收窄（Phase 2 线B③，2026-12-07）：**默认仅
+    // self**——跨身份吊销须 admin capability（<home>/admin-capability.json 合法在位，判据单源
+    // ＝deploy.hasAdminCapability；capability 是常驻授权非一次性票，回收＝删文件）；拒＝403
+    // FORBIDDEN（点名 capability 通道，拒在闸门不产生半吊销）。老三步（stop→改盘→up）保留为
+    // 无授权兜底（SECURITY §3 同批改写）。语义＝deploy.revokePrincipal：内存 issued＋tokens.json
+    // ＋盘三面同步删，吊销后该身份全部 token 立即 401（findPrincipal 即时查不到）。当值/池占用
+    // 清场不在此面（靠既有桥探活 sessionNotFound→自动挂印闭环），文档如实。审计＝server stdout
+    // [revoke] 行（与 [bootstrap] 同惯例）。
     if (url === "/revoke") {
       const h = req.headers["authorization"];
       const auth = verifyBearer(typeof h === "string" ? h : undefined);
@@ -345,6 +429,13 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
             json(res, 400, { error: "INVALID", message: "agent_id 必填（bus_seats/duty 可查在编名单）" });
             return;
           }
+          // SX-02 吊销闸（默认 self-only）：capability 判据在 agent_id 解析后、revokePrincipal 前——
+          // 拒在闸门＝目标三面零触碰（无半吊销态）。403 先于 404（探不到名册成员关系）。
+          if (agentId !== auth.agent_id && !hasAdminCapability(home)) {
+            console.error(`[revoke] ✗ 跨身份吊销被拒 agent_id=${auditSafe(agentId)} by=${auditSafe(auth.agent_id)}（无 admin capability）`); // 审计留痕（拒绝也留痕，入参已转义）
+            json(res, 403, { error: "FORBIDDEN", message: `默认仅可吊销自己（self）；${adminCapabilityHint()}` });
+            return;
+          }
           const r = revokePrincipal(home, agentId);
           if (!r.ok) {
             json(res, 404, { error: "AGENT_NOT_FOUND", message: r.message });
@@ -359,7 +450,7 @@ export async function startServer(opts: StartOptions = {}): Promise<StartResult>
           rtNow.principals.principals = rtNow.principals.principals.filter((p) => p.agent_id !== agentId);
           rtNow.principals.issued = rtNow.principals.issued.filter((i) => i.agent_id !== agentId);
           const memRemoved = memBefore - rtNow.principals.principals.length;
-          console.error(`[revoke] agent_id=${agentId} issued-=${r.issuedRemoved} tokens-=${r.tokensRemoved} mem-=${memRemoved} by=${auth.agent_id}`); // 审计留痕（server stdout）
+          console.error(`[revoke] agent_id=${auditSafe(agentId)} issued-=${r.issuedRemoved} tokens-=${r.tokensRemoved} mem-=${memRemoved} by=${auditSafe(auth.agent_id)}`); // 审计留痕（server stdout，入参已转义）
           json(res, 200, { ok: true, agent_id: agentId, issued_removed: r.issuedRemoved, tokens_removed: r.tokensRemoved, mem_removed: memRemoved, self_revoked: auth.agent_id === agentId });
         } catch (e) {
           json(res, 500, { error: "REVOKE_FAILED", message: e instanceof Error ? e.message : String(e) });

@@ -18,5 +18,25 @@
     "expect": [
       "acc-63④"
     ]
+  },
+  {
+    "id": "MUT-63-3",
+    "name": "capability 闸恒真（hasAdminCapability 恒 true）→ 跨身份吊销无授权放行＝SX-02「默认仅 self」落空（t-0465 必改6·御史卷红面建议采纳）",
+    "file": "server/src/deploy.ts",
+    "from": "export function hasAdminCapability(home: string): boolean {",
+    "to": "export function hasAdminCapability(home: string): boolean { if (true) return true; // MUT-63-3 恒授权",
+    "expect": [
+      "acc-63④-负"
+    ]
+  },
+  {
+    "id": "MUT-63-4",
+    "name": "吊销闸前移（403 闸挪到 revokePrincipal 之后）→ 半吊销态：拒单前目标已三面删＝「拒在闸门零半吊销」落空（t-0465 必改6）",
+    "file": "server/src/http.ts",
+    "from": "          if (agentId !== auth.agent_id && !hasAdminCapability(home)) {",
+    "to": "          if (agentId === \"__never__\" && !hasAdminCapability(home)) { // MUT-63-4 闸不触发",
+    "expect": [
+      "acc-63④-负"
+    ]
   }
 ]

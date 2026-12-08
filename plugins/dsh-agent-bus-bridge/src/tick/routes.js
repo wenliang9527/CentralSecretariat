@@ -94,3 +94,43 @@ export function resolveChannelRoutes({ config, ledgers, deps = {}, runtime, log 
 
   return { route, kimiRoute, zcodeRoute };
 }
+
+/**
+ * 单账精确路由（P-c 路由粒度，t-0454 防线）：ledgerWorkspace 只给本账工作区——
+ * 命中即投、blocked 即不投，绝不回落联合路由（联合首条会把 A 账的单配给 B 账当值席＝
+ * 跨项目接单）。安静版：无指纹日志（tick 级联合路由承担日志面，本函数每 tick 每池账各解）。
+ * routeMode=config → 与联合路由同构（该部署哲学本就是单会话）。
+ */
+export function resolveLedgerChannelRoutes({ config, ledger, deps = {} }) {
+  const resolveRouteFn = deps.route ?? loadRoute;
+  const kimiRouteFn = deps.kimiRoute ?? loadKimiRoute;
+  const zcodeRouteFn = deps.zcodeRoute ?? loadZcodeRoute;
+  const hasDuty = typeof config.onDutyPath === "string" && config.onDutyPath !== "";
+  const withBusHome = hasDuty ? { busHome: path.dirname(config.onDutyPath) } : {};
+  const route =
+    config.routeMode === "config"
+      ? {
+          sessionId: config.sessionId,
+          source: "config",
+          note: "routeMode=config（当值路由未启用）",
+          dutyCount: 0,
+          routable: [],
+          skipped: [],
+          diagnostics: [],
+        }
+      : resolveRouteFn({
+          onDutyPath: config.onDutyPath,
+          configSessionId: config.sessionId,
+          ledgerWorkspace: ledger.workspaceRoot,
+          ...withBusHome,
+        });
+  const kimiRoute =
+    config.kimiEnabled === true
+      ? kimiRouteFn({ onDutyPath: config.onDutyPath, ledgerWorkspace: ledger.workspaceRoot, ...withBusHome })
+      : null;
+  const zcodeRoute =
+    config.zcodeEnabled === true
+      ? zcodeRouteFn({ onDutyPath: config.onDutyPath, ledgerWorkspace: ledger.workspaceRoot, ...withBusHome })
+      : null;
+  return { route, kimiRoute, zcodeRoute };
+}

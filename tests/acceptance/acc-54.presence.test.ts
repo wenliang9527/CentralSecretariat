@@ -55,7 +55,7 @@ test("acc-54① presence:true 附全员三态：busy(在飞>0)／active(last_see
   assert.equal(rowA.state, "active", "A 无在飞且 last_seen 新鲜 → active");
   assert.equal(rowA.inflight, 0);
   // B 过在线窗（last_seen 11min 前）→ idle（在飞单已终态则无 busy 优先）
-  const ref = path.join(env.home, "acc54-ref.txt");
+  const ref = path.join(WS(), "acc54-ref.txt"); // SX-01：result_ref 须在工作区内（原 env.home 越界）
   fs.writeFileSync(ref, "回执正文", "utf8");
   env.rt.opComplete(B, { task_id: t.task_id, summary: "完", result_ref: ref, workspace_root: WS() });
   B.last_seen_ms = env.rt.now() - 660_000;

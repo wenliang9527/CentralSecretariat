@@ -5,14 +5,15 @@ import process from "node:process";
 import fs from "node:fs";
 import path from "node:path";
 import { readJson, loadConfig, loadConfigChecked, loadPrincipals, loadTokensFile, loadWorkspacesFile, readJsonl, readJsonlGz, releaseBusLock, isArchiveName, type BusEvent, type BusLockContent, type LedgerRow } from "../src/store.js";
-import { maskToken, mintPrincipal, snippetFor, writeMarkedSection } from "../src/deploy.js";
+import { maskToken, mintPrincipal, snippetFor, writeMarkedSection, hasAdminCapability, adminCapabilityHint, ADMIN_CAPABILITY_FILE } from "../src/deploy.js";
+import { probeWindowsAcl, posixTokenFileMode } from "../../tools/lib/security-probe.mjs";
 import { printStaticPaths, checkRuntime } from "../src/doctor.js";
 import { resolveBusHome } from "../src/home.js";
 import { normalizeWorkspaceRoot } from "../src/workspace.js";
 import { listPools, poolPathOf } from "../src/pool.js";
 import { cliNodeArgs } from "../src/paths.js";
 
-const VERSION = "0.2.2";
+const VERSION = "0.2.3";
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -451,6 +452,37 @@ function writeSampleSeats(home: string, opts: { seal: string; agentId: string; i
 }
 
 async function cmdDoctor(home: string, argv: string[]): Promise<void> {
+  if (argv.includes("--security")) {
+    // SX-02 件三（Phase 2 线B③）：凭据面安全汇总——ACL/权限面＋0600 钉锚＋capability 在位态。
+    // 只读汇总不判健康（doctor 是卫生员不是闸门）；每行独立可行动。
+    const tokensFile = path.join(home, "tokens.json");
+    console.log(`[doctor] ── security 汇总（${home}）──`);
+    if (process.platform === "win32") {
+      const acl = probeWindowsAcl(tokensFile);
+      const icon = acl.verdict === "safe" ? "✓" : acl.verdict === "too-wide" ? "✗" : "⚠";
+      console.log(`[doctor] ${icon} tokens.json ACL：${acl.detail}`);
+    } else {
+      const m = posixTokenFileMode(tokensFile);
+      if (m === null) {
+        console.log(`[doctor] ⚠ tokens.json 权限：非 Windows 平台——stat mode 面未实现（ACL 探测为 Windows 专属），请手动确认 0600`);
+      } else if (m.mode === null) {
+        console.log(`[doctor] ⚠ tokens.json 不存在（bus init 前常态——无凭据可保护）`);
+      } else if (m.narrow) {
+        console.log(`[doctor] ✓ tokens.json 权限 0${m.mode.toString(8)}（owner-only 收敛）`);
+      } else {
+        console.log(`[doctor] ✗ tokens.json 权限 0${m.mode.toString(8)} 过宽（应 0600）——chmod 600 修复`);
+      }
+    }
+    if (hasAdminCapability(home)) {
+      console.log(`[doctor] ⚠ admin capability 在位（${ADMIN_CAPABILITY_FILE}）——跨身份吊销已授权；回收＝删该文件`);
+    } else {
+      console.log(`[doctor] ✓ admin capability 不在位——跨身份吊销已锁（self-only；授权方式见 SECURITY.md §3）`);
+    }
+    const cfg = loadConfigChecked(home);
+    const lim = cfg.cfg.bootstrap_rate_limit ?? 20;
+    console.log(`[doctor] ${lim === 0 ? "⚠" : "✓"} bootstrap 限流：${lim === 0 ? "已关闭（0）——本机进程可无限新铸身份" : `每分钟新铸上限 ${lim} 次`}`);
+    return;
+  }
   if (argv.includes("--check")) {
     const r = await checkRuntime(home);
     if (r.healthy) {
@@ -469,7 +501,10 @@ async function cmdDoctor(home: string, argv: string[]): Promise<void> {
 
 /** bus revoke --agent <agent_id>：身份吊销即时面 CLI（2026-12-04 SECURITY 件，SECURITY §3
  *  「吊销无即时面（stop→改盘→up 三步）」销账）。POST /revoke（Bearer 必须——读 tokens.json
- *  取被吊销者明文，无则取任意一枚；单机单用户假设＝能读 tokens.json 本就能改盘，同信任级）。
+ *  取被吊销者明文，无则取任意一枚）。SX-02 同判据收窄（Phase 2 线B③，2026-12-07）：**默认仅
+ *  self**——跨身份吊销须 admin capability（判据单源＝deploy.hasAdminCapability，与 /revoke
+ *  端点同闸「修一处红三处」防清单）；无授权且目标非自身凭据对应身份 → 客户端预检显式拒（同
+ *  403 叙事），不发出注定 403 的请求。老三步（stop→改盘→up）保留为无授权兜底（SECURITY §3）。
  *  server 未运行时显式报错并给两路（bus up 后重试／老三步仍可用）——静默改盘会把「内存未清」
  *  的半吊销状态伪装成成功（SECURITY §3 既有课）。 */
 async function cmdRevoke(home: string, argv: string[]): Promise<void> {
@@ -491,10 +526,23 @@ async function cmdRevoke(home: string, argv: string[]): Promise<void> {
   }
   const tf = loadTokensFile(home);
   const entries = Object.values(tf.tokens);
-  const pick = entries.find((e) => e.agent_id === agentId) ?? entries[0];
+  // T1 修法（t-0463 检单 §一②建议 a）：pick 改**非目标条目优先**。旧策略「被吊销者明文优先」
+  // 会在目标＝唯一明文凭据持有者时把 pick 指到目标自己 → bearerAgentId === agentId → 客户端
+  // 预检判 self 放行，403 闸被完整架空（左相实弹：无 capability 跨身份吊销 exit 0、目标真死）。
+  // 新语义：有他人凭据 → 以他人身份调（跨身份 → 闸拦）；目标自身是唯一明文持有者 → self 轮换
+  // 放行；无任何可用凭据 → exit 3（既有分支）。
+  const pick = entries.find((e) => e.agent_id !== agentId) ?? entries.find((e) => e.agent_id === agentId);
   if (!pick || typeof pick.token !== "string" || pick.token === "") {
     console.error("[revoke] ✗ tokens.json 无可用凭据——运行中吊销须持有效凭据；或老三步 stop→改盘→up（盘面直删仍有效）");
     process.exit(3);
+  }
+  // SX-02 吊销闸客户端预检（与 /revoke 端点同判据单源）：凭据自身身份＝self 放行；跨身份须
+  // admin capability。bearerAgentId 从 tokens.json 反查凭据归属身份（T1 后 pick 非目标优先，
+  // 有他人凭据时必然跨身份 → 闸拦；目标唯一持有者 → self 轮换）。
+  const bearerAgentId = entries.find((e) => e.token === pick.token)?.agent_id;
+  if (bearerAgentId !== undefined && bearerAgentId !== agentId && !hasAdminCapability(home)) {
+    console.error(`[revoke] ✗ 403：默认仅可吊销自己（self）。${adminCapabilityHint()}`);
+    process.exit(8);
   }
   let res: Response;
   try {
@@ -510,6 +558,12 @@ async function cmdRevoke(home: string, argv: string[]): Promise<void> {
   if (res.status === 401) {
     console.error("[revoke] ✗ 401：本地凭据与 server 名册不齐（tokens.json 与 principals.json 漂移？）——bus doctor --check 看");
     process.exit(5);
+  }
+  if (res.status === 403) {
+    // 双保险：客户端预检漏判（如 capability 判据漂移）时服务端闸兜底——同一文案可行动性
+    const j = (await res.json().catch(() => ({}))) as { message?: string };
+    console.error(`[revoke] ✗ 403：${j.message ?? "默认仅 self"}`);
+    process.exit(8);
   }
   if (res.status === 404) {
     const j = (await res.json().catch(() => ({}))) as { message?: string };

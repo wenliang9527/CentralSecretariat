@@ -2,7 +2,8 @@
 // 一次读取 workspaces/events/payload-digests，同时产出一致性、不变量、运营指标，避免 --full 三倍 I/O。
 import fs from "node:fs";
 import path from "node:path";
-import { isPayloadGcExpiredByMtime, loadPrincipals, payloadRefToPath } from "./store.js";
+import { isPayloadGcExpiredByMtime, loadPrincipals } from "./store.js";
+import { payloadRefWithin } from "./bus/path-guard.js";
 
 export interface LedgerProbe {
   name: string;
@@ -110,8 +111,15 @@ export function scanDoctorLedgers(home: string): DoctorLedgerScan {
       }
 
       if (typeof r.payload_ref === "string" && r.payload_ref !== "") {
-        const p = path.join(w.root, ".agent-bus", payloadRefToPath(r.payload_ref));
-        if (!fs.existsSync(p)) {
+        // SX-01⑤（Phase 2 线 A①）：读侧 payload_ref 与 replay 站**同一判据**（path-guard.payloadRefWithin
+        // ——插件 scan.js 的 prefix 判据收敛到同一实现）。界外＝台账被外部篡改／R-A7 幽灵行的证据面：
+        // 记 problem 而非静默跳过（doctor 的职责就是把这类静默变可观测）。
+        const busDir = path.join(w.root, ".agent-bus");
+        const refInBounds = payloadRefWithin(busDir, r.payload_ref);
+        const p = path.join(busDir, String(r.payload_ref).replace(/\\/g, "/"));
+        if (!refInBounds) {
+          scan.problems.push(`${w.key} 外置 payload 引用越出 .agent-bus 边界（拒读）：${r.payload_ref}`);
+        } else if (!fs.existsSync(p)) {
           const eventId = r.event_id ?? r.payload_ref.split(/[\\/]/).pop()?.replace(/\.json$/, "");
           const gcExpired = isGcExpiredPayload(r) || (eventId !== undefined && gcDigestIds.has(eventId));
           if (gcExpired) scan.gcExpiredMissing += 1;

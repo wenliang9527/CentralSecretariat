@@ -41,7 +41,11 @@ export function applyLedgerManifestDiff({ config, state, ledgers, deps = {}, run
       const curKeys = new Set(ledgers.map((l) => l.key));
       const nextKeys = new Set(manifest.ledgers.map((l) => l.key));
       const added = manifest.ledgers.filter((l) => !curKeys.has(l.key));
-      const removed = ledgers.filter((l) => !nextKeys.has(l.key));
+      // 单源独权（P-c 点卯即活）：池占用派生账由池面自撤（tick/pool-ledgers.js），
+      // 清单不代撤——否则两面对同一账各自加删＝每 tick 振荡＋日志复读机。
+      const removed = ledgers.filter(
+        (l) => !nextKeys.has(l.key) && !(runtime.poolLedgerKeys instanceof Set && runtime.poolLedgerKeys.has(l.key)),
+      );
       if (added.length > 0 || removed.length > 0) {
         config.ledgers = manifest.ledgers; // 就地换面（index.js 闭包与本函数读同一 config 对象）
         config.busDir = manifest.ledgers[0].busDir; // v0.3 兼容字段跟随首账（ledgersOf 回落面）

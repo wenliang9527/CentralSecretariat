@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeJsonAtomic } from "./store/base.js"; // RLY-02：runtime.json 原子写（指针半写根治面）
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 const bundled = path.basename(moduleDir) === "dist";
@@ -46,7 +47,10 @@ export function writeRuntime(home?: string): { launcher: string; runtime: string
   const info = currentRuntimeInfo();
   fs.mkdirSync(path.dirname(paths.launcher), { recursive: true });
   fs.copyFileSync(path.join(RUNTIME_SERVER_DIR, "bin", "shim-launcher.mjs"), paths.launcher);
-  fs.writeFileSync(paths.runtime, JSON.stringify(info, null, 2) + "\n", "utf8");
+  // RLY-02（t-0468）：runtime.json 改**原子写**（writeJsonAtomic＝temp+rename+fsync）——升级时
+  // shim 指针半写已五犯（第五犯 bus-acc70-pack-ssXq8f）：writeFileSync 直写崩溃＝半截 JSON，
+  // inspectRuntime 读坏指针全座 bus 起不来。原子写保证读者只见旧全量或新全量，无中间态。
+  writeJsonAtomic(paths.runtime, info);
   return { launcher: paths.launcher, runtime: paths.runtime, info };
 }
 

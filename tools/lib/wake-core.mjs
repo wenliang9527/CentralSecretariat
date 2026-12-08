@@ -6,6 +6,12 @@
 //     （防「三份副本变四份」——池章京甲 P1 补 D）；
 //   · 席位出口（codex queue／opencode prompt API／kimi HTTP）不进本库——那是各 kind 私有知识，归总管席位表实现。
 //
+// RLY-01（Phase 2 线 A②，2026-12-07）：**持久投递面**——judgeSeat 的 pendingTasks 除尾窗扫描外，
+// 并入 outbox 里本席本 ws 的未结清投递（pending/attempted）。尾窗是**读取窗口**，outbox 是**投递
+// 状态**；值守器停机 200+ 事件把 created 行挤出尾窗后，outbox 仍记得该投。四层防重一律不动：
+// outbox 只是把「哪些单该投」的来源补齐，settled/busyHold/退避门/清口照旧逐层过滤（补强非替换）。
+// 回滚开关 wake_outbox_enabled:false → 调用方传 outboxTasks 为空，退回纯尾窗模式。
+//
 // 实证底座（三器头部注释段的排障地图，抽库后在此延续）：
 //   · 会话/线程发现双写转义（codex rollout 头 \\ 双写须先还原）、64KB 头＋正则抽键；
 //   · opencode 两套 CLI 两套存储／MSYS_NO_PATHCONV／/api 前缀／SPA fallback；
@@ -15,6 +21,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { hydrate } from "../../plugins/dsh-agent-bus-bridge/src/scan.js";
+import { outboxPendingOf, TERMINAL_TASK_STATUS } from "./wake-outbox.mjs";
+export { outboxPendingOf, TERMINAL_TASK_STATUS };
 import { TARGET, classify } from "../../plugins/dsh-agent-bus-bridge/src/filter.js";
 
 export const TAIL_BYTES = 64 * 1024;
@@ -188,10 +196,39 @@ export function writeCursor(cursorPath, obj) {
  *   deliver→ cue＋seq＋tasks＋cursor（调用方先写游标挂 pending，再 discover＋deliver；失败下轮 pending 重投）
  * 仅判读域异常 throw（调用方席级 catch）；台账不存在由调用方全局级处理。
  */
-export function judgeSeat({ busDir, ws, agent, cursorPath, principalCursor, dry, tail, roster, presenceMs, nowMs }) {
+/**
+ * 【t-0469 实弹补漏】把**台账已终态**的单从待投面剔除。
+ *
+ * 为什么必须单列一个函数：投前终态闸首版只过滤了 outboxTasks，而僵尸还有**第二条路**——
+ * 游标里挂着的 pendingTasks。清口判据（doneIds/claimedIds）只读 64KB/200 行尾窗，历史终态单的
+ * terminal 行早已滑出窗口 → `pendingTasks.every(done||claimed)` 恒假 → pending 永不清 → 每轮重投。
+ * 实锚：修完 outbox（投递面 open=0）后值守器日志仍在报 seq=3539、tasks=t-0072…t-0395 共 40 余单
+ * 在 27min 退避循环里——来源正是游标，不是 outbox。**先证来源再修，别拿「outbox 已干净」当修好了。**
+ *
+ * 返回 { kept, dropped }：kept 保留（非终态或台账查无此单＝宁重投不丢单），dropped 剔除（已终态）。
+ */
+export function pruneTerminalTasks(taskIds, taskStatusOf) {
+  if (!Array.isArray(taskIds) || taskStatusOf === undefined || taskStatusOf.size === 0) {
+    return { kept: Array.isArray(taskIds) ? taskIds : [], dropped: [] };
+  }
+  const kept = [];
+  const dropped = [];
+  for (const tid of taskIds) {
+    if (TERMINAL_TASK_STATUS.has(taskStatusOf.get(tid))) dropped.push(tid);
+    else kept.push(tid);
+  }
+  return { kept, dropped };
+}
+
+export function judgeSeat({ busDir, ws, agent, cursorPath, principalCursor, dry, tail, roster, presenceMs, nowMs, outboxTasks = [], outboxProblems = [], taskStatusOf = new Map() }) {
   const cursorPrev = readJson(cursorPath);
   const { rows, max } = tail;
   let mainSeq, pending, pendingTasks;
+  /** t-0469：本轮被终态闸剔除的 task_id（三条来源：首装 stale／游标 pending／outbox） */
+  const terminalDroppedAcc = [];
+  // 声明提前到函数顶部：idle/dry 分支在下方 merge 段之前就要返回它（TDZ 会抛
+  // "Cannot access before initialization"——锚 ⑪ 实弹抓到过）
+  const terminalDropped = terminalDroppedAcc;
   if (cursorPrev === undefined) {
     // 首装：不回放历史，只扫存量定向待办（task.created 且未终态）
     const done = new Set();
@@ -209,10 +246,26 @@ export function judgeSeat({ busDir, ws, agent, cursorPath, principalCursor, dry,
     mainSeq = max;
     pending = stale.length > 0 ? Math.max(...stale.map((h) => h.seq)) : null;
     pendingTasks = stale.map((h) => h.taskId);
+    // t-0469：首装路径同样要过终态闸（stale 只减了尾窗内 done，历史终态单仍在）
+    const prunedFirst = pruneTerminalTasks(pendingTasks, taskStatusOf);
+    pendingTasks = prunedFirst.kept;
+    terminalDroppedAcc.push(...prunedFirst.dropped);
+    if (pendingTasks.length === 0) pending = null;
   } else {
     mainSeq = Number.isFinite(cursorPrev.seq) ? cursorPrev.seq : 0;
     pending = Number.isFinite(cursorPrev.pendingWakeSeq) ? cursorPrev.pendingWakeSeq : null;
     pendingTasks = Array.isArray(cursorPrev.pendingTasks) ? cursorPrev.pendingTasks : [];
+    // ── t-0469 实弹补漏：游标 pendingTasks 也过终态闸 ─────────────────────────────────────
+    // 这是僵尸的**第二条路**（也是实测唯一仍在漏的那条）：outbox 修好后 daemon 日志仍在报
+    // seq=3539 tasks=t-0072…t-0395。根因＝下方清口判据只读 64KB/200 行尾窗，历史终态单的
+    // terminal 行早滑出 → every(done||claimed) 恒假 → pending 永不清。剔干净后若为空，连
+    // pendingWakeSeq 一并清（否则下游 isPendingReplay 会把一次空投当重投计进退避阶梯）。
+    {
+      const pruned = pruneTerminalTasks(pendingTasks, taskStatusOf);
+      pendingTasks = pruned.kept;
+      terminalDroppedAcc.push(...pruned.dropped);
+      if (pendingTasks.length === 0 && pruned.dropped.length > 0) pending = null;
+    }
     // 【155 支水位对账清口已废（t-0372 吞单实锚，2026-11-30）】原支「principalCursor≥pending → 清」
     // 的推演是「受方拉过档＝看过＝知情」——对 ready 未领单从不成立：digest holding 只列已认领单，
     // 受方拉档根本看不到 ready 单（t-0372 正例：御史拉档 cursor 抬到 2782、t-0372 created=2781 被
@@ -316,10 +369,18 @@ export function judgeSeat({ busDir, ws, agent, cursorPath, principalCursor, dry,
       }
       if (hitTasks.length > 0) hitSeq = Math.max(maxNew, mainSeq);
     }
+    // RLY-01：尾窗无命中但 outbox 有未结清投递 → 照样要投（本件存在的理由就是这个分支）
+    if (hitSeq === null && outboxTasks.length > 0) {
+      const live = outboxTasks.filter((tid) => !settled.has(tid) && !(taskStatusOf.size > 0 && TERMINAL_TASK_STATUS.has(taskStatusOf.get(tid))));
+      if (live.length > 0) {
+        pendingTasks = live;
+        hitSeq = Math.max(maxNew, mainSeq);
+      }
+    }
     if (hitSeq === null) {
       if (!dry) writeCursor(cursorPath, { seq: Math.max(maxNew, mainSeq, principalCursor), pendingWakeSeq: null });
       const warning = stateScan?.warning ? `；state.json 补扫降级（${stateScan.warning}）` : "";
-      return { action: "idle", line: `无命中（mainSeq=${mainSeq} tailMax=${rows.length ? rows[rows.length - 1].seq : "-"}）${warning}` };
+      return { action: "idle", line: `无命中（mainSeq=${mainSeq} tailMax=${rows.length ? rows[rows.length - 1].seq : "-"}）${warning}`, terminalDropped };
     }
     mainSeq = Math.max(maxNew, mainSeq);
     pendingTasks = hitTasks;
@@ -340,6 +401,34 @@ export function judgeSeat({ busDir, ws, agent, cursorPath, principalCursor, dry,
       hitTasks.push(t.task_id);
     }
     if (hitTasks.length > 0) pendingTasks = [...new Set([...pendingTasks, ...hitTasks])];
+    // t-0469：本支并入后统一再过一次终态闸（活单重扫 + 增量命中的来源都可能是历史单）
+    {
+      const pr = pruneTerminalTasks(pendingTasks, taskStatusOf);
+      pendingTasks = pr.kept;
+      terminalDroppedAcc.push(...pr.dropped);
+      if (pendingTasks.length === 0) { pending = null; }
+    }
+  }
+
+  // ── RLY-01 持久投递面并入（Phase 2 线 A②）：outbox 里未结清的投递是本席**确定的该投单** ────────
+  // 并入点必须在 settled 算完之后（用同一判据源过滤：已认领/已终态的单不投）、busyHold 之前
+  // （busy 期照样暂缓，四层防重语义不动）。outbox 的价值在于「created 行已滑出尾窗」时仍记得该投——
+  // 这正是方案卷验收门「关闭值守器超过 200 条事件后恢复，定向单仍能投递」的落点。
+  // 宁重投不丢单：outbox 里没有、尾窗里有的单由上方两条扫描负责；两来源并集去重。
+  // 【t-0469 实弹 P1 修：投前终态判据】outbox 是**投递意图**，台账才是**事实**——两者会短暂不一致
+  // （server ack 写盘失败/进程崩在 ack 前/旧版回填遗留）。settled 只看尾窗（64KB/200 行），历史终态
+  // 单的 claimed/terminal 行早已滑出窗口，于是 settled 对它们恒为假＝僵尸单畅通无阻地被投出去
+  // （mimo t-0389~0395 在 27min 退避循环里被反复拉起，就是这个洞）。故投前再拿 state.json 的
+  // 任务终态核一遍：终态即跳过，并把该条就地记进本轮的 terminalDropped 供调用方落日志。
+  if (outboxTasks.length > 0) {
+    for (const tid of outboxTasks) {
+      if (settled.has(tid)) continue; // 已认领/已终态（尾窗面）→ 不投
+      if (taskStatusOf.size > 0 && TERMINAL_TASK_STATUS.has(taskStatusOf.get(tid))) {
+        terminalDropped.push(tid); // ★投前终态闸（t-0469 病灶本体）
+        continue;
+      }
+      if (!pendingTasks.includes(tid)) pendingTasks.push(tid);
+    }
   }
 
   // §4.4 宁延勿抢·值守器版（2026-11-30 常政质询「正在工作怎么还能投递」——真缺陷：桥 dsh 通道
@@ -385,7 +474,7 @@ export function judgeSeat({ busDir, ws, agent, cursorPath, principalCursor, dry,
 
   const seq = pending ?? hitSeq;
   const cue = buildCue({ agent, ws, since: mainSeq, seq, tasks: pendingTasks, intentHeads: intentHeadsOf(rows, pendingTasks, busDir, ws) }); // mimo 建议②：认领前即见 intent 要求
-  if (dry) return { action: "dry", line: `[dry] ${agent} 命中 seq=${seq}（pending=${pending}）——将投该席出口：\n${cue}` };
+  if (dry) return { action: "dry", line: `[dry] ${agent} 命中 seq=${seq}（pending=${pending}）——将投该席出口：\n${cue}`, terminalDropped };
   const cursor = { seq: mainSeq, pendingWakeSeq: seq, pendingTasks };
   // 甲案重投退避标记（2026-11-30 常政裁，t-0369 实景：未认领期每 60s 重投 7 连发堆窗口）：
   // isPendingReplay＝游标此前已挂同一 pending（本轮是重投非首投）——调用方据它做退避门
@@ -395,6 +484,7 @@ export function judgeSeat({ busDir, ws, agent, cursorPath, principalCursor, dry,
   const isPendingReplay = pending !== null && cursorPrev !== undefined && cursorPrev.pendingWakeSeq === seq;
   return {
     action: "deliver", cue, seq, tasks: pendingTasks, cursor, busyHold, claimedBusy, presenceBusy,
+    terminalDropped,
     isPendingReplay,
     replayCount: isPendingReplay ? (Number.isFinite(cursorPrev?.pendingReplayCount) ? cursorPrev.pendingReplayCount : 0) : 0,
   };

@@ -140,13 +140,20 @@ function scanWithReports({ events, agentId, lastSeq, injectedTaskIds, gate, hydr
 // ../../dsh-agent-bus-bridge/src/scan.js
 import fs from "node:fs";
 import path from "node:path";
-function readPayloadRef(busDir, ref) {
-  if (typeof ref !== "string" || ref === "") return void 0;
+function payloadRefWithin(busDir, ref) {
+  if (typeof ref !== "string" || ref === "") return false;
   const rel = ref.replace(/\\/g, "/");
+  if (path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel)) return false;
   const base = path.resolve(busDir);
   const full = path.resolve(base, rel);
   const prefix = base.endsWith(path.sep) ? base : base + path.sep;
-  if (full !== base && !full.startsWith(prefix)) return void 0;
+  const eq = (a, b) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+  const starts = (a, b) => process.platform === "win32" ? a.toLowerCase().startsWith(b.toLowerCase()) : a.startsWith(b);
+  return eq(full, base) || starts(full, prefix);
+}
+function readPayloadRef(busDir, ref) {
+  if (!payloadRefWithin(busDir, ref)) return void 0;
+  const full = path.resolve(path.resolve(busDir), String(ref).replace(/\\/g, "/"));
   try {
     const text = fs.readFileSync(full, "utf8");
     const value = JSON.parse(text);

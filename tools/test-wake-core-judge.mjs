@@ -7,6 +7,9 @@
 //   ②无 claimed 仍投（反向防误扩）：只有 created 无认领信号 → deliver（宁重投不丢单不变）；
 //   ③终态清口回归（P2-3 既有行为）：task.terminal 行 → idle；
 //   ④水位对账回归（口①既有行为）：principalCursor ≥ pending → idle。
+//   ㉒㉓ RLY-01 持久投递面（Phase 2 线 A②，2026-12-07）：outbox 里的未结清投递并入判读面——
+//     尾窗滑出后仍能投（方案卷验收门「关闭值守器 200+ 事件后恢复，定向单仍能投」的判读侧锚）；
+//     且 outbox 并入**不绕过**四层防重（settled 过滤／busyHold 暂缓照旧）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -414,4 +417,45 @@ test("intentHeadsOf㉑ GC 后走 payload-digests 摘要（#20 面复用）＋洪
   const heads5 = intentHeadsOf(rows5, ["t-m1", "t-m2", "t-m3", "t-m4", "t-m5"], dir, "w1");
   assert.equal(heads5.size, 3, "最多前 3 单附头（防注入洪水）");
   assert.equal(heads5.get("t-m4"), undefined, "第 4 单起不附");
+});
+
+// ── ㉒㉓ RLY-01 持久投递面（Phase 2 线 A②）：outbox 并入判读面，但四层防重一层不减 ──────────
+test("judgeSeat㉒ RLY-01：尾窗无命中但 outbox 有未结清投递 → deliver（尾窗滑出后仍投——本件存在的理由）", () => {
+  const dir = tmpDir();
+  const cursorPath = path.join(dir, "cursor.json");
+  writeCursor(cursorPath, { seq: 5000, pendingWakeSeq: null, pendingTasks: [] });
+  // 尾窗里完全没有该单的 created 行（模拟已被 200+ 事件挤出）
+  const tail = { rows: [{ seq: 5001, kind: "task.progress", agent_id: "A", task_id: "t-other" }], max: 5001 };
+  const r = judgeSeat({
+    busDir: dir, ws: "w1", agent: AGENT, cursorPath, principalCursor: 5000, dry: false, tail, roster: ROSTER,
+    outboxTasks: ["t-lost"], outboxProblems: [],
+  });
+  assert.equal(r.action, "deliver", "outbox 记得该投 → 必须投（修前尾窗无命中直接 idle＝静默丢单）");
+  assert.deepEqual(r.tasks, ["t-lost"]);
+});
+
+test("judgeSeat㉓ RLY-01：outbox 并入不绕过四层防重——已 settled 的过滤掉；busyHold 时仍暂缓", () => {
+  const dir = tmpDir();
+  const cursorPath = path.join(dir, "cursor.json");
+  writeCursor(cursorPath, { seq: 6000, pendingWakeSeq: null, pendingTasks: [] });
+  // t-done 已在尾窗出现 claimed → settled；t-live 未结清
+  const tail = { rows: [createdRow(5999, "t-done"), claimedRow(6001, "t-done")], max: 6001 };
+  const r1 = judgeSeat({
+    busDir: dir, ws: "w1", agent: AGENT, cursorPath, principalCursor: 6000, dry: false, tail, roster: ROSTER,
+    outboxTasks: ["t-done", "t-live"], outboxProblems: [],
+  });
+  assert.equal(r1.action, "deliver");
+  assert.ok(!r1.tasks.includes("t-done"), "已认领/终态的单即使 outbox 仍列也不得投（settled 过滤不动）");
+  assert.ok(r1.tasks.includes("t-live"), "未结清的单照投");
+
+  // busyHold：本席名下有在途单 → 暂缓（outbox 不豁免 busy 判据）
+  const dir2 = tmpDir();
+  const cursor2 = path.join(dir2, "cursor.json");
+  writeCursor(cursor2, { seq: 7000, pendingWakeSeq: null, pendingTasks: [] });
+  const tail2 = { rows: [createdRow(6990, "t-mine"), claimedRow(6991, "t-mine", AGENT)], max: 7000 };
+  const r2 = judgeSeat({
+    busDir: dir2, ws: "w1", agent: AGENT, cursorPath: cursor2, principalCursor: 7000, dry: false, tail: tail2, roster: ROSTER,
+    outboxTasks: ["t-live"], outboxProblems: [],
+  });
+  assert.equal(r2.busyHold, true, "★outbox 并入不豁免 busyHold——四层防重是补强非替换的反向锚");
 });

@@ -58,7 +58,9 @@ test("P-s3-a：全链五事件 session_id 各归各（created=委派方会话；
   const d = env.rt.opDelegate(A, { to: "B", intent: "P-s3-a 全链验证", workspace_root: env.ws("ws1"), as_tag: cA.tag, review_tier: "L1" });
   env.rt.opClaim(B, { task_id: d.task_id, workspace_root: env.ws("ws1"), as_tag: cB.tag, lease_ms: 3_600_000 });
   env.rt.opProgress(B, { task_id: d.task_id, workspace_root: env.ws("ws1"), as_tag: cB.tag, summary: "半程" });
-  const receipt = path.join(env.home, "out.md"); // result_ref 只认已落盘文件（server 存在性校验）
+  // result_ref 落**工作区内**（SX-01：路径入参归一后必须落在调用方工作区内——旧用例写 env.home
+  // 是总线 home 而非工作区，guard 上线后属越界；文件本身的性质（已落盘普通文件）不变）
+  const receipt = path.join(env.ws("ws1"), "out.md");
   fs.writeFileSync(receipt, "回执", "utf8");
   env.rt.opComplete(B, { task_id: d.task_id, workspace_root: env.ws("ws1"), as_tag: cB.tag, result_ref: receipt, summary: "收据" });
 

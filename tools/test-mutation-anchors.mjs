@@ -18,7 +18,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // mut-t0199 的锚内联在脚本 MUTS[] 里（无 muts.json），锚健康由其自身结构保证——本看守器只收
 // muts.json 外置形态的七套（mut-acc43/44/45/46/47/4849）。t-0199 单后来三席拆分施工时其锚面
 // 已随 99fc4a4/27904f9 系列修毕闭环，不在本件扩面。
-const SUITES = ["mut-acc43", "mut-acc44", "mut-acc45", "mut-acc46", "mut-acc47", "mut-acc4849", "mut-acc62", "mut-acc63"];
+const SUITES = ["mut-acc43", "mut-acc44", "mut-acc45", "mut-acc46", "mut-acc47", "mut-acc4849", "mut-acc62", "mut-acc63", "mut-acc72", "mut-acc73"];
 
 for (const suite of SUITES) {
   const file = path.join(ROOT, "tools", `${suite}.muts.json`);

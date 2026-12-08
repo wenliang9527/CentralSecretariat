@@ -12,6 +12,20 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-08
+
+Phase 2 可靠性批（两线四件交叉施工×交叉复核，详见 tag 同步的提交链 3a32bd2→292168a）。
+
+### Added
+
+- **SX-01 路径约束**（线A①）：新增 path guard 八导出（normalizeAbsolutePath／resolveRealpathOrResolve／isWithinRoot／assertWithinRoot／assertFileExists／guardClientPath 等），`context_ref`／`artifact_ref`／`result_ref` 等客户端可控路径入参四处站点（replay／progress／complete／doctor）共用同一 guard——修前仅有存在性检查、无根目录边界，`..` 逃逸／目录冒充／symlink 逃逸全部放行；symlink 按 realpath 判真实路径。错误码 `PATH_FORBIDDEN`／`NOT_A_FILE` 同批入 `ERROR_CODES`，报错不回显宿主绝对路径；插件判据同步收敛。锚：acc-72 十一锚＋变异 8 发。
+- **RLY-01 durable outbox**（线A②）：定向单投递意图与日志尾窗解耦——`<ws>/.agent-bus/wake-outbox.jsonl` append-only 状态机（prepared→pending→attempted→acked／dropped），三段式写入（投递意图落盘先于 task.created 事件）＋启动对账＋三入口 ack；值守器停机超尾窗后定向单仍能投递。**回填终态对账**（实弹缺陷根治）：首次启用回填与游标补扫均过终态闸（48h 回填窗＋TERMINAL_TASK_STATUS 四态＋投前三来源判据＋运行期兜底）——修复启动对账把全史已终态定向单回填 pending 导致值守器反复投递、反复拉起桌面的问题；回滚开关 `wake_outbox_enabled:false`。锚：acc-73 二十三锚＋变异 6 发。
+- **SX-02 凭据与吊销硬化**（线B③）：吊销闸——`/revoke`/`bus revoke` 默认仅 self，跨身份须 admin capability（`~/.agent-bus/admin-capability.json` 常驻授权文件，坏文件降级无授权；403 先于 404，拒绝留审计；老三步保留为无授权兜底；CLI 预检与服务端闸双保险，CLI 被伪装成 self 时服务端仍拦）；bootstrap 限流——每分钟新铸默认 20（`bootstrap_rate_limit` 可调，0＝关），幂等复用预检放行不占额，限流记账与预检同源（明文遗失路径不再绕过限流）＋ide/name 同判据校验 1..64 字符集（坏名 400 零落盘，审计行转义防伪造）；`bus doctor --security` 凭据面汇总（Windows ACL 过宽报出含「可读即报」线／PowerShell 缺失显式降级／0600 POSIX 钉锚／capability 态／限流档）；SECURITY §3 同批改（叙事与实现同批）。锚：acc-63 扩至 21 测（④负/④坏/⑤ admin 通道/⑨名称/⑩限流/⑬~⑯ ACL 四回归＋CLI spawn 双锚＋0600）。实弹自证与交叉复核合计咬出六处真缺陷并当场修掉（ACL 白名单域名归一化／PS 非终止错误 exit 0 误判 safe／CLI pick 架空 403 闸／ide 零校验审计伪造／限流明文遗失绕过／导出白名单漏登记）。
+
+### Fixed
+
+- **RLY-02 持久化崩溃一致性**（线B④）：两阶段 `revokeTx` 支持单 tx_id 多笔事务语义（对账上限＋超限告警，防对账面无界）；`writeJsonAtomic` 补 POSIX 目录 fsync（rename 后仅 fsync 文件 fd 不保证目录项落盘——断电后半写复活面；Windows 无等价显式登记跳过，NTFS 元数据日志兜底）；归档校验改异步分批让出（`readJsonlGz` 每 2000 行 setImmediate，归档期 `bus_progress` 心跳不再被 50k 行同步解析段卡出长尾）；runtime.json 写入走原子替换；坏归档不抬低水位（不致水位虚高）。锚：acc-74 重写 13 锚，含行为锚 onYield 注入面（让出次数直连可观测，窗口 [25,200]；变异「删让出逻辑」「BATCH 调大到永不触发」双 RED）。
+
 ## [0.2.2] - 2026-12-06
 
 ### Fixed

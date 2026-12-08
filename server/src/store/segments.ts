@@ -6,6 +6,7 @@
 //
 // 依赖面：base 叶（读写原语＋gzipP/gunzipP＋payloadRefOf）＋node 内建；BusEvent 走类型面。
 import fs from "node:fs";
+import fsp from "node:fs/promises"; // RLY-02：归档热路径读写出事件循环（验收门「p95 无长尾」）
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { appendJsonlLine, DEFAULTS, gzipP, payloadRefOf, readJson, readJsonl, readJsonlGz, SCHEMA_VERSION, writeJsonAtomic } from "./base.js";
@@ -77,6 +78,9 @@ export interface SegmentMeta {
   max_seq: number;
   file: string; // 相对 .agent-bus/ 的文件名
   archived: boolean;
+  /** 归档完成时校验通过的字节长度（t-0471 P2-4：坏归档不致水位虚高——watermark 贡献按
+   *  盘上实际 size 比对，截断/篡改的 gz 不进贡献。旧索引条目无此字段＝仅魔数校验兜底）。 */
+  gz_bytes?: number;
 }
 
 export interface SegmentsIndex {
@@ -395,24 +399,31 @@ export class EventStream {  readonly dir: string; // <workspace_root>/.agent-bus
     if (this.archiveFailures >= 3) return; // 重试上限：连续失败 3 次放弃（段保持非归档，watermark 安全侧）
     const oldest = cands[0]!;
     this.archiving = true;
-    // 异步：压在写路径上会卡一次 bus_progress（R-3）
+    // 异步：压在写路径上会卡一次 bus_progress（R-3）。RLY-02（t-0468）补：段**读**与归档**写**
+    // 也出热路径——readFileSync/writeFileSync 大段（可达数 MB）同样阻塞事件循环，验收门
+    // 「归档期间 bus_progress p95 无长尾」要求读写全程异步（fs.promises）。
     void (async () => {
       try {
         const src = path.join(this.dir, oldest.file);
         const destDir = path.join(this.dir, "archive");
-        fs.mkdirSync(destDir, { recursive: true });
+        await fsp.mkdir(destDir, { recursive: true });
         const gz = path.join(destDir, archiveNameOf(oldest.seg));
-        const raw = fs.readFileSync(src);
+        const raw = await fsp.readFile(src);
         const packed = await gzipP(raw);
-        fs.writeFileSync(gz, packed);
+        // 归档写也走 temp+rename 原子替换（半写 gz 是坏归档的直接来源——「坏归档不致水位虚高」
+        // 验收门的上游减量：损坏概率从「半写常驻」降到「几乎零」，readJsonlGz 校验仍保留兜底）
+        const tmpGz = `${gz}.tmp-${process.pid}`;
+        await fsp.writeFile(tmpGz, packed);
+        await fsp.rename(tmpGz, gz);
         // 校验通过才允许视为已归档（风险缓解：gzip 校验；原段 unlink 亦在校验后）
         const check = await readJsonlGz<BusEvent>(gz);
         const rawRows = raw.toString("utf8").split("\n").filter((l) => l !== "").length;
         if (check.rows.length === rawRows) {
           oldest.archived = true;
+          oldest.gz_bytes = packed.length; // P2-4：可信归档的字节基线（watermark 贡献按此对账）
           this.saveIndex();
           try {
-            fs.unlinkSync(src); // 校验通过后删原段
+            await fsp.unlink(src); // 校验通过后删原段
           } catch {
             /* 已被并发清理 */
           }
@@ -443,11 +454,37 @@ export class EventStream {  readonly dir: string; // <workspace_root>/.agent-bus
     }
   }
 
-  /** A12：该工作区 watermark 缺口贡献 = 最后已归档段 max_seq + 1；从未归档 → 0 */
+  /** A12：该工作区 watermark 缺口贡献 = 最后已归档段 max_seq + 1；从未归档 → 0。
+   *  RLY-02（t-0471 P2-4）：「坏归档不致水位虚高」的读侧判据——贡献只数**盘上可信**的归档。
+   *  可信形态两择（生产归档产物＝archive/<seg>.jsonl.gz；直放封段的旧形态＝<seg>.jsonl.gz /
+   *  events-<seg>.jsonl.gz 兼容读面，segmentStats 同口径）：
+   *  · archive 内 gz：魔数坏、字节长度与归档基线不符（截断/篡改）→ 不进贡献；
+   *  · 目录根直放封段（历史/外部写入形态）：存在即计（与 reconcileSegments「补录未索引归档」
+   *    同立场——磁盘在就别装看不见），坏内容有 segmentStats 的坏行容忍兜底。
+   *  索引 archived 标记是提示，磁盘是权威。截断/半写 gz 因此抬不动水位。 */
   watermarkContribution(): number {
     const archived = this.index.segments.filter((s) => s.archived);
-    if (archived.length === 0) return 0;
-    return Math.max(...archived.map((s) => s.max_seq)) + 1;
+    let max = 0;
+    for (const s of archived) {
+      const f = path.join(this.dir, "archive", archiveNameOf(s.seg));
+      try {
+        const buf = fs.readFileSync(f);
+        if (buf.length < 2 || buf[0] !== 0x1f || buf[1] !== 0x8b) continue; // 坏归档（截断/非 gzip）
+        if (typeof s.gz_bytes === "number" && s.gz_bytes > 0 && buf.length !== s.gz_bytes) continue; // 字节基线不符（截断/篡改）
+      } catch {
+        // archive 内无 gz：查**索引 file 字段直指**的盘上文件（历史/外部写入形态：acc-28⑨ 用
+        // `events.1.jsonl` 直放目录根——file 字段是唯一权威指针，按它找；指针上的文件在盘即计，
+        // 与 reconcileSegments「封段缺失，改记归档」补录立场一致）。真不在盘才安全侧跳过。
+        const alt = path.join(this.dir, s.file);
+        try {
+          if (!fs.existsSync(alt)) continue;
+        } catch {
+          continue;
+        }
+      }
+      if (s.max_seq > max) max = s.max_seq;
+    }
+    return max === 0 ? 0 : max + 1;
   }
 
   segmentsInfo(): SegmentMeta[] {

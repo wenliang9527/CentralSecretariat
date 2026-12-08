@@ -1,0 +1,84 @@
+[
+  {
+    "id": "MUT-72-1",
+    "name": "guardClientPath 去掉根边界判定（越界放行——旧病本体）",
+    "file": "server/src/bus/path-guard.ts",
+    "from": "  const within = isWithinRoot(root, normalized) || (opts.allow ?? []).some((a) => isWithinRoot(a, normalized));",
+    "to": "  const within = true; // MUT-72-1",
+    "expect": [
+      "acc-72①-a",
+      "acc-72①-d"
+    ]
+  },
+  {
+    "id": "MUT-72-2",
+    "name": "assertFileExists 退回 existsSync 语义（目录冒充放行）",
+    "file": "server/src/bus/path-guard.ts",
+    "from": "  if (!st.isFile()) {",
+    "to": "  if (false) { // MUT-72-2",
+    "expect": [
+      "acc-72①-b"
+    ]
+  },
+  {
+    "id": "MUT-72-3",
+    "name": "symlink 逃逸不取真实路径（resolveRealpathOrResolve 退化成归一）",
+    "file": "server/src/bus/path-guard.ts",
+    "from": "    return fs.realpathSync.native(p);",
+    "to": "    return normalizeAbsolutePath(p); // MUT-72-3",
+    "expect": [
+      "acc-72①-c"
+    ]
+  },
+  {
+    "id": "MUT-72-4",
+    "name": "payloadRefWithin 去掉绝对路径拦截（/etc/passwd 式引用放行）",
+    "file": "server/src/bus/path-guard.ts",
+    "from": "  if (path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel)) return false;",
+    "to": "  // MUT-72-4 绝对路径不拦",
+    "expect": [
+      "acc-72⑤"
+    ]
+  },
+  {
+    "id": "MUT-72-5",
+    "name": "ERROR_CODES 删掉 PATH_FORBIDDEN（错误码未同批入册）",
+    "file": "server/src/bus/sensitive-gate.ts",
+    "from": "  \"PATH_FORBIDDEN\",\n",
+    "to": "",
+    "expect": [
+      "acc-72②"
+    ]
+  },
+  {
+    "id": "MUT-72-6",
+    "name": "progress 站 guard 退化为直通（不校验根边界与文件性——旧病本体）",
+    "file": "server/src/bus/ops-task.ts",
+    "from": "      const guardedArtifact = guardClientPath(\"artifact_ref\", args.artifact_ref, ctx.root, {\n        mode: rt.pathGuardMode,\n        allow: rt.pathGuardAllow,\n        warn: (msg) => rt.reconcileWarnings.push(msg),\n      });",
+    "to": "      const guardedArtifact = String(args.artifact_ref); // MUT-72-6 直通",
+    "expect": [
+      "acc-72①-d",
+      "acc-72③"
+    ]
+  },
+  {
+    "id": "MUT-72-7",
+    "name": "warn 档失效（warn 也拒——回滚面被砍）",
+    "file": "server/src/bus/path-guard.ts",
+    "from": "    if ((opts.mode ?? \"enforce\") === \"warn\") {",
+    "to": "    if (false) { // MUT-72-7",
+    "expect": [
+      "acc-72④"
+    ]
+  },
+  {
+    "id": "MUT-72-8",
+    "name": "插件侧判据与 server 分叉（去掉反斜杠归一）",
+    "file": "plugins/dsh-agent-bus-bridge/src/scan.js",
+    "from": "  const rel = ref.replace(/\\\\/g, \"/\");\n  if (path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel)) return false;",
+    "to": "  const rel = ref; // MUT-72-8 不归一\n  if (path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel)) return false;",
+    "expect": [
+      "acc-72⑤b"
+    ]
+  }
+]

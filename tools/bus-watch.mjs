@@ -66,7 +66,8 @@ import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { wakeKimi, isKimiSessionId } from "../plugins/dsh-agent-bus-bridge/src/kimi.js";
 import { normalizeDuty } from "../plugins/dsh-agent-bus-bridge/src/route.js";
-import { readJson, readTailRows, loadRoster, judgeSeat, writeCursor, pendingReplayGate } from "./lib/wake-core.mjs";
+import { readJson, readTailRows, loadRoster, judgeSeat, writeCursor, pendingReplayGate, outboxPendingOf } from "./lib/wake-core.mjs";
+import { markOutboxAttempted, loadTaskStatusOf } from "./lib/wake-outbox.mjs";
 import { readWatchSeatsManifest, filterByWsPresence } from "./lib/watch-seats.mjs";
 // 全排 POSIX 形态层（2026-12-01 常政旨；t-0400 左相 mimo／t-0401 御史 mcode 施工件，右相接线）
 import { findMimoCliPosix, mimoGatewayCandidates } from "./lib/mimo-posix.mjs";
@@ -1084,7 +1085,17 @@ function lastSeenOf(agent) {
 }
 
 async function processSeat(seat, ctx) {
-  const r = judgeSeat({ busDir: ctx.busDir, ws: seat.ws, agent: seat.agent, cursorPath: ctx.cursorPath(seat), principalCursor: ctx.principalCursor, dry: DRY, tail: ctx.tail, roster: ctx.roster, presenceMs: lastSeenOf(seat.agent), nowMs: Date.now() });
+  // RLY-01（Phase 2 线 A②）：持久投递面——outbox 里本席本 ws 未结清的投递（尾窗滑出后仍记得）。
+  // 回滚开关：config.json wake_outbox_enabled:false → 空数组＝退回纯尾窗模式（方案卷回滚面）。
+  const ob = ctx.wakeOutboxEnabled ? outboxPendingOf(seat.ws, seat.agent, normKey(seat.ws)) : { taskIds: [], problems: [] };
+  // 【t-0469 ② 投前终态判据】台账事实面：投递前拿 state.json 的任务终态再核一遍。outbox 记的是
+  // 投递意图，ack 漏点/崩溃会让它落后于事实；投出去之前核一次是「别把僵尸叫醒」的最后一道闸。
+  // 读不到 state.json → 空表（降级为只靠 outbox，宁重投不丢单，与既有纪律一致）。
+  const taskStatusOf = ctx.wakeOutboxEnabled ? loadTaskStatusOf(ctx.busDir) : new Map();
+  const r = judgeSeat({ busDir: ctx.busDir, ws: seat.ws, agent: seat.agent, cursorPath: ctx.cursorPath(seat), principalCursor: ctx.principalCursor, dry: DRY, tail: ctx.tail, roster: ctx.roster, presenceMs: lastSeenOf(seat.agent), nowMs: Date.now(), outboxTasks: ob.taskIds, outboxProblems: ob.problems, taskStatusOf });
+  if (Array.isArray(r.terminalDropped) && r.terminalDropped.length > 0 && !DRY) {
+    console.log(`[bus-watch] [${seat.agent}] 投前终态闸拦下 ${r.terminalDropped.length} 条僵尸投递：${r.terminalDropped.join("、")}（outbox ack 落后于台账事实，t-0469）`);
+  }
   if (r.action === "idle") return { seat, ok: true, line: r.line };
   if (r.action === "dry") return { seat, ok: true, line: r.line };
   // §4.4 宁延勿抢·值守器版（常政质询「正在工作怎么还能投递」）：受方 busy → 本轮暂缓**不写游标**
@@ -1120,6 +1131,12 @@ async function processSeat(seat, ctx) {
   if (r.isPendingReplay) {
     const cur = readJson(ctx.cursorPath(seat)) ?? {};
     writeCursor(ctx.cursorPath(seat), { ...cur, pendingReplayCount: (r.replayCount ?? 0) + 1 }); // 只有真送达才记一次「打扰」
+  }
+  // ── RLY-01：宿主投递成功 → 记 attempted（方案卷 §五·RLY-01 步骤 5）──────────────────────
+  // **不断言「已读」**：宿主无回执是硬约束，attempted 只表示「已送达宿主通道」，不是「人看过」。
+  // 结清（acked）只由 server 侧事件驱动（claim/终态/取消）——值守器只读不写状态机（写入口唯一）。
+  if (ctx.wakeOutboxEnabled) {
+    for (const tid of r.tasks) markOutboxAttempted(seat.ws, tid);
   }
   return { seat, ok: true, line: `✓ [${seat.agent}] cue 已投（${where}，seq=${r.seq}，tasks=${r.tasks.join("、") || "无"}）` };
 }
@@ -1192,6 +1209,12 @@ async function main() {
   //   · 每轮 statSync mtime diff → 席位集变化才重建（新席 migrateLegacyCursors 幂等补调＋走
   //     wake-core 首装语义不重放全史；删席游标文件保留，重加不重放）。
   // GROUPS 每轮按现役席位集重建（§九 9.3 御裁：分组后无共享态——重建零风险）。
+  // RLY-01 回滚开关（方案卷 §五·RLY-01「通过配置 wake_outbox_enabled:false 回退尾窗模式」）：
+  // 值守器读同一份 config.json；缺键＝在位（默认开）。坏值不猜——按在位走（与 server 侧同向：
+  // 静默关比静默开更危险，关必须显式）。
+  const busCfg = (() => { try { return JSON.parse(fs.readFileSync(path.join(HOME, "config.json"), "utf8").replace(/^\uFEFF/, "")); } catch { return {}; } })();
+  const wakeOutboxEnabled = busCfg?.wake_outbox_enabled !== false;
+  if (!wakeOutboxEnabled) console.log("[bus-watch] wake_outbox_enabled:false → outbox 停用，回尾窗模式（回滚面）");
   const { readWatchSeatsManifest } = await import("./lib/watch-seats.mjs");
   const manifestPath = path.join(HOOK_STATE, "watch-seats.json");
   let manifestMtime = -1;
@@ -1315,7 +1338,7 @@ async function main() {
       await Promise.allSettled(g.seats.map(async (seat) => {
         const order = seatRows.indexOf(seat);
         try {
-          const r = await processSeat(seat, { busDir: g.busDir, tail, roster, cursorPath: cursorPathFor, principalCursor: principalCursorOf(seat.agent) });
+          const r = await processSeat(seat, { busDir: g.busDir, tail, roster, cursorPath: cursorPathFor, principalCursor: principalCursorOf(seat.agent), wakeOutboxEnabled });
           if (failCount[seat.agent] >= 10) outLines.push({ order, text: `[bus-watch] ${seat.agent} 恢复正常（此前连续失败 ${failCount[seat.agent]} 轮）` });
           failCount[seat.agent] = 0;
           if (r.line && (logIdle || !r.line.startsWith("无命中"))) outLines.push({ order, text: r.line });

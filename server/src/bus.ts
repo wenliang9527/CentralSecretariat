@@ -7,7 +7,6 @@ import crypto, { createHash } from "node:crypto";
 import {
   DEFAULTS,
   gcExternalPayloadsWithDigest,
-  payloadRefToPath,
   SCHEMA_VERSION,
   GlobalSeq,
   HooksLog,
@@ -47,6 +46,7 @@ import {
   type VerdictFinding,
   type WorkspacesFile,
   } from "./store.js";
+import { reconcileRevokeTx } from "./deploy.js"; // RLY-02：吊销事务日志启动对账（两阶段续删）
 import type { SeatsModel } from "./seats.js";
 import { normalizeWorkspaceRoot, resolveWorkspace, type WorkspaceResolutionResult } from "./workspace.js";
 import { wireSkeletonOps } from "./bus/ops-skeleton.js";
@@ -99,6 +99,20 @@ import { sidRecordConflictHint } from "./bus/duty.js";
 // 对外符号经 re-export 保持原 import 面零变化（tests/acceptance/helpers.ts:7、tools.ts:8、http.ts 取用面不动）；
 // skill 正文路径随迁改 ../../templates（bus/ 子目录深一层）。
 export { BusError, ERROR_CODES, SENSITIVE_PATTERNS_EN, SENSITIVE_PATTERNS_ZH, sensitiveGateHitOf, sensitiveHitOf, type ErrorCode } from "./bus/sensitive-gate.js";
+import { resolvePayloadRef } from "./bus/path-guard.js";
+import { reconcileOutbox, sweepOutboxTerminal, BACKFILL_WINDOW_MS, type LedgerFactOf } from "./bus/wake-outbox.js"; // RLY-01：持久投递面对账（t-0469 补终态对账）
+// SX-01（Phase 2 线 A①）：路径安全边界模块。对外导出面（guard 四函数＋两判据）供
+// bus/* 站点与 doctor 共用同一实现——「四处站点共用同一 guard」的机器可见证据。
+export {
+  normalizeAbsolutePath,
+  resolveRealpathOrResolve,
+  isWithinRoot,
+  assertWithinRoot,
+  assertFileExists,
+  guardClientPath,
+  payloadRefWithin,
+  resolvePayloadRef,
+} from "./bus/path-guard.js";
 export { isTerminal, stableJsonOf, toForwardSlash, toPublicTask, type TaskPublic } from "./bus/util.js";
 // —— B3（2026-11-28）：闸面域软提醒族迁 bus/gates.ts（原闭包 private，仅内部 import 不 re-export；
 // nudge* 原闭包 rt 引用改显式 rt2 首参，调用方传 rt 行为等价）
@@ -162,6 +176,12 @@ export interface Runtime {
   chainNudgeIntervalMs: number;
   /** 甲案（2026-12-03 御批「批准」）：定向单催办阈值 ms（建单后 30 分钟无人接手，config.directed_nudge_timeout_ms 可配） */
   directedNudgeTimeoutMs: number;
+  /** SX-01 路径约束档位（config.path_guard_mode；默认 enforce）——warn＝观察期只告警不拒（回滚面） */
+  pathGuardMode: "enforce" | "warn";
+  /** SX-01 跨工作区显式 allowlist（config.path_guard_allow；默认空＝只认调用方工作区根） */
+  pathGuardAllow: string[];
+  /** RLY-01 durable outbox 总闸（config.wake_outbox_enabled；默认 true；false＝回尾窗模式，回滚面） */
+  wakeOutboxEnabled: boolean;
   ws: Map<string, WorkspaceCtx>;
   reconcileWarnings: string[];
   /** 启动期诊断告警条数上界（t-0370：load() 收尾定标——reconcileWarnings[0, n) 即启动期重建诊断行，
@@ -602,6 +622,11 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     chainNudgeTimeoutMs: (() => { const v = cfgLoad.cfg.chain_nudge_timeout_ms; return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeTimeoutMs; })(),
     chainNudgeIntervalMs: (() => { const v = cfgLoad.cfg.chain_nudge_interval_ms; return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeIntervalMs; })(),
     directedNudgeTimeoutMs: (() => { const v = cfgLoad.cfg.directed_nudge_timeout_ms; return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.directedNudgeTimeoutMs; })(),
+    // SX-01：非法值已由 loadConfigChecked 删键（按安全向 enforce），此处只取合法值
+    pathGuardMode: cfgLoad.cfg.path_guard_mode === "warn" ? "warn" : "enforce",
+    pathGuardAllow: Array.isArray(cfgLoad.cfg.path_guard_allow) ? cfgLoad.cfg.path_guard_allow.slice() : [],
+    // RLY-01：outbox 总闸默认开（缺省 undefined＝在位）；显式 false 才回尾窗模式
+    wakeOutboxEnabled: cfgLoad.cfg.wake_outbox_enabled !== false,
     ws: new Map(),
     reconcileWarnings: st.dutyMigration.lines.map((l) => `P-0 迁移：${l}`),
     startupWarnCount: 0, // load() 收尾定标（见 Runtime 字段注）
@@ -794,6 +819,10 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
 
   function load(): void {
     fs.mkdirSync(home, { recursive: true });
+    // RLY-02 吊销事务对账：先于 principals 载入收口（半吊销态在认证面消费前续删完毕）
+    const revokeTxResult = reconcileRevokeTx(home, new Date().toISOString());
+    for (const agentId of revokeTxResult.done) rt.reconcileWarnings.push(`吊销事务续删完成：agent_id=${agentId}（崩溃窗口：三面删除中途死，已按 revoke-tx 日志幂等收口）`);
+    for (const w of revokeTxResult.warnings) rt.reconcileWarnings.push(`吊销事务对账：${w}`);
     rt.principals = loadPrincipals(home);
     st.principalsMtime = principalsMtimeOf(home); // 载入后同步认知（重载基准）
     rt.workspaces = loadWorkspacesFile(home);
@@ -810,6 +839,9 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     { const v = cl.cfg.chain_nudge_timeout_ms; rt.chainNudgeTimeoutMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeTimeoutMs; }
     { const v = cl.cfg.chain_nudge_interval_ms; rt.chainNudgeIntervalMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeIntervalMs; }
     { const v = cl.cfg.directed_nudge_timeout_ms; rt.directedNudgeTimeoutMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.directedNudgeTimeoutMs; }
+    rt.pathGuardMode = cl.cfg.path_guard_mode === "warn" ? "warn" : "enforce";
+    rt.pathGuardAllow = Array.isArray(cl.cfg.path_guard_allow) ? cl.cfg.path_guard_allow.slice() : [];
+    rt.wakeOutboxEnabled = cl.cfg.wake_outbox_enabled !== false;
     rt.seq = new GlobalSeq(path.join(home, "seq.json"));
     rt.hooks = new HooksLog(home, opts.hooksOpts);
     const seen = new Set<string>();
@@ -903,8 +935,14 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
         if (ev.payload === undefined && typeof ev.payload_ref === "string" && ev.payload_ref !== "") {
           // 读侧归一走 store.payloadRefToPath（写入侧已统一正斜杠，但**存量台账仍是反斜杠**——
           // 旧引用必须仍可解析，故归一保留在此：与写侧共用「归一」逻辑，不共用「产出」逻辑）。
-          const refPath = path.join(w.root, ".agent-bus", payloadRefToPath(ev.payload_ref));
+          // SX-01⑤：读侧 payload_ref 一律约束在 <ws>/.agent-bus/ 内——与插件 scan.js 的 prefix
+          // 判据收敛成同一实现（path-guard.payloadRefWithin，矢量表 acc-72⑤ 双向对账）。
+          // 界外＝台账被篡改／R-A7 幽灵行的证据面：**不 throw**（拒读＋落告警，不崩总线），
+          // 走下方既有的「读不到」分支（固化摘要降级 → 拒建＋聚合告警）。
+          const refPath = resolvePayloadRef(path.join(w.root, ".agent-bus"), ev.payload_ref);
           try {
+            // 界外引用（refPath=undefined）显式走 catch——不静默读、不当空对象
+            if (refPath === undefined) throw new Error("payload_ref 越出 <ws>/.agent-bus/ 边界，拒读");
             ev.payload = JSON.parse(fs.readFileSync(refPath, "utf8")) as Record<string, unknown>;
           } catch (e) {
             // 外置载荷读不到：查固化摘要图（payload-digests.jsonl——「固化摘要后 GC」的恢复面）——
@@ -1056,6 +1094,38 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       }
       ctx.snapshot.maybeWrite([...ctx.tasks.values()], nowFn(), true);
     }
+    // ── RLY-01 启动对账（方案卷 §五·RLY-01 步骤 3）：把 outbox 态修到与台账一致 ──────────────
+    // 位置纪律：必须在 replay 重建完 ctx.tasks 之后（台账事实已就绪）、bus.started 事件之前
+    // （对账结果随启动期告警首报，属重建诊断而非运行期告警）。**不回滚已落事件**：只改 outbox 态。
+    if (rt.wakeOutboxEnabled) {
+      for (const ctx of rt.ws.values()) {
+        // 台账事实源＝ctx.tasks（replay 已重建）+ 事件流 task.created 的 payload.to（任务表里的
+        // delegatee 是判据正源，这里只用它；事件流那趟只补 created_seq 审计值）。
+        const createdSeqOf = new Map<string, number>();
+        for (const ev of ctx.stream.events) {
+          if (ev.kind !== "task.created") continue;
+          if (typeof ev.task_id !== "string") continue;
+          createdSeqOf.set(ev.task_id, Number.isFinite(ev.seq) ? ev.seq : 0);
+        }
+        const ledgerFacts = new Map<string, LedgerFactOf>();
+        for (const t of ctx.tasks.values()) {
+          const createdMs = Date.parse(t.created_at);
+          ledgerFacts.set(t.task_id, {
+            status: t.status,
+            targetAgent: t.delegatee,
+            createdSeq: createdSeqOf.get(t.task_id) ?? 0,
+            createdMs: Number.isFinite(createdMs) ? createdMs : NaN,
+          });
+        }
+        const rec = reconcileOutbox(ctx.root, ctx.key, ledgerFacts, rt.isoNow(), nowFn());
+        if (rec.rebuilt.length > 0) rt.reconcileWarnings.push(`[${ctx.key}] outbox 对账补建 ${rec.rebuilt.length} 条投递（崩溃窗口：事件已落、投递意图缺失/未升，已重建为 pending）`);
+        if (rec.dropped.length > 0) rt.reconcileWarnings.push(`[${ctx.key}] outbox 对账丢弃 ${rec.dropped.length} 条幽灵投递（prepared 无对应 task.created——崩在两步之间，单不存在）`);
+        // t-0469 实弹 P1 修：终态对账。此前无此面，启动对账把 11 月全史终态单回填成 pending。
+        if (rec.ackedTerminal.length > 0) rt.reconcileWarnings.push(`[${ctx.key}] outbox 对账结清 ${rec.ackedTerminal.length} 条终态单投递（已 completed/failed/cancelled/expired——投了是僵尸唤醒，t-0469 实锚）`);
+        if (rec.skippedStale.length > 0) rt.reconcileWarnings.push(`[${ctx.key}] outbox 对账跳过 ${rec.skippedStale.length} 条越窗活单（created 早于回填窗 ${Math.round(BACKFILL_WINDOW_MS / 3600_000)}h——归池/催办面，启动时不复活投递）`);
+        for (const p of rec.problems) rt.reconcileWarnings.push(`[${ctx.key}] outbox：${p}`);
+      }
+    }
     rt.seq.advanceTo(maxSeqSeen.v);
     rt.seq.advanceTaskCounter(maxTaskNumSeen.v); // 任务号同口径抬底——seq.json 回退/丢失时按已知任务行自愈，杜绝跨工作区双号
     rt.seq.persist();
@@ -1103,6 +1173,20 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
         }
       }
       ctx.snapshot.maybeWrite([...ctx.tasks.values()], now);
+      // ── t-0469 ③：运行期终态兜底 ─────────────────────────────────────────────────
+      // claim/终态/取消三个 ack 入口若有漏点（直接改 state.json、ack 写盘失败、旧版残留），
+      // 未结清条目会一直挂在投递面上被反复唤醒。每轮扫一遍即自愈，代价 O(outbox 条目数)。
+      // 放在每 ws 的扫描尾（任务表已收敛完毕，判据最准）；故障一律不上抛——扫描不能因
+      // outbox 读失败而整轮崩（那是把补强面变成单点）。
+      if (rt.wakeOutboxEnabled) {
+        try {
+          const sw = sweepOutboxTerminal(ctx.root, ctx.tasks, rt.isoNow(), now);
+          if (sw.acked.length > 0) rt.reconcileWarnings.push(`[${ctx.key}] outbox 运行期兜底结清 ${sw.acked.length} 条终态投递（ack 入口漏点自愈）`);
+          for (const pr of sw.problems) rt.reconcileWarnings.push(`[${ctx.key}] outbox 扫描：${pr}`);
+        } catch (e) {
+          rt.reconcileWarnings.push(`[${ctx.key}] outbox 运行期兜底失败（不阻断扫描）：${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
     }
     // 外置 payload GC（2026-11-23 常政重裁「**固化摘要后 GC**」——首版直删被 L1 检单 t-0168 判 P0
     // 回滚；重裁形态=删前把 created intent 头 200 字固化进 events/payload-digests.jsonl（纯追加

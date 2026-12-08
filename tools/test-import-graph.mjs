@@ -9,7 +9,7 @@
 // 用法：node --test tools/test-import-graph.mjs（主仓与 OSS 导出树都可跑——两树都带全套件）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -24,4 +24,41 @@ test("结构锚：bus-watch import 守卫在位（无守卫＝import 即真起�
 test("导入面冒烟：bus-watch.mjs 真 import 不炸（模块图完整——OSS 树残件即红）", async () => {
   const mod = await import("./bus-watch.mjs");
   assert.ok(mod !== undefined, "import 成功（守卫在位：不执行守卫动作，只验模块图）");
+});
+
+// SX-02 补（t-0463 P1-4）：server/ 跨界 import 的 tools/ 件必须入 export-oss INCLUDE_TOOLS
+// 白名单——导出树只带白名单件，漏登记＝OSS 树 tsc/build 全炸（左相实弹 exit 2/exit 1）。
+// 没有这条锚，下一次新增跨界 import 还会再犯（本锚对漏登记件直接红）。
+test("跨界 import 白名单锚：server/ 静态 import 的 tools/ 件必须在 INCLUDE_TOOLS 内", () => {
+  // 快照守卫（0.2.3 发布线实锚）：export-oss.mjs 本体不随快照（扫描器源码自指豁免），
+  // 快照树／CI 快照仓无此件——白名单真源缺席时锚无从判起，skip（守卫语义＝OSS 导出前
+  // 主树必跑，漏登记由主树全矩阵咬住；与 ci.yml「快照仓缺 export-oss.mjs 自动跳过」同口径）。
+  const ossPath = path.join(HERE, "export-oss.mjs");
+  if (!existsSync(ossPath)) return;
+  const ossSrc = readFileSync(ossPath, "utf8");
+  const m = ossSrc.match(/const INCLUDE_TOOLS = \[([\s\S]*?)\];/);
+  assert.ok(m, "export-oss.mjs 的 INCLUDE_TOOLS 表可解析");
+  const listed = new Set([...m[1].matchAll(/"(tools\/[^"]+)"/g)].map((x) => x[1]));
+  assert.ok(listed.size > 0, "INCLUDE_TOOLS 至少一条（表被清空本身即异常）");
+  // 扫 server/** 源码的相对跨界 import（../../tools/… 与 ../../../tools/…），逐件断言在册。
+  // 只认静态 import/导出 from 语句——动态 import 与注释不误伤；deep-glob 手写避免引依赖。
+  const serverRoot = path.join(HERE, "..", "server");
+  const offenders = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name === "node_modules" || e.name === "dist") continue;
+        walk(p);
+      } else if (/\.(ts|mts|mjs)$/.test(e.name)) {
+        const src = readFileSync(p, "utf8");
+        for (const mm of src.matchAll(/from\s+"((?:\.\.\/)+tools\/[^"]+)"/g)) {
+          const rel = path.relative(path.join(HERE, ".."), path.resolve(path.dirname(p), mm[1])).replaceAll("\\", "/");
+          if (!listed.has(rel)) offenders.push(`${path.relative(serverRoot, p).replaceAll("\\", "/")} → ${rel}`);
+        }
+      }
+    }
+  };
+  walk(serverRoot);
+  assert.deepEqual(offenders, [], `server/ 跨界 import 的 tools/ 件全部须入 export-oss INCLUDE_TOOLS 白名单（漏登记＝OSS 导出树 tsc/build 炸）：\n${offenders.join("\n")}`);
 });

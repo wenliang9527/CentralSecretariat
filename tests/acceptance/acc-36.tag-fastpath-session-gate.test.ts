@@ -115,7 +115,7 @@ test("A10 防再打守卫（L1 t-0168 吸收）：事件流有 completed 铁证�
   const cA = env.rt.opCheckin(A, { seat: "参议", session_id: "sess-a-g" });
   const cB = env.rt.opCheckin(B, { seat: "中书", session_id: "sess-b-g" });
   const d = env.rt.opDelegate(A, { to: "B", intent: "防再打验证", workspace_root: env.ws("ws1"), as_tag: cA.tag, review_tier: "L1" });
-  const receipt = path.join(env.home, "done.md");
+  const receipt = path.join(env.ws("ws1"), "done.md"); // SX-01：result_ref 须在工作区内（原 env.home 越界）
   fs.writeFileSync(receipt, "收据", "utf8");
   env.rt.opClaim(B, { task_id: d.task_id, workspace_root: env.ws("ws1"), as_tag: cB.tag, lease_ms: 3_600_000 });
   env.rt.opComplete(B, { task_id: d.task_id, workspace_root: env.ws("ws1"), as_tag: cB.tag, result_ref: receipt, summary: "完成" });
@@ -137,7 +137,7 @@ test("A10 守卫判据源换台账（t-0173 考据吸收·真 scan 行为锚）�
   const cA = env.rt.opCheckin(A, { seat: "参议", session_id: "sess-a-sw" });
   const cB = env.rt.opCheckin(B, { seat: "中书", session_id: "sess-b-sw" });
   const d = env.rt.opDelegate(A, { to: "B", intent: "换源行为锚", workspace_root: env.ws("ws1"), as_tag: cA.tag, review_tier: "L1" });
-  const receipt = path.join(env.home, "done2.md");
+  const receipt = path.join(env.ws("ws1"), "done2.md"); // SX-01：同上
   fs.writeFileSync(receipt, "收据", "utf8");
   env.rt.opClaim(B, { task_id: d.task_id, workspace_root: env.ws("ws1"), as_tag: cB.tag, lease_ms: 3_600_000 });
   env.rt.opComplete(B, { task_id: d.task_id, workspace_root: env.ws("ws1"), as_tag: cB.tag, result_ref: receipt, summary: "完成" });

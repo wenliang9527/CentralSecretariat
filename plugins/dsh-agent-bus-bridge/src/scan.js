@@ -10,19 +10,43 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * 读 payload_ref 指向的外置载荷，带路径逃逸防护（同面板 reader.js:195-203 的姿势）。
+ * payload_ref 是否落在 busDir 之内（SX-01⑤，2026-12-07）。
+ *
+ * **与 server 侧同一判据**：`server/src/bus/path-guard.ts` 的 `payloadRefWithin` 是本判据的
+ * TS 实现，两侧共用同一矢量表对账（acc-72⑤ 双向一致）。本文件是纯函数无 DSH 依赖的 JS 副本
+ * （插件包不依赖 server 源码，构建产物亦不带 server），故判据须逐字同构：
+ *   · 反斜杠旧形态归一（存量台账 145/145 是反斜杠——不认＝所有旧外置载荷读不出）；
+ *   · 绝对路径（盘符／UNC／前导 /）一律拒（引用是相对 busDir 的）；
+ *   · 归一后必须落在 base 之内（Windows 大小写不敏感）。
+ *
+ * 任一侧改判据都必须同批改另一侧，否则「桥读得到、server 读不到」这类劈叉会静默出现。
+ *
+ * @param {string} busDir
+ * @param {string} ref
+ * @returns {boolean}
+ */
+export function payloadRefWithin(busDir, ref) {
+  if (typeof ref !== "string" || ref === "") return false;
+  const rel = ref.replace(/\\/g, "/");
+  if (path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel)) return false;
+  const base = path.resolve(busDir);
+  const full = path.resolve(base, rel);
+  const prefix = base.endsWith(path.sep) ? base : base + path.sep;
+  const eq = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const starts = (a, b) => (process.platform === "win32" ? a.toLowerCase().startsWith(b.toLowerCase()) : a.startsWith(b));
+  return eq(full, base) || starts(full, prefix);
+}
+
+/**
+ * 读 payload_ref 指向的外置载荷，带路径逃逸防护（判据见 payloadRefWithin）。
  *
  * @param {string} busDir
  * @param {string} ref 形如 `events\\e93.json`
  * @returns {object|undefined} 读不到返回 undefined（绝不静默当空对象）
  */
 export function readPayloadRef(busDir, ref) {
-  if (typeof ref !== "string" || ref === "") return undefined;
-  const rel = ref.replace(/\\/g, "/");
-  const base = path.resolve(busDir);
-  const full = path.resolve(base, rel);
-  const prefix = base.endsWith(path.sep) ? base : base + path.sep;
-  if (full !== base && !full.startsWith(prefix)) return undefined; // 逃逸防护
+  if (!payloadRefWithin(busDir, ref)) return undefined; // 逃逸防护（与 server 同一判据）
+  const full = path.resolve(path.resolve(busDir), String(ref).replace(/\\/g, "/"));
   try {
     const text = fs.readFileSync(full, "utf8");
     const value = JSON.parse(text);

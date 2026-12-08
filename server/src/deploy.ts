@@ -184,13 +184,158 @@ export function snippetFor(ide: string, name: string, token: string, port: numbe
   }
 }
 
-/** 身份吊销即时面（2026-12-04 常政旨「继续开工」，SECURITY §3「吊销无即时面」销账）：
- *  盘面三处同步删——principals.json 双表（`principals` 认证主表［findPrincipal 的 hash 比对源，
- *  不删＝吊销不成立；acc-63④ 首跑实锚］＋`issued` 签发记录表）＋tokens.json（值.agent_id 匹配
- *  的键全删）。运行中 server 的内存态由调用方（POST /revoke 路由）同步删（findPrincipal 先查
- *  内存命中，只删盘＝已热身份仍可用——SECURITY §3 缺口本体）。返回删除计数；三面全零＝查无
- *  此 agent_id（显式报错不静默）。 */
-export function revokePrincipal(home: string, agentId: string): { ok: true; issuedRemoved: number; tokensRemoved: number; principalsRemoved: number } | { ok: false; message: string } {
+// ---- RLY-02（Phase 2 线B④，t-0468）：revokePrincipal 两阶段提交（事务日志）----
+// 病灶（方案卷 §五·RLY-02 步骤 2）：三面删除（principals 双表＋tokens.json）顺序执行、无任何
+// 崩溃恢复——savePrincipals 落盘后、saveTokensFile 之前进程死＝**半吊销态**（认证主表已删＝
+// 401 已生效，但 tokens.json 明文残留＝明文凭据泄漏面仍在；反向残留则身份复活）。
+// 修法：**两阶段提交**——第 1 阶段写事务日志（revoke-tx.jsonl，append-only，含待删 agent_id
+// 与三面快照计数）；第 2 阶段逐面执行；全部完成后删日志。崩溃后启动对账按日志**续删**（幂等
+// 重放：filter 对已删面是 no-op），日志消失＝事务完成。回滚面：日志可忽略（旧文件格式兼容）。
+
+/** 吊销事务日志路径（<home>/revoke-tx.jsonl）。 */
+export const REVOKE_TX_FILE = "revoke-tx.jsonl";
+
+export function revokeTxPath(home: string): string {
+  return path.join(home, REVOKE_TX_FILE);
+}
+
+/** 对账安全上限：单次启动最多折叠的事务行数（防失控日志把启动拖死；触发即落告警）。 */
+export const REVOKE_TX_RECONCILE_LIMIT = 64;
+
+/** 可注入观察钩子（acc-74①-b P1-2「日志先行」锚用）：applyRevokeFace 之前读盘可观测
+ *  prepared 中间态；默认 no-op，测试注入。返回后继续执行面。 */
+export let revokeApplyObserver: (() => void) | null = null;
+export function setRevokeApplyObserver(fn: (() => void) | null): void {
+  revokeApplyObserver = fn;
+}
+
+/** 单笔事务形态（P1-3 多笔语义：tx_id 唯一标识一笔，done 折叠不删文件）。 */
+export interface RevokeTxEntry {
+  txId: string;
+  agentId: string;
+  startedAt: string;
+}
+
+/** 读所有未完成（prepared）事务——按文件行序（先来先服务），坏行跳过（同 outbox fail-safe）。
+ *  done 行不返回；**不做 per-agent 最后行折叠**：同一 agent 多笔并存也逐笔返回（对账逐笔
+ *  apply 幂等无害，少一笔才是事故——P1-3「静默丢弃另一笔」病灶的读侧根治）。 */
+export function readPendingRevokeTxs(home: string): RevokeTxEntry[] {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(revokeTxPath(home), "utf8");
+  } catch {
+    return []; // 无日志＝无未完成事务（常态）
+  }
+  const out: RevokeTxEntry[] = [];
+  for (const line of raw.split("\n")) {
+    if (line.trim() === "") continue;
+    try {
+      const j = JSON.parse(line) as { tx_id?: unknown; agent_id?: unknown; state?: unknown; started_at?: unknown };
+      if (typeof j.agent_id === "string" && j.agent_id !== "" && j.state === "prepared") {
+        out.push({
+          txId: typeof j.tx_id === "string" && j.tx_id !== "" ? j.tx_id : `tx-${j.agent_id}`,
+          agentId: j.agent_id,
+          startedAt: typeof j.started_at === "string" ? j.started_at : "",
+        });
+      }
+    } catch {
+      continue; // 坏行跳过（尾行截断容忍同口径）
+    }
+  }
+  return out;
+}
+
+/** 兼容旧读面：取第一笔（对账与告警主消费走 readPendingRevokeTxs）。 */
+export function readPendingRevokeTx(home: string): RevokeTxEntry | null {
+  return readPendingRevokeTxs(home)[0] ?? null;
+}
+
+/** 两阶段·第 1 段：落事务日志（意图先行）。append-only 一笔一行（P1-3 多笔语义）。 */
+function writeRevokeTx(home: string, agentId: string, nowIso: string): string {
+  fs.mkdirSync(home, { recursive: true });
+  const txId = `tx-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+  fs.appendFileSync(revokeTxPath(home), JSON.stringify({ schema_version: SCHEMA_VERSION, tx_id: txId, agent_id: agentId, state: "prepared", started_at: nowIso }) + "\n", "utf8");
+  return txId;
+}
+
+/** 两阶段·第 3 段：事务完成**改写状态行**为 done（不删文件——删整文件会连带抹掉并存的其他
+ *  prepared 笔，P1-3 病灶）。返回三态（t-0473 二检 P2-1：false 一词两种含义会误导调用方）：
+ *  · "folded"：本笔折 done 成功；
+ *  · "absent"：目标行不在盘（已被并发收口）——非失败态，调用方不告警；
+ *  · "failed"：读/写失败（磁盘满/占用）——调用方落告警并跳出循环，下轮启动重试。 */
+function clearRevokeTx(home: string, txId: string): "folded" | "absent" | "failed" {
+  try {
+    const raw = fs.readFileSync(revokeTxPath(home), "utf8");
+    const lines = raw.split("\n").filter((l) => l.trim() !== "");
+    const next: string[] = [];
+    let hit = false;
+    for (const line of lines) {
+      try {
+        const j = JSON.parse(line) as { tx_id?: unknown; state?: unknown };
+        if (!hit && j.state === "prepared" && j.tx_id === txId) {
+          const o = JSON.parse(line) as Record<string, unknown>;
+          o.state = "done";
+          o.done_at = new Date().toISOString();
+          next.push(JSON.stringify(o));
+          hit = true;
+          continue;
+        }
+      } catch { /* 坏行原样保留 */ }
+      next.push(line);
+    }
+    if (!hit) return "absent"; // 目标行不在（已被并发收口）：非失败态
+    fs.writeFileSync(revokeTxPath(home), next.join("\n") + "\n", "utf8");
+    return "folded";
+  } catch {
+    return "failed"; // 读/写失败：如实报败（P1-1：调用方跳出循环落告警，下轮启动重试）
+  }
+}
+
+/** 启动对账挂点：逐笔幂等续删（三面 filter 对已删面是 no-op）→ 按 tx_id 折叠 done。
+ *  返回续删的 agent_id 列表（调用方落启动期告警）＋未收口告警。
+ *  P1-1：循环有上限（REVOKE_TX_RECONCILE_LIMIT）＋单笔失败即跳出（日志保留，下轮启动重试）
+ *  ——宁可留未完成事务，不可让总线起不来。上限判定单点在循环头部（t-0473 二检 P2-2：
+ *  两处判定＝下次改上限漏一处）。 */
+export function reconcileRevokeTx(home: string, nowIso: string): { done: string[]; warnings: string[] } {
+  const done: string[] = [];
+  const warnings: string[] = [];
+  let iterations = 0;
+  for (;;) {
+    const pending = readPendingRevokeTxs(home);
+    if (pending.length === 0) break;
+    if (iterations >= REVOKE_TX_RECONCILE_LIMIT) {
+      warnings.push(`吊销事务对账达上限 ${REVOKE_TX_RECONCILE_LIMIT} 笔仍有 ${pending.length} 笔未收口——余下留待下次启动重试`);
+      break;
+    }
+    iterations += 1;
+    const tx = pending[0]!;
+    let failed = false;
+    try {
+      applyRevokeFace(home, tx.agentId);
+    } catch (e) {
+      failed = true; // apply 抛错（磁盘满/占用）：日志保留（意图不丢），跳出循环落告警
+      warnings.push(`吊销事务续删失败 tx=${tx.txId} agent=${tx.agentId}：${e instanceof Error ? e.message : String(e)}（日志保留，下次启动重试）`);
+    }
+    if (!failed) {
+      if (revokeApplyObserver) revokeApplyObserver(); // P1-2 锚：apply 后、done 折叠前的可观测窗口
+      const folded = clearRevokeTx(home, tx.txId);
+      if (folded === "failed") {
+        warnings.push(`吊销事务收口写失败 tx=${tx.txId} agent=${tx.agentId}（apply 已生效、日志未折——幂等续删下轮启动重试兜底）`);
+        break; // P1-1：写不进即跳出——绝不无限重试刷盘
+      }
+      // folded / absent 均按本笔收口计（absent＝已被并发收口，非失败态不告警）
+      if (!done.includes(tx.agentId)) done.push(tx.agentId);
+    } else {
+      break;
+    }
+  }
+  void nowIso;
+  return { done, warnings };
+}
+
+/** 三面执行体（两阶段·第 2 段）——revokePrincipal 与启动对账 reconcileRevokeTx 共用：
+ *  幂等（filter/delete 对已删面是 no-op），崩溃后重放安全。 */
+function applyRevokeFace(home: string, agentId: string): { issuedRemoved: number; tokensRemoved: number; principalsRemoved: number } {
   const data = loadPrincipals(home);
   const issuedBefore = data.issued.length;
   data.issued = data.issued.filter((i) => i.agent_id !== agentId);
@@ -206,10 +351,53 @@ export function revokePrincipal(home: string, agentId: string): { ok: true; issu
       tokensRemoved++;
     }
   }
-  if (issuedRemoved === 0 && principalsRemoved === 0 && tokensRemoved === 0) {
-    return { ok: false, message: `查无此 agent_id：${agentId}（bus_seats/duty 可查在编名单）` };
-  }
   if (issuedRemoved > 0 || principalsRemoved > 0) savePrincipals(home, data);
   if (tokensRemoved > 0) saveTokensFile(home, tf);
-  return { ok: true, issuedRemoved, tokensRemoved, principalsRemoved };
+  return { issuedRemoved, tokensRemoved, principalsRemoved };
+}
+
+export function revokePrincipal(home: string, agentId: string): { ok: true; issuedRemoved: number; tokensRemoved: number; principalsRemoved: number } | { ok: false; message: string } {
+  // RLY-02 两阶段第 1 段：意图先行（先落日志再动手——崩在任意点，启动对账都能续删收口）
+  const txId = writeRevokeTx(home, agentId, new Date().toISOString());
+  if (revokeApplyObserver) revokeApplyObserver(); // P1-2 锚观察窗：日志已落、三面未动
+  const r = applyRevokeFace(home, agentId);
+  if (r.issuedRemoved === 0 && r.principalsRemoved === 0 && r.tokensRemoved === 0) {
+    clearRevokeTx(home, txId); // 查无此人＝事务无效果，撤意图（不留给对账当幽灵）
+    return { ok: false, message: `查无此 agent_id：${agentId}（bus_seats/duty 可查在编名单）` };
+  }
+  clearRevokeTx(home, txId); // 第 3 段：完成判据＝本笔折 done（不删文件——并存他笔不受累）
+  return { ok: true, ...r };
+}
+
+// ---- SX-02 admin capability（Phase 2 线B③，2026-12-07 常政「Phase 2 先开工」）----
+// 吊销闸判据单源：跨身份吊销须本机 admin capability 文件在位（<home>/admin-capability.json，
+// { schema_version, granted_at } 且 granted_at 为合法时间串——缺字段/坏 JSON/非对象一律视为无授权，
+// 安全向宁可重铸不误放）。capability 是**常驻授权**非一次性票：吊销成功不消费文件，回收＝删文件。
+// 老三步（stop→改盘→up）保留为无授权兜底（SECURITY §3 如实登记）。bin revoke CLI 与 /revoke
+// 端点共用本函数（同判据三面同改——「修一处红三处」防清单）。
+export const ADMIN_CAPABILITY_FILE = "admin-capability.json";
+
+/** admin capability 判定（单源判据）。合法文件＝JSON 对象＋granted_at 非空字符串（形态宽松：
+ *  Date.parse 可解析才认——乱串视为无授权）；读不到/坏文件＝false（安全向）。 */
+export function hasAdminCapability(home: string): boolean {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fs.readFileSync(path.join(home, ADMIN_CAPABILITY_FILE), "utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    return false; // 读不到/坏 JSON/空文件＝无授权（不静默放行）
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const grantedAt = (raw as { granted_at?: unknown }).granted_at;
+  return typeof grantedAt === "string" && grantedAt.trim() !== "" && !Number.isNaN(Date.parse(grantedAt));
+}
+
+/** SX-02 限流预检：该 (ide,name) 是否已签发（幂等复用形态）——限流闸只拦**新铸**，复用照 200
+ *  不占额（零配置接入体验不破；判据与 mintPrincipal 幂等键一致）。 */
+export function isKnownIssued(home: string, ide: string, name: string): boolean {
+  return loadPrincipals(home).issued.some((i) => i.ide === ide && i.name === name);
+}
+
+/** 授权提示文案（403 可行动性）：怎么给授权、无授权时怎么吊销。三面共用同一句。 */
+export function adminCapabilityHint(): string {
+  return `跨身份吊销须 admin capability：在 ~/.agent-bus/admin-capability.json 写 {"granted_at":"<ISO 时间>"}（常驻授权，回收＝删文件）；无授权时只可吊销自己（轮换＝bus init 重铸），或老三步 stop→改盘→up`;
 }

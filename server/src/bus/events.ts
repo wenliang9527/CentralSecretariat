@@ -11,6 +11,7 @@ import { SCHEMA_VERSION, DEFAULTS } from "../store.js";
 import { sessionOfTag } from "./duty.js";
 import { isTerminal } from "./util.js";
 import { eventToLedgerRow } from "../store.js";
+import { ackOutboxForTask } from "./wake-outbox.js";
 import crypto from "node:crypto";
 
 /** finishTerminal 的 deps 收束形态（spawnChainLink 经 ops-delegate wire 回传——真双向依赖的解法） */
@@ -96,6 +97,10 @@ export function wireEvents(deps: EventsDeps) {
     }
     const row = eventToLedgerRow(ev, task);
     if (row) ctx.ledger.append(row);
+    // ── RLY-01 ack（方案卷 §五·RLY-01 步骤 4）：终态三事件（completed/failed/cancelled）一律结清 ──
+    // 收在 finishTerminal 这一个汇合点：opComplete／opFail／opCancel 三入口都走这里，一处改全覆盖
+    // （与上方 session_id 真据同一处理位置与理由）。取消的级联单也各自过本函数，故级联一并结清。
+    if (rt.wakeOutboxEnabled) ackOutboxForTask(ctx.root, task.task_id, rt.isoNow());
     // 批 1（v4 §3.3）：接续单**在 finishTerminal 内代建**——不走 opDelegate（绕开 to-self 闸与
     // 并发闸：链主退回给自己、链单不占名额，两闸都会误杀）。位置在终态行落账之后：崩溃在
     // 「事件已落、台账未落」窗口时链单不建（st.crashAfterEvent 在中间），重放补账后再由下一轮

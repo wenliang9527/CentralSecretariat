@@ -19,10 +19,17 @@ export const ERROR_CODES = [
   "CLAIM_SESSION_MISMATCH",
   "DUTY_CONCURRENT_WRITE",
   "WORKSPACE_AMBIGUOUS",
+  "WORKSPACE_FORBIDDEN",
   "HOP_LIMIT_EXCEEDED",
   "DELEGATION_LIMIT_EXCEEDED",
   "VALIDATION_ERROR",
   "SENSITIVE_GATE",
+  // SX-01（Phase 2 线 A①／方案卷 §五.5）：路径约束两码——与 path-guard 同批加入。
+  // PATH_FORBIDDEN＝越出调用方工作区边界（.. 逃逸／绝对路径／symlink 逃逸）；
+  // NOT_A_FILE＝路径不是普通文件（目录／设备冒充，或不存在）。
+  // 报错一律只回字段名，不回显宿主绝对路径（不把目录结构借错误文案喂给调用方）。
+  "PATH_FORBIDDEN",
+  "NOT_A_FILE",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

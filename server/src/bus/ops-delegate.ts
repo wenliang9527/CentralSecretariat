@@ -22,6 +22,7 @@ import { listPools } from "../pool.js";
 import { imperialApprovalOf, sensitiveGateHitOf } from "./sensitive-gate.js";
 import { chainGateTagOf, nudgeReviewIntentWarning, nudgeReviewTierTagWarning, nudgeTierVerdictWarning, pushAggregateWarning, REVIEW_TAG_GATE_RE } from "./gates.js";
 import { isTerminal } from "./util.js";
+import { appendOutbox, deliveryIdOf, type WakeOutboxEntry } from "./wake-outbox.js";
 import { sessionOfTag, sessionTagOf } from "./duty.js";
 import {
   assembleChainIntent,
@@ -401,6 +402,26 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
       ...(chainCfg !== null ? { chain: chainCfg } : {}),
       schema_version: SCHEMA_VERSION,
     };
+    // ── RLY-01 三段式·第 1 段：先原子追加 prepared（方案卷 §五·RLY-01 步骤 2）─────────────
+    // 顺序纪律：prepared 落盘 **先于** task.created 事件。崩在这之后、事件之前 → 启动对账见
+    // 「prepared 无对应 task.created」→ 丢弃（单不存在，投了是幽灵投递）。反过来先发事件再写
+    // outbox 则崩点会造出「事件已落、投递意图丢失」＝尾窗滑出后静默丢单，正是本件要治的病。
+    // created_seq 取本单将要占的 seq 之后值不可知（emit 内分配），故落 outbox 时用 seq 快照 +
+    // 事件落盘后按实际 seq 补升——对账与投递面只认 task_id，seq 仅供审计排序。
+    if (rt.wakeOutboxEnabled) {
+      const prepared: WakeOutboxEntry = {
+        delivery_id: deliveryIdOf(taskId, target.agent_id),
+        task_id: taskId,
+        target_agent: target.agent_id,
+        workspace_key: ctx.key,
+        created_seq: rt.seq.current,
+        state: "prepared",
+        attempts: 0,
+        next_retry_at: null,
+        ts: rt.isoNow(),
+      };
+      appendOutbox(ctx.root, prepared);
+    }
     ctx.tasks.set(taskId, task);
     nudgeReviewIntentWarning(rt, ctx, task); // ㉙：建单软提醒（复核类措辞缺 verdict_required→reconcile_warnings 记告警不拒单）
     nudgeReviewTierTagWarning(rt, ctx, task); // 双向闸反向支：review_tier 有而 intent 无 [复核:L*] 标记→软提醒不拒单
@@ -417,6 +438,23 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
       ...(chainCfg !== null ? { chain: chainCfg } : {}),
       payload: { intent: args.intent, ...(args.context_ref !== undefined ? { context_ref: args.context_ref } : {}), ...(args.acceptance !== undefined && args.acceptance.length > 0 ? { acceptance: args.acceptance.slice() } : {}), to: target.agent_id, ...(targetSid !== undefined ? { to_sid: targetSid } : {}), ttl_ms: ttlMs, depth, ...(parentId !== undefined ? { parent_id: parentId } : {}), ...(args.cross_project === true ? { cross_project: true } : {}), ...(args.review_tier !== undefined ? { review_tier: args.review_tier } : {}), ...(args.verdict_required === true ? { verdict_required: true } : {}), ...(chainCfg !== null ? { chain: chainCfg } : {}) },
     });
+    // ── RLY-01 三段式·第 2 段：事件已落盘 → prepared 升 pending（步骤 2）───────────────────
+    // 崩在本行之前 → 启动对账见「有 task.created 但 outbox 仍 prepared」→ 补升 pending（不回滚
+    // 已落事件）。故本行是**幂等可重放**的：重复执行只是再追加一条 pending，折叠后仍是 pending。
+    if (rt.wakeOutboxEnabled) {
+      const pendingEntry: WakeOutboxEntry = {
+        delivery_id: deliveryIdOf(taskId, target.agent_id),
+        task_id: taskId,
+        target_agent: target.agent_id,
+        workspace_key: ctx.key,
+        created_seq: rt.seq.current,
+        state: "pending",
+        attempts: 0,
+        next_retry_at: null,
+        ts: rt.isoNow(),
+      };
+      appendOutbox(ctx.root, pendingEntry);
+    }
     // 派单面失位守卫（2026-12-04 常政批「批准」；判据五改——①质询「只能靠时间默认？不对吧」升检测级；
     // ②裁「10 分钟没接单来判断比较合适」淘汰在线钟推断级；③补裁「没接单的前提是没有正在处理任务」
     // 前置 !hasInflight；④左相 t-0436 L1 P1-1 修「池席恒假」：opPoolCheckin 只写 pool.occupancy 不写

@@ -33,7 +33,8 @@ import { isKimiTransient, wakeKimi } from "./kimi.js";
 import { isZcodeTransient, wakeZcode } from "./zcode.js";
 import { sweepOnDuty, sweepPoolHeartbeats, dedupeAlarms } from "./idle.js";
 import { ledgersOf, applyLedgerManifestDiff } from "./tick/busdirs.js";
-import { resolveChannelRoutes } from "./tick/routes.js";
+import { applyPoolLedgerDiff } from "./tick/pool-ledgers.js";
+import { resolveChannelRoutes, resolveLedgerChannelRoutes } from "./tick/routes.js";
 import { createSeatAnnotator } from "./tick/annotate.js";
 import { delegationRouteFor, tryDeliver, tryDeliverKimi, tryDeliverZcode } from "./tick/deliver.js";
 
@@ -82,8 +83,35 @@ export async function runTick({ config, state, host, deps = {}, now = () => Date
   // 盯防面 diff（busdirs.js 抽件——#5 全语义与日志字面随迁；返回本轮生效账清单）
   ledgers = applyLedgerManifestDiff({ config, state, ledgers, deps, runtime, log });
 
+  // ── 池占用派生账本（点卯即活 P-c，常政 2026-12-07 立项「热乎开始」）：identity-pools
+  //    占用里有本机 agentId 可路由席位的工作区自动入盯防面。显式意志＝点卯动作本身
+  //    （server bus_checkin 亲至落盘），非臆测扩面；加减水位语义与 #5 逐字对齐；
+  //    路由/忙不投/幂等零改动（P-b 池路由源＋v0.5 两级路由照旧）——本件只补「扫面」。
+  ledgers = applyPoolLedgerDiff({ config, state, ledgers, deps, runtime, log });
+
   // 三通道路由解算（routes.js 抽件——每 tick 各解一次＋指纹去重日志，字面随迁）
-  const { route, kimiRoute, zcodeRoute } = resolveChannelRoutes({ config, ledgers, deps, runtime, log });
+  // 联合路由的 workspace 集只算**显式账**（config/manifest）：池条目若混入联合匹配，
+  // 会把显式账的候选也配给池会话（t-0454 反向实证：base 候选被配去池参议）。池账全走
+  // 下方 per-ledger 精确路由，不进联合池——两面对照各自成立，互不污染。
+  const poolKeys = runtime.poolLedgerKeys instanceof Set ? runtime.poolLedgerKeys : new Set();
+  const explicitLedgers = ledgers.filter((l) => !poolKeys.has(l.key));
+  const { route: routeUnion, kimiRoute: kimiRouteUnion, zcodeRoute: zcodeRouteUnion } = resolveChannelRoutes({
+    config,
+    ledgers: explicitLedgers.length > 0 ? explicitLedgers : ledgers,
+    deps,
+    runtime,
+    log,
+  });
+
+  // ── P-c 池账精确路由表（t-0454 防线）：池派生账每账各解一次（安静版），
+  //    命中即投/blocked 即不投；显式账走上面的 tick 级联合路由（多账→单会话不变）。
+  const poolLedgerRoutes = new Map();
+  if (poolKeys.size > 0) {
+    for (const ledger of ledgers) {
+      if (!poolKeys.has(ledger.key)) continue;
+      poolLedgerRoutes.set(ledger.key, resolveLedgerChannelRoutes({ config, ledger, deps }));
+    }
+  }
 
   // task_id → 最新终态（内存表，桥重启即清空；最坏退化成照旧补投）
   if (runtime.taskStatus === undefined || runtime.taskStatus === null || typeof runtime.taskStatus !== "object") {
@@ -149,6 +177,22 @@ export async function runTick({ config, state, host, deps = {}, now = () => Date
   const annotateReportSeats = createSeatAnnotator({ config });
 
   for (const ledger of ledgers) {
+    // ── P-c 路由粒度（t-0454 实锚防线：池账定向单曾被联合首条配给左相＝跨项目接单）──
+    // 池派生账走「本账精确路由」：命中即投、blocked 即不投，绝不回落 tick 级联合路由；
+    // 显式账（config/manifest）维持联合路由（多台账→单会话方案 A 不变）。同名遮蔽＝
+    // 下方全部投递点零改动（循环外 route* 仍指联合路由，报告面照旧）。
+    const poolOwned = runtime.poolLedgerKeys instanceof Set && runtime.poolLedgerKeys.has(ledger.key);
+    const poolChan = poolOwned
+      ? poolLedgerRoutes.get(ledger.key) ?? {
+          route: { sessionId: undefined, source: "blocked", note: "池账无本账可路由绑定条目——不投（投错会话比不投更坏）", diagnostics: [] },
+          kimiRoute: null,
+          zcodeRoute: null,
+        }
+      : { route: routeUnion, kimiRoute: kimiRouteUnion, zcodeRoute: zcodeRouteUnion };
+    const route = poolChan.route;
+    const kimiRoute = poolChan.kimiRoute;
+    const zcodeRoute = poolChan.zcodeRoute;
+
     const known = state.offsets !== null && typeof state.offsets === "object" && state.offsets[ledger.key] !== undefined;
     const offset = ledgerOffsetOf(state, ledger.key);
 
@@ -717,15 +761,15 @@ export async function runTick({ config, state, host, deps = {}, now = () => Date
     lastSeq,
     dryRun: config.dryRun,
     firstRun,
-    /** v0.5 路由结果（面板/日志/验收断言用） */
+    /** v0.5 路由结果（面板/日志/验收断言用）——tick 级联合路由面（池账精确路由见 per-ledger 日志） */
     route: {
-      source: route.source,
-      session_id: route.sessionId ?? null,
-      note: route.note,
-      duty_count: route.dutyCount,
-      routable: route.routable.length,
-      skipped: route.skipped.length,
-      diagnostics: route.diagnostics,
+      source: routeUnion.source,
+      session_id: routeUnion.sessionId ?? null,
+      note: routeUnion.note,
+      duty_count: routeUnion.dutyCount,
+      routable: routeUnion.routable.length,
+      skipped: routeUnion.skipped.length,
+      diagnostics: routeUnion.diagnostics,
     },
     /** v0.6 挂印清扫结果（上朝制 P-b；null＝未清扫——没配 onDutyPath 或被关） */
     idle,
@@ -736,9 +780,9 @@ export async function runTick({ config, state, host, deps = {}, now = () => Date
       config.kimiEnabled === true
         ? {
             route: {
-              source: kimiRoute?.source ?? null,
-              session_id: kimiRoute?.sessionId ?? null,
-              note: kimiRoute?.note ?? null,
+              source: kimiRouteUnion?.source ?? null,
+              session_id: kimiRouteUnion?.sessionId ?? null,
+              note: kimiRouteUnion?.note ?? null,
             },
             delivered: kimiDelivered,
             deferred: kimiDeferred,
@@ -750,9 +794,9 @@ export async function runTick({ config, state, host, deps = {}, now = () => Date
       config.zcodeEnabled === true
         ? {
             route: {
-              source: zcodeRoute?.source ?? null,
-              session_id: zcodeRoute?.sessionId ?? null,
-              note: zcodeRoute?.note ?? null,
+              source: zcodeRouteUnion?.source ?? null,
+              session_id: zcodeRouteUnion?.sessionId ?? null,
+              note: zcodeRouteUnion?.note ?? null,
             },
             delivered: zcodeDelivered,
             deferred: zcodeDeferred,

@@ -15,6 +15,15 @@ import { DEFAULTS, readJson, SCHEMA_VERSION, writeJsonAtomic } from "./base.js";
 export const CONFIG_KNOWN_KEYS: ReadonlySet<string> = new Set([
   "schema_version", "port", "strict_session", "resolve_ws_auto", "as_tag_infer", "auto_chain", "bootstrap_enabled",
   "chain_to_sid_timeout_ms", "chain_nudge_timeout_ms", "chain_nudge_interval_ms", "directed_nudge_timeout_ms", "_flag_notes",
+  // SX-01（Phase 2 线 A①／方案卷 §五.3／§五.6 回滚面）：
+  //   path_guard_mode＝"enforce"（默认，越界即拒）|"warn"（观察期只告警不拒——先观察再切 enforce）；
+  //   path_guard_allow＝额外允许根（跨工作区显式 allowlist，方案卷 §五.3「跨工作区需显式 allowlist 配置」）。
+  "path_guard_mode", "path_guard_allow",
+  // SX-02（Phase 2 线 B③）：/bootstrap 每分钟新铸上限（默认 20；0＝关闭限流回旧态；幂等复用不计额）
+  "bootstrap_rate_limit",
+  // RLY-01（Phase 2 线 A②／方案卷 §五·RLY-01 回滚面）：durable outbox 总闸。
+  // 缺省 true（outbox 在位＝投递不依赖日志尾窗）；false＝全链路不写不读，回尾窗模式（回滚面）。
+  "wake_outbox_enabled",
 ]);
 
 export interface LoadedConfig {
@@ -29,6 +38,14 @@ export interface LoadedConfig {
   chain_nudge_timeout_ms?: number;
   chain_nudge_interval_ms?: number;
   directed_nudge_timeout_ms?: number;
+  /** SX-01 路径约束档位：enforce（默认）| warn（观察期只告警不拒——回滚面，方案卷 §五「guard 可配置为 warn 模式观察，再切 enforce」） */
+  path_guard_mode?: "enforce" | "warn";
+  /** SX-01 跨工作区显式 allowlist（额外允许的根目录；默认空＝只认调用方工作区根） */
+  path_guard_allow?: string[];
+  /** SX-02：/bootstrap 每分钟新铸上限（默认 20；0＝关闭限流；幂等复用不计额） */
+  bootstrap_rate_limit?: number;
+  /** RLY-01：durable outbox 总闸（默认 true；false＝回尾窗模式，回滚面） */
+  wake_outbox_enabled?: boolean;
   /** 未知键原样保留（saveConfig 读改写 R1 依赖：整写丢字段病） */
   [key: string]: unknown;
 }
@@ -111,6 +128,28 @@ export function loadConfigChecked(home: string): ConfigLoad {
     if (v !== undefined && (typeof v !== "number" || !Number.isFinite(v) || v <= 0)) {
       warnings.push(`config.json 的 ${key} 写了但非法（${JSON.stringify(v)}）——按默认值`);
     }
+  }
+  // SX-01 两键校验（同布尔族纪律：写了但非法→按安全向生效＋点名警告，缺键零噪音）
+  if (cfg.path_guard_mode !== undefined && cfg.path_guard_mode !== "enforce" && cfg.path_guard_mode !== "warn") {
+    warnings.push(`config.json 的 path_guard_mode 写了但非法（${JSON.stringify(cfg.path_guard_mode)}，只认 "enforce"/"warn"）——按安全向「enforce」生效（观察期须显式写 "warn"）`);
+    delete cfg.path_guard_mode;
+  }
+  if (cfg.path_guard_allow !== undefined) {
+    const v = cfg.path_guard_allow;
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || x.trim() === "")) {
+      warnings.push(`config.json 的 path_guard_allow 写了但非法（须为字符串数组）——按空 allowlist 生效`);
+      delete cfg.path_guard_allow;
+    }
+  }
+  // RLY-01 outbox 总闸校验（写了但非布尔→按默认 true 生效＋点名警告；不静默关）
+  if (cfg.wake_outbox_enabled !== undefined && typeof cfg.wake_outbox_enabled !== "boolean") {
+    warnings.push(`config.json 的 wake_outbox_enabled 写了但非法（须布尔；false＝回尾窗模式）——按默认 true（outbox 在位）生效`);
+    delete cfg.wake_outbox_enabled;
+  }
+  // SX-02 限流键校验（写了但非法→安全向按默认 20 生效＋点名警告）
+  if (cfg.bootstrap_rate_limit !== undefined && (typeof cfg.bootstrap_rate_limit !== "number" || !Number.isInteger(cfg.bootstrap_rate_limit) || cfg.bootstrap_rate_limit < 0)) {
+    warnings.push(`config.json 的 bootstrap_rate_limit 写了但非法（须 ≥0 整数；0＝关闭限流）——按默认 20 生效`);
+    delete cfg.bootstrap_rate_limit;
   }
   const unknown = Object.keys(cfg).filter((k) => !CONFIG_KNOWN_KEYS.has(k));
   if (unknown.length > 0) warnings.push(`config.json 有不认识的键：${unknown.join("、")}——是拼写错还是其他版本键？刻意保留请移进 _flag_notes 登记为有意忽略`);

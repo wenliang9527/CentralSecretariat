@@ -1,4 +1,4 @@
-# 验收矩阵索引（acc-1~acc-71；卷数以本目录 .test.ts 文件为准）
+# 验收矩阵索引（acc-1~acc-74；卷数以本目录 .test.ts 文件为准）
 
 > 机器生成（单丙 乙4，2026-12-03；acc-61 行随甲案批补，acc-62 行随派单守卫批补 2026-12-04 两级升＋在飞前置＋三级 bridge_stale 同日，acc-63 行随 SECURITY 件批补同日）：每卷＝一个验收主题。用例数＝**静态粗计**（`grep -rc "test(" tests/acceptance/*.test.ts`，2026-12-04 第四轮复核重算，12-05 t-0441 三锚随卷＝416（宽松 grep **按行计**——一行多个 test( 只算 1；本行式子为准；严格 ^s*test( 口径 372 并存注明——两口径天然不等勿互改）；表列合计与静态粗计天然不等＝描述行 grep 误计，勿互改）——**运行时总数以 `server npm test` 汇总为准**（不硬编码，避免与新增用例漂移；静态数与运行时数天然不等＝helpers/注参形态差异，勿再互改）。单卷跑法见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
 
@@ -57,7 +57,7 @@
 | [`acc-60.with-seats.test.ts`](acc-60.with-seats.test.ts) | 样例编制生成校验… | 4 |
 | [`acc-61.directed-nudge.test.ts`](acc-61.directed-nudge.test.ts) | acc-61① 定向单 30min 催办＋阈值阶梯＋撤销面；②每受方在飞 ≤2 防洪水闸；③断租双通报＋emit 顶层 lease_notice 锚… | 4 |
 | [`acc-62.delegate-presence-guard.test.ts`](acc-62.delegate-presence-guard.test.ts) | acc-62① 派单面失位守卫三级（常政裁「10 分钟没接单」＋补裁「前提是没有正在处理任务」＋三级 bridge_stale）：①detected 检测级（当值表零活跃条目＝桥探活挂印死实锤）且单照建；②idle_queue 单侧证据级（名下超窗躺单附最老 id＋躺龄）；③躺单未超窗不判；④催办单不算证据；⑤干净席零字段；⑥名下有在飞在干活→躺单只是排队不判；⑦池席双源（左相 P1-1）；⑧跨区范围外不可见（左相 P2-1）；⑨bridge_stale 桥心跳停跳附 seat/tag/停跳时长（互斥单出）；⑩心跳新鲜/缺键双不判面；锚＝mut-acc62 三发… | 10 |
-| [`acc-63.bootstrap-gate-revoke.test.ts`](acc-63.bootstrap-gate-revoke.test.ts) | acc-63① SECURITY 件（常政旨「继续开工」§3 两承诺销账）：①开关缺省＝开＋config_flags 恒显 bootstrap=on；②bootstrap_enabled:false → 404 掩存在性＋免重启生效；③非法类型回落开＋报警；④吊销即时面（revoke 后 token 立即 401——内存/盘三面计数齐）；⑤查无 agent 显式 404；⑥无 Bearer 401；⑦吊销自己＝轮换（self_revoked＋吊完即死）；⑧纯函数面 server 未起可用；锚＝mut-acc63 两发… | 8 |
+| [`acc-63.bootstrap-gate-revoke.test.ts`](acc-63.bootstrap-gate-revoke.test.ts) | acc-63① SECURITY 件（常政旨「继续开工」§3 两承诺销账＋SX-02 修订 t-0465）：①开关缺省＝开＋config_flags 恒显 bootstrap=on；②bootstrap_enabled:false → 404 掩存在性＋免重启生效；③非法类型回落开＋报警；④吊销即时面（revoke 后 token 立即 401——内存/盘三面计数齐）；④-负 跨身份默认 403＋④-坏 capability 三态降级；⑤查无 agent 显式 404；⑥无 Bearer 401；⑦吊销自己＝轮换（self_revoked＋吊完即死）；⑧纯函数面 server 未起可用；⑨名称校验＋⑨-b ide 同判据（穿越/换行 400 零落盘）；⑩限流＋⑩-b 明文遗失不绕过；⑬⑭ ACL 实弹/降级；⑮非 Windows 跳过；⑯ 0600；⑰ Everyone:(R) 读告警；⑱⑲ CLI 真 spawn（无 cap exit 8／有 cap exit 0）；锚＝mut-acc63 四发… | 21 |
 | [`acc-64.package-bin.test.ts`](acc-64.package-bin.test.ts) | DX-02：private 兜底、npm bin 指向 mjs、pack 内容闭包、bin-only 指纹分级、CI scope 路径派生 | 5 |
 | [`acc-65.setup-wizard.test.ts`](acc-65.setup-wizard.test.ts) | DX-03：支持矩阵、dry-run、JSON/TOML/JSONC 写入、AGENTS、隔离验证、Node 预检、npx fail-closed、稳定 launcher、DSH/MiMo 自动化 | 15 |
 | [`acc-66.token-output.test.ts`](acc-66.token-output.test.ts) | DX-04：日志脱敏、HTTP snippet 明文、--mask-token、tokens.json 0600 | 4 |
@@ -66,3 +66,6 @@
 | [`acc-69.cli-readonly.test.ts`](acc-69.cli-readonly.test.ts) | DX-07：人类 CLI 只读、TaskStatus、未注册提示、JSON、refresh-runtime、home 解析、check-staged 新鲜面 | 8 |
 | [`acc-70.build-artifact.test.ts`](acc-70.build-artifact.test.ts) | DX-10：dist-only 构建、无 tsx 发布包、插件运行时裁剪、dist shim 冷启、bench 预算 | 4 |
 | [`acc-71.quickstart.test.ts`](acc-71.quickstart.test.ts) | 0.2.0：隔离 quickstart、JSON、setup 默认值、英文 help／AGENTS、CLI 零副作用 | 8 |
+| [`acc-72.path-guard.test.ts`](acc-72.path-guard.test.ts) | SX-01 路径约束：越界(..)／目录冒充／symlink 逃逸全拒，工作区内合法文件过；PATH_FORBIDDEN／NOT_A_FILE 入 ERROR_CODES；四站点共用同一 guard；warn→enforce 两档 | 11 |
+| [`acc-73.wake-outbox.test.ts`](acc-73.wake-outbox.test.ts) | RLY-01 durable outbox／ack：投递意图与日志尾窗解耦（200+ 事件后定向单仍投）；prepared→pending 三段式＋启动对账三种崩点；claim/终态/取消三入口 ack；delivery_id 确定性（重投无重复副作用）；outbox 损坏 fail-safe 不静默清空；四层防重语义不动（结构锚）；回滚开关 wake_outbox_enabled:false；写侧 TS 与值守器 .mjs 镜像同判对账；**t-0469 僵尸回填写真**：⑩-a 终态绝不回填／⑩-b 回填窗 48h／⑩-c 既有条目指向终态就地结清／⑩-d nowMs 护栏／⑪ 投前终态判据（mimo 反复拉起的洞）／⑪-b 读失败降级／⑪-c 游标 pendingTasks 终态剔除（实弹唯一仍在漏的那条）／⑫ 运行期僵尸清洗／⑬ 三面同源；锚＝mut-acc73 十六发 | 23 |
+| [`acc-74.persistence-crash-consistency.test.ts`](acc-74.persistence-crash-consistency.test.ts) | RLY-02 持久化崩溃一致性（t-0471 七条修订后 13 锚）：①两阶段吊销中断收口＋①-b **日志先行**（prepared 中间态可观测——MUT-74-C 删日志即红）＋①-c 多笔并存逐笔收口互不吞噬（tx_id＋done 折叠不删文件）＋①-d 单笔 apply 抛错意图保留＋告警落；②坏行 fail-safe；③runtime.json 原子写（**并发读者风暴零半截命中**——MUT-74-E 直写即红）；④目录 fsync 结构锚；⑤归档 IO 全异步＋解析分批让出（**1ms 采样 maxGap<25ms**——MUT-74-B 40ms 块即红）；⑥真轮转行为面（segmentSize:10＋正确 archive 路径）；⑦坏归档不致水位虚高（**字节基线 gz_bytes＋魔数判据**，篡改 gz 水位严格下降）；⑧重试上限语义钉住；⑨load() 收口总纲；⑩**对账安全上限**（折叠写阻断 load() 仍返回＋LIMIT 封顶有界——P1-1 死循环病灶） | 13 |

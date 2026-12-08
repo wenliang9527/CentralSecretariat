@@ -119,7 +119,10 @@ test("acc-47⑤：字段白名单——row 恰 4 键（无 active_files/owner_hi
 });
 
 test("acc-47⑥：终态不入表——完成单不出现在 any scope（只查在飞）", () => {
-  env.rt.opComplete(P, { task_id: ws1Task, workspace_root: env.ws("ws1"), summary: "完", result_ref: path.join(env.home, "seats.json") });
+  // SX-01：result_ref 须在工作区内且为普通文件（原 env.home/seats.json 既越界又非工作区产物）
+  const doneRef = path.join(env.ws("ws1"), "acc47-done.md");
+  fs.writeFileSync(doneRef, "完成", "utf8");
+  env.rt.opComplete(P, { task_id: ws1Task, workspace_root: env.ws("ws1"), summary: "完", result_ref: doneRef });
   const r = env.rt.opLeaseTable(A, { all_workspaces: true });
   assert.ok(!rowsOf(r).includes(ws1Task), "完成单不入表");
 });

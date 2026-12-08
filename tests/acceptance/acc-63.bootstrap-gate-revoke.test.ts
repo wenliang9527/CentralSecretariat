@@ -439,6 +439,10 @@ test("acc-63⑰ ACL 可读告警线（t-0463 P2-1）：Everyone:(R) → verdict=
   if (process.platform !== "win32") return; // probeWindowsAcl 依赖 Get-Acl（win32 面）
   // 真文件 icacls 构造：断继承（/inheritance:r）再独授 Everyone:(R)——不断继承会带入 tmpdir
   // 父目录的继承条目（实测沙箱组 (M) 条目混入判读）。读告警＋写更高档双档判读。
+  // 两档断言（0.2.3 CI 首过实锚：GitHub Windows runner 的 powershell.exe Get-Acl 探测失败＝
+  // probe 设计内安全降级 verdict=unknown——锚按环境能力分档，两分支都有效：
+  // PS 在→too-wide＋拒因点名读权限（本地真机全判据）；探测不可用→unknown 且 detail 点名
+  // 降级因（「探测失败绝不误报 safe」的安全语义本身也锚住）。
   const { root } = tmpHome("acl-read");
   try {
     const f = path.join(root, "tokens-acl-probe.json");
@@ -446,6 +450,11 @@ test("acc-63⑰ ACL 可读告警线（t-0463 P2-1）：Everyone:(R) → verdict=
     execFileSync("icacls", [f, "/inheritance:r"], { stdio: "pipe" });
     execFileSync("icacls", [f, "/grant", "Everyone:(R)"], { stdio: "pipe" });
     const r = probeWindowsAcl(f);
+    if (r.verdict === "unknown") {
+      // 探测不可用环境（runner）：断安全降级语义——绝不降级成 safe，detail 点名原因
+      assert.match(r.detail, /探测不可用|PowerShell/i, `★探测不可用时 detail 必须点名原因（实测 detail=${r.detail}）`);
+      return;
+    }
     assert.equal(r.verdict, "too-wide", `★Everyone 只读必须 too-wide（明文凭据读权限＝泄漏面；实测 verdict=${r.verdict} detail=${r.detail}）`);
     assert.match(r.detail, /读权限|泄漏/i, "拒因点名读权限泄漏面（方案卷 §五.3「可读」口径）");
   } finally {

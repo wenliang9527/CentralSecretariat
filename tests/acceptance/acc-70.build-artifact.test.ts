@@ -86,7 +86,12 @@ test("acc-70③ pack→install 后默认走 dist，隐藏 tsx 仍可运行", asy
       assert.match(help, /agent-bus v0.2.3/);
       const workspace = path.join(tmp, "workspace");
       fs.mkdirSync(workspace, { recursive: true });
-      execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "setup", "--ide", "cursor", "--workspace", workspace, "--yes", "--with-agents"], { stdio: "ignore" });
+      // TX-01③（常政「随手修」2026-12-08，指针污染六犯根源）：setup 注册面必须隔离——
+      // 不带 AGENT_BUS_HOME 时 busDirs／runtime 指针写全局 ~/.agent-bus/（指针指向
+      // bus-acc70-pack-* 临时树＝打包冒烟覆写全局指针六犯；同卷 shim 段同款隔离先例）。
+      const setupHome = path.join(tmp, "setup-home");
+      fs.mkdirSync(setupHome, { recursive: true });
+      execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "setup", "--ide", "cursor", "--workspace", workspace, "--yes", "--with-agents"], { stdio: "ignore", env: { ...process.env, AGENT_BUS_HOME: setupHome } });
       assert.ok(fs.existsSync(path.join(workspace, ".cursor", "mcp.json")));
       assert.ok(fs.existsSync(path.join(workspace, "AGENTS.md")));
       const config = JSON.parse(fs.readFileSync(path.join(workspace, ".cursor", "mcp.json"), "utf8"));

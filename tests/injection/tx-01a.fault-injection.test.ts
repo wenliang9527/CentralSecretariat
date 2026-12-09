@@ -130,7 +130,10 @@ function openRuntime(home: string, streamOpts?: { segmentSize?: number; activeSe
 }
 
 function delegate(rt: Runtime, intent: string): string {
-  return rt.opDelegate(rt.findPrincipal("tok-A")!, { to: "B", intent }).task_id;
+  // workspace_root 显式传（t-0498 后 CI linux 实咬）：无参形态走 resolveFor 的观测歧义判，
+  // createRuntime 直跑链下观测集可能出现同串双条（registerWorkspace 有去重但 known 判据按条数），
+  // POSIX runner 上炸 WORKSPACE_AMBIGUOUS——显式命中不进歧义判，三平台一致。
+  return rt.opDelegate(rt.findPrincipal("tok-A")!, { to: "B", intent, workspace_root: rt.workspaces.workspaces[0]!.root }).task_id;
 }
 
 async function fetchRaw(port: number, p: string, token?: string): Promise<{ status: number; body: string }> {

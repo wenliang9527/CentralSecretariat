@@ -31,6 +31,11 @@
   逐字节一致（汇总 91.88/96.61/88.36，per-file min lines 89.51）。
 - **kimi-watch 外置载荷盲区**：created 行 payload>512B 外置成 `payload_ref` 时判据读空＝外置单
   系统性漏报；改为 `readPayloadRef` 水合（与 server/plugin 同一越界判据）。
+- **acc-12⑤ 临时目录落仓内根修**：`mkdtempSync("bus-acc12e-")` 相对前缀按 cwd 解析，套件自
+  `server/` 跑时把临时 home 建进仓内（滚动残留 `hooks.log.1/.2` 曾连带入库）；改 `tmpRoot`
+  （os.tmpdir）＋`.gitignore` 补 `*.log.[0-9]*`／`bus-acc*/` 双栏。
+- **mut-acc75 锚门登记缺漏补齐**：test-mutation-anchors 的 SUITES 硬编码止于 tx01a，acc-75
+  变异表未进看守（本地与 OSS 树双静默）；SUITES 补登记＋导出白名单补 `mut-acc75.muts.json`。
 
 ### Changed
 

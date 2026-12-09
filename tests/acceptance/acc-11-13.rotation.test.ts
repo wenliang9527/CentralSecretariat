@@ -111,7 +111,9 @@ test("验收 12②③④：分段轮转＋台账兜底＋watermark", async () =>
 
 /** 验收 12⑤：hooks.log 并发滚动压测（3 进程同写）零丢行 */
 test("验收 12⑤：hooks.log 3 进程并发滚动零丢行", async () => {
-  const root = fs.mkdtempSync("bus-acc12e-");
+  // 绝对路径前缀（os.tmpdir()）——裸相对前缀按 cwd 解析，套件从 server/ 跑时会把临时目录
+  // 建进仓内（7bfc62b 曾把滚动残留 hooks.log.1/.2 连带提交＝开源面事故预演，12-09 实锚）
+  const root = tmpRoot("bus-acc12e-");
   const home = path.join(root, "home");
   fs.mkdirSync(home, { recursive: true });
   try {

@@ -116,7 +116,6 @@ tools/codex-wake.mjs
 tools/e2e-bridge-dryrun.mjs
 tools/eval-e2.mjs
 tools/eval-text.mjs
-tools/export-oss.mjs
 tools/f1-check-court.mjs
 tools/install-host-plugin.mjs
 tools/kimi-bus-stop-hook.mjs

@@ -1,0 +1,34 @@
+[
+  {
+    "id": "MUT-A",
+    "name": "软警告分支恒假——他会话认领提示面失明（③ 红判据）",
+    "file": "server/src/bus/ops-task.ts",
+    "from": "if (task.to_session !== undefined && sessionTag !== undefined && sessionTag !== task.to_session) {",
+    "to": "if (false as boolean) {",
+    "expect": ["③"]
+  },
+  {
+    "id": "MUT-B",
+    "name": "认领事件审计标记丢失（session_target_mismatch 不落台账）",
+    "file": "server/src/bus/ops-task.ts",
+    "from": "...(sessionTargetWarning !== undefined ? { session_target_mismatch: true } : {})",
+    "to": "",
+    "expect": ["③"]
+  },
+  {
+    "id": "MUT-C",
+    "name": "created payload to_session 回显丢失（重放恢复断源＝重放后台账读作账级单）",
+    "file": "server/src/bus/ops-delegate.ts",
+    "from": "...(args.to_session !== undefined ? { to_session: args.to_session } : {}), ttl_ms: ttlMs,",
+    "to": "ttl_ms: ttlMs,",
+    "expect": ["①"]
+  },
+  {
+    "id": "MUT-D",
+    "name": "软警告变硬拒（把 A 写成 B——软语义退化为拒单闸）",
+    "file": "server/src/bus/ops-task.ts",
+    "from": "    let sessionTargetWarning: { target_session: string; claimer_session: string } | undefined;\n    if (task.to_session !== undefined && sessionTag !== undefined && sessionTag !== task.to_session) {\n      sessionTargetWarning = { target_session: task.to_session, claimer_session: sessionTag };\n    }",
+    "to": "    if (task.to_session !== undefined && sessionTag !== undefined && sessionTag !== task.to_session) {\n      throw new BusError(\"CLAIM_SESSION_MISMATCH\", \"该单定向其他会话\", { task_id: task.task_id });\n    }\n    const sessionTargetWarning: { target_session: string; claimer_session: string } | undefined = undefined;",
+    "expect": ["③", "④"]
+  }
+]

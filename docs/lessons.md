@@ -272,3 +272,9 @@ acc-58（README:143 漏改）→smoke shell:true 四处（实五处）→.tmp �
 - **时序敏感断言要结构成立**：12⑤「三个 writer 都有保留行」在三 worker 无间歇爆发写下是**调度运气**（2 核偏斜下快 writer 整体滚出 keep:3 保留窗，CI 两代同红、本地恒绿）；worker 分 10 拍各歇 50ms——三 writer 全程同窗、末拍必落最新段，断言从运气变结构。**写并发断言先问「什么调度下它必真」。**
 - **豁免的掩蔽面比想象深**：continue-on-error 时代连「步内测试红」都被吞（12⑤ 在 ubuntu 红了两代无人知）。撤豁免后现形的红先做历史归因（旧跑同步骤日志 grep 同用例名）再动手——分清「我引入的」与「豁免掩蔽的存量」。
 - **SIGKILL 后的 rm 竞态**：总线子进程收到 SIGKILL 到真死之间仍有临终写盘（心跳/state 落盘），恰落 rmSync 扫描窗＝ENOTEMPTY。**helpers 增 rmSyncRobust（async 退避重试）——清场上限是「等死透」，不是「删一次」。**
+## §36 开源前审计批（2026-12-09 晚）——临时目录落仓内、登记面三处同批与产物入库翻烙饼
+
+- **测试临时态一律走 os.tmpdir 柵（mkdtemp 相对前缀按 cwd 解析）**：`mkdtempSync("bus-acc12e-")` 相对前缀不是相对 os.tmpdir，是相对 cwd——套件自 `server/` 跑时临时 home 静默建进仓内 `server/bus-acc12e-*/`；测试正常 finally 清掉所以平时看不见，一旦有提交碰巧落在「残留活着」的窗里（7bfc62b 连带提交 hooks.log.1/.2＝事故实锚）就进库。**helpers.tmpRoot 已是正路，新测试写临时目录必须走它；裸 mkdtempSync 调用点过一遍。** 同族防御：`.gitignore` 的 `*.log` 罩不住轮转后缀（hooks.log.1 不以 .log 结尾）——ignore 规则要想「产物的全部形态」。
+- **登记面三处同批：变异表新增＝SUITES＋导出白名单＋锚门实跑三锚齐**：mut-acc75.muts.json 当天只跑了 mut runner 证红，没有进 test-mutation-anchors 的 SUITES（止于 tx01a）也没进导出白名单——本地与 OSS 树**双静默**（锚门根本不知道这张表存在＝守卫形同虚设）。守卫类的注册面分散多处时，「新增件漏登记」不红只哑；**新表新守卫落地时逐处 grep 登记点清单，且当日跑一次锚门确认「它真的在守」。**
+- **快照仓工作树内跑 build＋git add -A＝产物入库翻烙饼**：oss-ci 树里 51 件 server/dist 构建产物被某次陈年同步收进 HEAD（此后每轮 /MIR 删工作树、HEAD 一直背着 28k 行死重）。同步流的家法「/XD server\dist 防翻烙饼」防的是**带出去**，防不了**早就在里面**——审计公共仓要查 `git ls-files` 里的产物/运行态形状，不是只看工作树净。
+- **发布正路实锤（release.yml 不随快照）**：release.yml 只活在主仓且静态锚带 skip 分支；OSS 仓实际发布＝本地 `tools/release-candidate.mjs`（读 server/package.json 单真源，tgz＋SBOM＋SHA256SUMS 三资产）→ `gh release create vX.Y.Z --target <CI 绿 SHA>`。**CHANGELOG 升段留空 Unreleased 段是锚咬的硬规矩（「Unreleased 只出现一次」）**——升段删头必红。

@@ -47,6 +47,7 @@ import {
 import { createRuntime, BusError, type Runtime } from "../../server/src/bus.js";
 import { startServer, type StartResult } from "../../server/src/http.js";
 import { mintPrincipal } from "../../server/src/deploy.js";
+import { normalizeWorkspaceRoot } from "../../server/src/workspace.js";
 import { setupAccEnv, cleanupAccEnv, tmpRoot, waitHealthyPort, killBusHome } from "../acceptance/helpers.js";
 
 const PORT_BASE = Number(process.env.BUS_TEST_PORT_BASE ?? 18900);
@@ -88,9 +89,12 @@ function mkHome(tmp: string): { home: string; ws: string; wKey: string } {
   fs.mkdirSync(ws0, { recursive: true });
   // macOS realpath 归一（0.3.0 CI 实咬）：darwin 的 $TMPDIR 在 /var/folders＝/private/var 符号链接，
   // runtime 载入时 resolveRealpathOrResolve 会归一到 /private 形态——写盘若用原 /var 字符串，
-  // 观测集两形态并存→WORKSPACE_AMBIGUOUS 假红。Windows realpathSync 无害（wKey 已 toLowerCase）。
+  // 观测集两形态并存→WORKSPACE_AMBIGUOUS 假红。Windows realpathSync 无害。
   const ws = fs.realpathSync(ws0);
-  const wKey = ws.replaceAll("\\", "/").toLowerCase();
+  // wKey 用 normalizeWorkspaceRoot 口径（server 同源）：POSIX 上手写 toLowerCase/正斜杠与
+  // registerWorkspace 的 key 口径不一致＝rt.ws.get(wKey) 拿到另一个 ctx 实例（崩溃注入挂错实例
+  // →「Missing expected exception」假红，CI r3 实咬）。
+  const wKey = normalizeWorkspaceRoot(ws).key;
   const hash = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
   const principal = (id: string) => ({
     agent_id: id,
@@ -133,7 +137,11 @@ function delegate(rt: Runtime, intent: string): string {
   // workspace_root 显式传（t-0498 后 CI linux 实咬）：无参形态走 resolveFor 的观测歧义判，
   // createRuntime 直跑链下观测集可能出现同串双条（registerWorkspace 有去重但 known 判据按条数），
   // POSIX runner 上炸 WORKSPACE_AMBIGUOUS——显式命中不进歧义判，三平台一致。
-  return rt.opDelegate(rt.findPrincipal("tok-A")!, { to: "B", intent, workspace_root: rt.workspaces.workspaces[0]!.root }).task_id;
+  return rt.opDelegate(rt.findPrincipal("tok-A")!, {
+    to: "B",
+    intent,
+    workspace_root: rt.workspaces.workspaces[0]!.root,
+  }).task_id;
 }
 
 async function fetchRaw(port: number, p: string, token?: string): Promise<{ status: number; body: string }> {

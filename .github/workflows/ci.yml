@@ -30,7 +30,12 @@ jobs:
       - name: lint（eslint，白名单过渡存量降 warn）
         run: npm run lint
       - name: format:check（prettier，基线白名单外必须过）
-        run: npm run format:check
+        run: |
+          node --version
+          npx prettier --version
+          npx prettier --check server/src/bus/types.ts || true
+          git config core.autocrlf || echo "autocrlf unset"
+          npm run format:check
       - name: test:coverage（c8 V8 coverage，四核心文件 per-file 阈值门）
         run: npm run test:coverage
         env:

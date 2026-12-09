@@ -89,6 +89,12 @@ const args = [
   // 以下均为 server cwd 相对路径（c8 与 tsx 都从 server/node_modules 解析）。
   TSX,
   "--test",
+  // 串行（12-09 CI 首跑实锚）：16 套件并行在 2 核 ubuntu runner 上把时序敏感用例卷进跨套件竞态
+  // （acc-12⑤ hooks.log 三进程滚动「三个 writer 都有保留行」红／acc-17 B1-g mkdtemp ENOTEMPTY 红
+  // ——6e208b9 豁免时代 12⑤ 同红＝存量非本轮引入）。coverage 门要决定论：串行后本地图表与并行
+  // 形态逐字节一致（覆盖面只增不减——并发跑的服务器子进程 dump 照常汇入）。
+  "--test-concurrency",
+  "1",
   ...COVERAGE_SUITES,
 ];
 

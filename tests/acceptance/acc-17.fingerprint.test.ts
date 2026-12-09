@@ -19,7 +19,7 @@ import http from "node:http";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { codeFingerprint, codeFingerprints } from "../../server/src/codefingerprint.js";
-import { connectShimProcess, startIsolatedBus, tmpRoot, type ShimClientHandle } from "./helpers.js";
+import { connectShimProcess, rmSyncRobust, startIsolatedBus, tmpRoot, type ShimClientHandle } from "./helpers.js";
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const serverDir = path.join(repoRoot, "server");
@@ -265,8 +265,9 @@ test("B1-g shim 指纹每次现算（行为）：改内容立即拦、只改 mti
     }
     if (shim) await shim.close();
     bus.stop();
-    fs.rmSync(tempServer, { recursive: true, force: true });
-    fs.rmSync(home, { recursive: true, force: true });
+    // SIGKILL 后子进程临终写盘可恰落 rm 扫描窗（12-09 CI ubuntu ENOTEMPTY 实锚）——抗竞态删
+    await rmSyncRobust(tempServer);
+    await rmSyncRobust(home);
   }
 });
 

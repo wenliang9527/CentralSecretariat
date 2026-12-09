@@ -101,6 +101,21 @@ export function tmpRoot(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+/** rmSync 抗竞态版（12-09 CI ubuntu 首跑实锚 ENOTEMPTY）：总线子进程收到 SIGKILL 到真死之间
+ *  仍可能有临终写盘（心跳/state.json 落盘）恰落 rm 扫描窗——「目录非空」一拍重试即过。
+ *  async 版（setTimeout 退避），在 test 的 async finally 里 await 使用。 */
+export async function rmSyncRobust(p: string, attempts = 6): Promise<void> {
+  for (let i = 0; ; i++) {
+    try {
+      fs.rmSync(p, { recursive: true, force: true });
+      return;
+    } catch (e) {
+      if (i >= attempts - 1) throw e;
+      await new Promise((r) => setTimeout(r, 50 * (i + 1)));
+    }
+  }
+}
+
 // ── 真 shim 测试座架（acc-11 同款手法提为共享；t-0059 §五.1「B1-f 纯文本断言零判别力」的补测基建）──
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";

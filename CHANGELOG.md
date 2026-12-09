@@ -12,9 +12,15 @@
 
 ## [Unreleased]
 
-DSH 插件批（2026-12-09 晚，旨下「dsh 插件修改优化＋检查总线错误反复」）。
+## [0.3.2] - 2026-12-09
+
+DSH 插件批（2026-12-09 晚，旨下「dsh 插件修改优化＋检查总线错误反复」；t-0501~t-0503
+检收环闭环）＋OSS 导出锁根修。
 
 ### Fixed
+
+- **OSS 导出 gitignore 锁根**：合成 `.gitignore` 的 `dist/` 未锚根会误伤随仓运行时产物
+  （zcode 面板 `panel/dist` 预构建 bundle 是刻意提交件）；锁根为 `/server/dist/`。
 
 - **指纹域统一治本「总线错误反复」**：bundled（dist 形态）总线进程 `/healthz` 曾报 **dist 产物集**
   hash，与源码态 shim 现算的 **src 集**结构性永不交汇（bundle 字节≠src 字节），叠加「同一错配

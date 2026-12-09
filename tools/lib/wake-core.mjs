@@ -174,12 +174,12 @@ export function buildCue({ agent, ws, since, seq, tasks, intentHeads }) {
     ? `用 bus_claim 认领上述定向单并按单办理（认领后立即 bus_progress 续租）；`
     : `仅处置命中本席位或自营范围的事项，`;
   return (
-    `【总线唤醒·值守器自动注入，无人触发】${agent} 有定向新事件（seq ${since}→${seq}）${tasksTxt}。固定剧本：\n` +
+    `【总线唤醒·值守器自动注入，无人触发】${agent} 有定向新事件（新事件 seq=${seq}，自上次回执 ${since} 以来的增量）${tasksTxt}。固定剧本：\n` +
     `①bus_status（显式传 workspace_root="${String(ws).replace(/\\/g, "/")}"，since=${since}）读骨架档；\n` +
     `②${todoTxt}超界只留一句 cue 待接续；\n` +
     `③一两句话收尾；\n` +
     `④收尾后另起一段，用两三句大白话向窗口读者交代：来了什么活、办了什么、结果如何（少用单号术语；说给人听的，勿写进 bus_complete）。\n` +
-    `禁止：git 提交、重启等不可逆操作。`
+    `禁止：单验收面之外的不可逆操作（如未经单验收要求的 git 提交、重启）；单验收明列的提交/操作按单办理（t-0482 批常政裁：施工类单「独立提交」是验收面，禁令不得反噬验收）。`
   );
 }
 

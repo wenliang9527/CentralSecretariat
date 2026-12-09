@@ -13,6 +13,8 @@ import { resolveNpmCli } from "../../tools/lib/npm-cli.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const serverDir = path.join(repoRoot, "server");
+// 版本锚读单真源（server/package.json）——bump 自动跟随（0.3.0 bump 漏锚课，acc-64 同批）
+const PKG_VERSION = JSON.parse(fs.readFileSync(path.join(serverDir, "package.json"), "utf8")).version as string;
 const buildScript = path.join(serverDir, "scripts", "build.mjs");
 const distDir = path.join(serverDir, "dist");
 
@@ -50,7 +52,7 @@ test("acc-70② 构建产物可运行且模板随行；dist 不进入源码指�
   const map = JSON.parse(fs.readFileSync(path.join(distDir, "bus.mjs.map"), "utf8"));
   assert.equal(map.sourcesContent, undefined, "source map 不得内嵌源码，避免导出泄露扫描误报");
   const help = execFileSync(process.execPath, [path.join(distDir, "bus.mjs"), "--help"], { encoding: "utf8" });
-  assert.match(help, /agent-bus v0.2.3/);
+  assert.match(help, new RegExp(`agent-bus v${PKG_VERSION}`));
   assert.match(help, /bus setup/);
   assert.deepEqual(codeFingerprints(serverDir), before, "dist 构建不得改变 src/bin 指纹");
 });
@@ -83,7 +85,7 @@ test("acc-70③ pack→install 后默认走 dist，隐藏 tsx 仍可运行", asy
     }
     try {
       const help = execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "--help"], { encoding: "utf8" });
-      assert.match(help, /agent-bus v0.2.3/);
+      assert.match(help, new RegExp(`agent-bus v${PKG_VERSION}`));
       const workspace = path.join(tmp, "workspace");
       fs.mkdirSync(workspace, { recursive: true });
       // TX-01③（常政「随手修」2026-12-08，指针污染六犯根源）：setup 注册面必须隔离——

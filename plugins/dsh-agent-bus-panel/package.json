@@ -11,7 +11,7 @@
   },
   "main": "src/index.js",
   "scripts": {
-    "test": "node --test test/reader.test.mjs test/derive.test.mjs test/derive-court.test.mjs test/roles.test.mjs test/seats.test.mjs test/routes.test.mjs test/client.test.mjs test/bridge.test.mjs test/pool-matrix.test.mjs test/design-tokens.test.mjs test/info-preserved.test.mjs test/manifest.test.mjs"
+    "test": "node --test test/reader.test.mjs test/derive.test.mjs test/derive-court.test.mjs test/roles.test.mjs test/seats.test.mjs test/routes.test.mjs test/client.test.mjs test/client-core-consistency.test.mjs test/bridge.test.mjs test/pool-matrix.test.mjs test/design-tokens.test.mjs test/info-preserved.test.mjs test/manifest.test.mjs"
   },
   "exports": {
     ".": "./src/index.js",
@@ -21,7 +21,8 @@
     "./roles": "./src/roles.js",
     "./snapshot": "./src/snapshot.js",
     "./routes": "./src/routes.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./client-core": "./src/client-core.js"
   },
   "files": [
     "src/",

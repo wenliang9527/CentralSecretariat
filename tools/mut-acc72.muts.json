@@ -43,7 +43,7 @@
   {
     "id": "MUT-72-5",
     "name": "ERROR_CODES 删掉 PATH_FORBIDDEN（错误码未同批入册）",
-    "file": "server/src/bus/sensitive-gate.ts",
+    "file": "server/src/bus/errors.ts",
     "from": "  \"PATH_FORBIDDEN\",\n",
     "to": "",
     "expect": [

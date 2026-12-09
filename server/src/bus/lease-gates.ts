@@ -2,7 +2,7 @@
 //
 // factory 注入纪律同 ops-skeleton.ts（细案 §三 v2）：deps 解构同名＝函数体逐字零逻辑变更。
 // deps 实测＝仅 rt（sessionOfTag 经 duty.js import）。
-import { BusError } from "../bus.js";
+import { BusError } from "./errors.js";
 import type { Runtime, WorkspaceCtx } from "../bus.js";
 import type { Principal, Task } from "../store.js";
 import { sessionOfTag } from "./duty.js";

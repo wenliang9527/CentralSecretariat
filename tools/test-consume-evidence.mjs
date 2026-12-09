@@ -13,24 +13,9 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = fs.readFileSync(path.join(ROOT, "tools", "bus-watch.mjs"), "utf8");
 
-// 从源码抽函数体（import bus-watch.mjs 会跑 main——直抽源码 eval 纯函数段，同 test-bridge-dedup 复刻法）
-function fnSrc(name) {
-  const i = SRC.indexOf(`function ${name}(`);
-  assert.ok(i >= 0, `源码含 function ${name}`);
-  const end = SRC.indexOf("\n}", i);
-  assert.ok(end > i, `function ${name} 体完整`);
-  return SRC.slice(i, end + 2);
-}
-function constSrc(name) {
-  const i = SRC.indexOf(`const ${name} =`);
-  assert.ok(i >= 0, `源码含 const ${name}`);
-  const end = SRC.indexOf(";", i);
-  return SRC.slice(i, end + 1);
-}
-const mod = new Function(
-  `${fnSrc("extractQueueSeq")}\n${fnSrc("backlogBySeq")}\n${fnSrc("judgeConsumptionStall")}\n${constSrc("STALL_MIN_BACKLOG")}\n${constSrc("STALL_MIN_AGE_MS")}\nreturn { extractQueueSeq, backlogBySeq, judgeConsumptionStall, STALL_MIN_BACKLOG, STALL_MIN_AGE_MS };`,
-)();
-const { extractQueueSeq, backlogBySeq, judgeConsumptionStall } = mod;
+// QX-03 拆分（t-0484）：纯函数出册 tools/lib/bus-watch-pure.mjs——直 import（extract 法退役：
+// 「读全文抽函数体 eval」签名漂移要靠运行时报错才知道，直 import 加载期即咬）。
+import { extractQueueSeq, backlogBySeq, judgeConsumptionStall } from "./lib/bus-watch-pure.mjs";
 
 const H = 3_600_000;
 const NOW = 1_800_000_000_000;

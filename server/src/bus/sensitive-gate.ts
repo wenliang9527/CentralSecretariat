@@ -1,37 +1,8 @@
-// 敏感门＋错误码＋BusError——B 级拆分 B1 顶层纯件（2026-11-28，拟案 v2 §1.4）
-// 迁自 bus.ts 顶层（零闭包依赖）；对外符号经 bus.ts re-export，import 面零变化。
+// 敏感门＋敏感词表（B 级拆分 B1 顶层纯件，2026-11-28，拟案 v2 §1.4；QX-03① 再拆：错误码＋BusError
+// 出册 bus/errors.ts，t-0484——本件 re-export 保 API，chain/duty/verdict 的 import 面零变化）。
 
-// ---------------------------------------------------------------------------
-// 错误码（§3.7）
-// ---------------------------------------------------------------------------
-
-export const ERROR_CODES = [
-  "UNAUTHENTICATED",
-  "UNKNOWN_AGENT",
-  "UNKNOWN_SESSION",
-  "TASK_NOT_FOUND",
-  "TASK_NOT_CLAIMABLE",
-  "TASK_TERMINAL",
-  "NOT_DELEGATOR",
-  "NOT_LEASE_OWNER",
-  "LEASE_LOST",
-  "LEASE_SESSION_MISMATCH",
-  "CLAIM_SESSION_MISMATCH",
-  "DUTY_CONCURRENT_WRITE",
-  "WORKSPACE_AMBIGUOUS",
-  "WORKSPACE_FORBIDDEN",
-  "HOP_LIMIT_EXCEEDED",
-  "DELEGATION_LIMIT_EXCEEDED",
-  "VALIDATION_ERROR",
-  "SENSITIVE_GATE",
-  // SX-01（Phase 2 线 A①／方案卷 §五.5）：路径约束两码——与 path-guard 同批加入。
-  // PATH_FORBIDDEN＝越出调用方工作区边界（.. 逃逸／绝对路径／symlink 逃逸）；
-  // NOT_A_FILE＝路径不是普通文件（目录／设备冒充，或不存在）。
-  // 报错一律只回字段名，不回显宿主绝对路径（不把目录结构借错误文案喂给调用方）。
-  "PATH_FORBIDDEN",
-  "NOT_A_FILE",
-] as const;
-export type ErrorCode = (typeof ERROR_CODES)[number];
+// 错误码＋BusError 出册 bus/errors.ts（QX-03① 拆分，t-0484）——此处 re-export 保 API。
+export { ERROR_CODES, type ErrorCode, BusError } from "./errors.js";
 
 // 敏感门词表（v3·御史 t-0302 §五产出；t-0304 检 P2-5 词边界；t-0305 复审导出＝acc-50 双向对账）。
 // 与 server/templates/skill-body.md「敏感门」节同源——acc-50⑤ 双向机器对账守恒，两边口径改动
@@ -80,15 +51,4 @@ export function imperialApprovalOf(text: string): boolean {
 export function sensitiveGateHitOf(scanText: string, exemptIntent?: string): string | undefined {
   if (exemptIntent !== undefined && imperialApprovalOf(exemptIntent)) return undefined;
   return sensitiveHitOf(scanText);
-}
-
-export class BusError extends Error {
-  constructor(
-    public readonly code: ErrorCode,
-    message: string,
-    public readonly details: Record<string, unknown> = {},
-  ) {
-    super(message);
-    this.name = "BusError";
-  }
 }

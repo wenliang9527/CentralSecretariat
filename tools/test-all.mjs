@@ -1,6 +1,6 @@
 // test-all.mjs — 一键测试矩阵（#2）
 //
-// 顺序跑全部 26 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--profile full|quick] [--skip-sentinel] [--fail-fast] [--platform all|windows|linux|darwin]
+// 顺序跑全部 29 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--profile full|quick] [--skip-sentinel] [--fail-fast] [--platform all|windows|linux|darwin]
 // --profile quick 固定四件：typecheck／facade／doc-anchors／smoke --skip-install；不替代全矩阵。
 // 默认 Windows 跑全套，Linux/macOS 跑各自 POSIX 安全子集；显式 --platform all 可强制全套。
 // --platform linux/darwin 只替换 server 套件；套件注册表仍是同一份，CI 不手抄清单。
@@ -107,6 +107,20 @@ const SUITES = [
   { name: "facade-consistency（门面数字一致性锚）", cwd: ".", cmd: "node", args: ["--test", "tools/test-facade-consistency.mjs"] },
   { name: "release-candidate（发布候选 SBOM／校验和）", cwd: ".", cmd: "node", args: ["--test", "tools/test-release-candidate.mjs"] },
   { name: "release-workflow（发布 workflow 静态锚）", cwd: ".", cmd: "node", args: ["--test", "tools/test-release-workflow.mjs"] },
+  // TX-01A 故障注入回归（Phase 3 线 A①，方案卷 §六·TX-01A 原文验收门）：Phase 1 那六次审查期
+  // 临时复现脚本在审查结束后就没了——脚本不进矩阵，下一个人改回旧写法时没有任何东西会红。本行把
+  // 六 P1 场景（HX-01/02/03/04/06＋RLY-03）＋SX-03×HX-01 联合锚固化成正式门，独立成卷可单跑：
+  //   cd server && node node_modules/tsx/dist/cli.mjs --test ../tests/injection/tx-01a.fault-injection.test.ts
+  // 失败用例自带「最小复现命令」提示（--test-name-pattern）。⚠ HX-04 崩点三现挂 todo（施工期实测
+  // 揪出 HX-04 未闭合该窗，已作 P1 上报）——todo 计 pass 但汇总里可见，修好后摘掉 todo 即转真绿。
+  { name: "tx-01a（故障注入回归·六 P1 场景）", cwd: "server", cmd: "node", args: ["node_modules/tsx/dist/cli.mjs", "--test", "../tests/injection/tx-01a.fault-injection.test.ts"] },
+  // base.ts 原语微测（QX-02 覆盖率提额附带件 t-0480）：叶模块纯函数直测 15 例，同时注册
+  // test-coverage.mjs COVERAGE_SUITES 首位（c8 per-file 数字是 THRESHOLDS 提额的实证面）。
+  //   cd server && node node_modules/tsx/dist/cli.mjs --test tests/unit/base-primitives.test.ts
+  { name: "base-primitives（store/base.ts 原语微测）", cwd: "server", cmd: "node", args: ["node_modules/tsx/dist/cli.mjs", "--test", "tests/unit/base-primitives.test.ts"] },
+  // sensitive-gate 微测（coverage 门回血件：funcs/branches 短板面——首期档 65/70 原已破无人发现，
+  // coverage job 不在批验收面的流程缺口如实留痕）。
+  { name: "sensitive-gate（敏感门判定语义微测）", cwd: "server", cmd: "node", args: ["node_modules/tsx/dist/cli.mjs", "--test", "tests/unit/sensitive-gate.test.ts"] },
 ];
 
 const quickSuite = (prefix) => SUITES.find((s) => s.name.startsWith(prefix));

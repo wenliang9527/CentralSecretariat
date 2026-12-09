@@ -15,7 +15,7 @@
 //    （回滚面——方案卷 §五「guard 可配置为 warn 模式观察，再切 enforce」）。
 import fs from "node:fs";
 import path from "node:path";
-import { BusError } from "../bus.js";
+import { BusError } from "./errors.js";
 
 /** 归一成绝对路径（不触碰盘）：去尾分隔符、解析 `.`/`..`、Windows 盘符统一。
  *  **不**在此做根边界判定——判定要拿真实路径（见 resolveRealpathOrResolve）。 */

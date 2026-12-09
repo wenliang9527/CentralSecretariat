@@ -4,9 +4,18 @@
 // deps 逐函数实测：rt/nowFn（emit）；st.crashAfterEvent（finishTerminal F-A11-1 崩溃注入）；
 // spawnChainLink（finishTerminal 接续代建——步 4 已迁 ops-delegate，deps 注入解真双向依赖）；
 // rt（applyEventToTasks 重放重建）。last_active_ms 挂刷（失位闸个体源，acc-54④）随 emit 逐字保留。
-import { BusError } from "../bus.js";
+import { BusError } from "./errors.js";
 import type { Runtime, WorkspaceCtx } from "../bus.js";
-import type { BusEvent, EventKind, ChainInfo, ChainVia, Principal, Task, TerminalStatus, VerdictFinding } from "../store.js";
+import type {
+  BusEvent,
+  EventKind,
+  ChainInfo,
+  ChainVia,
+  Principal,
+  Task,
+  TerminalStatus,
+  VerdictFinding,
+} from "../store.js";
 import { SCHEMA_VERSION, DEFAULTS } from "../store.js";
 import { sessionOfTag } from "./duty.js";
 import { isTerminal } from "./util.js";
@@ -19,14 +28,34 @@ export interface EventsDeps {
   rt: Runtime;
   nowFn: () => number;
   st: { crashAfterEvent?: boolean };
-  spawnChainLink: (ctx: WorkspaceCtx, source: Task, next: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] }, agent: Principal, sessionTag?: string) => Task | null;
+  spawnChainLink: (
+    ctx: WorkspaceCtx,
+    source: Task,
+    next: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] },
+    agent: Principal,
+    sessionTag?: string,
+  ) => Task | null;
 }
 
 export function wireEvents(deps: EventsDeps) {
   const { rt, nowFn, st, spawnChainLink } = deps;
   function emit(
     ctx: WorkspaceCtx,
-    partial: { kind: EventKind; agent_id: string; ide?: string; model?: string; run_id?: string; task_id?: string; session_tag?: string; session_id?: string; chain_owner?: string; chain_via?: ChainVia; chain?: ChainInfo; lease_notice?: boolean; payload?: Record<string, unknown> },
+    partial: {
+      kind: EventKind;
+      agent_id: string;
+      ide?: string;
+      model?: string;
+      run_id?: string;
+      task_id?: string;
+      session_tag?: string;
+      session_id?: string;
+      chain_owner?: string;
+      chain_via?: ChainVia;
+      chain?: ChainInfo;
+      lease_notice?: boolean;
+      payload?: Record<string, unknown>;
+    },
   ): BusEvent {
     const seq = rt.seq.next();
     const ev: BusEvent = {
@@ -78,7 +107,15 @@ export function wireEvents(deps: EventsDeps) {
    *  返回值（orca A 吸收小件甲，2026-11-26 御裁「按推荐办」）：chainNext 代建结果——undefined＝本单无 next；
    *  Task＝代建/幂等命中的接续单（opComplete 透出 next_task 回给完成方——此前返回值被丢弃，
    *  完成方「不知道系统替我建了哪张单」＝建单返回值旧缺口，t-0200 修）；null＝建单失败（已留 reconcileWarnings）。 */
-  function finishTerminal(ctx: WorkspaceCtx, task: Task, terminal: TerminalStatus, payload: Record<string, unknown>, agent: Principal, sessionTag?: string, chainNext?: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] }): Task | null | undefined {
+  function finishTerminal(
+    ctx: WorkspaceCtx,
+    task: Task,
+    terminal: TerminalStatus,
+    payload: Record<string, unknown>,
+    agent: Principal,
+    sessionTag?: string,
+    chainNext?: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] },
+  ): Task | null | undefined {
     const kind: EventKind = `task.${terminal}` as EventKind;
     // P-s3-a（2026-11-23 立项实现）：终态三事件（completed/failed/cancelled）随行 session_id 真据——
     // session_tag → sessionOfTag 反查（duty/pool 占用）；未解析＝不写字段（旧行逐字节兼容）。
@@ -88,12 +125,20 @@ export function wireEvents(deps: EventsDeps) {
       agent_id: task.lease_owner ?? agent.agent_id,
       task_id: task.task_id,
       ...(sessionTag !== undefined ? { session_tag: sessionTag } : {}),
-      ...(sessionTag !== undefined ? (() => { const sid = sessionOfTag(rt, sessionTag, ctx.key, agent.agent_id); return sid ? { session_id: sid } : {}; })() : {}),
+      ...(sessionTag !== undefined
+        ? (() => {
+            const sid = sessionOfTag(rt, sessionTag, ctx.key, agent.agent_id);
+            return sid ? { session_id: sid } : {};
+          })()
+        : {}),
       payload: { delegator: task.delegator, delegatee: task.delegatee, ...payload },
     });
     if (st.crashAfterEvent) {
       // F-A11-1 崩溃注入：事件已落、台账未落
-      throw new BusError("VALIDATION_ERROR", "__CRASH_INJECTED__", { point: "after-event-before-ledger", seq: ev.seq });
+      throw new BusError("VALIDATION_ERROR", "__CRASH_INJECTED__", {
+        point: "after-event-before-ledger",
+        seq: ev.seq,
+      });
     }
     const row = eventToLedgerRow(ev, task);
     if (row) ctx.ledger.append(row);
@@ -111,13 +156,18 @@ export function wireEvents(deps: EventsDeps) {
       } catch (e) {
         // 终态已落、不可回滚；建单失败必须留痕（静默断链是最坏方向——链主以为还在跑）
         const msg = e instanceof Error ? e.message : String(e);
-        rt.reconcileWarnings.push(`[${ctx.key}] 链单代建失败（源单 ${task.task_id}，next=${chainNext.kind}）：${msg}——链在此断开，请以 bus_delegate 手工接续`);
+        rt.reconcileWarnings.push(
+          `[${ctx.key}] 链单代建失败（源单 ${task.task_id}，next=${chainNext.kind}）：${msg}——链在此断开，请以 bus_delegate 手工接续`,
+        );
         return null;
       }
     }
     return undefined;
   }
   function applyEventToTasks(ctx: WorkspaceCtx, ev: BusEvent): void {
+    // QX-01⑤：任务表代次 +1——bus_status 的 pending 计数缓存以它为失效键。
+    // 放在入口（任何 task.* 事件都会改变状态集合），比逐分支埋点少漏。
+    ctx.tasksRev = (ctx.tasksRev ?? 0) + 1;
     const payload = (ev.payload ?? {}) as Record<string, unknown>;
     switch (ev.kind) {
       case "task.created": {
@@ -147,26 +197,42 @@ export function wireEvents(deps: EventsDeps) {
           // 项目本位 v1.1 批④：重放重建与 opDelegate 字面量同字段（emit 同步触发本函数——
           // 漏恢复会让字段在 set 后立刻被无字段版覆盖，P3-b/c 豁免失效）
           ...(payload.cross_project === true ? { cross_project: true } : {}),
-          ...(payload.review_tier !== undefined ? { review_tier: payload.review_tier as Task["review_tier"] } : {}),
+          ...(payload.review_tier !== undefined
+            ? { review_tier: payload.review_tier as Task["review_tier"] }
+            : {}),
           // 批 0：重放恢复（emit 同步触发本函数，漏恢复会让字段在 set 后立刻被无字段版覆盖——
           // 与 cross_project/review_tier 同款纪律，见上方注释）
           ...(payload.verdict_required === true ? { verdict_required: true } : {}),
           // 批 1（v4 §3.3.2/⑳）：链字段重放恢复——**顶层优先、payload 兜底**（payload 会外置，
           // 外置文件缺失时顶层仍可读；delegator 取顶层 chain_owner，旧行无此键照旧取 ev.agent_id）。
-          ...(ev.chain !== undefined ? { chain: ev.chain } : payload.chain !== undefined ? { chain: payload.chain as Task["chain"] } : {}),
-          ...(ev.chain_via !== undefined ? { chain_via: ev.chain_via } : payload.chain_via !== undefined ? { chain_via: payload.chain_via as Task["chain_via"] } : {}),
+          ...(ev.chain !== undefined
+            ? { chain: ev.chain }
+            : payload.chain !== undefined
+              ? { chain: payload.chain as Task["chain"] }
+              : {}),
+          ...(ev.chain_via !== undefined
+            ? { chain_via: ev.chain_via }
+            : payload.chain_via !== undefined
+              ? { chain_via: payload.chain_via as Task["chain_via"] }
+              : {}),
           ...(payload.chain_stalled === true ? { chain_stalled: true } : {}),
           ...(payload.nudge === true ? { nudge: true } : {}), // 批 1b：催办单重放恢复（nudge 单 delegator=system，不占 owner 语义）
           // #2 断租通知分账标记（左相 t-0391 P1-1 绑定件）：顶层优先、payload 兜底（payload 会外置）——
           // 恢复缺失＝重启后通知单与催办单不可区分，①c 分账过滤（lease_notice !== true）失效。
-          ...(ev.lease_notice === true ? { lease_notice: true } : payload.lease_notice === true ? { lease_notice: true } : {}),
+          ...(ev.lease_notice === true
+            ? { lease_notice: true }
+            : payload.lease_notice === true
+              ? { lease_notice: true }
+              : {}),
           // 修红单 t-0205（P2-3）：催办计时基＝建单时刻——emit 同步触发本函数会以无字段版覆盖 live
           // 字面量，本字段必须在重建面写回（同 to_sid/verdict_required 纪律），否则 live/重放双双丢失。
           nudge_clock_at: Date.parse(ev.ts),
           schema_version: SCHEMA_VERSION,
         };
         // 链单 delegator 真据（§3.3.2）：顶层 chain_owner 优先 → payload.owner 兜底 → 行 agent_id（旧行）。
-        const evOwner = ev.chain_owner ?? (typeof payload.chain_owner === "string" ? (payload.chain_owner as string) : undefined);
+        const evOwner =
+          ev.chain_owner ??
+          (typeof payload.chain_owner === "string" ? (payload.chain_owner as string) : undefined);
         if (evOwner !== undefined && evOwner !== "") task.delegator = evOwner;
         ctx.tasks.set(task.task_id, task);
         break;
@@ -224,7 +290,8 @@ export function wireEvents(deps: EventsDeps) {
         t.last_activity_ms = Date.parse(ev.ts);
         // 修红单 t-0205（P1-2）：原持有会话抄存真据——旧事件无键＝守卫式不写（宁缺毋错，旧单退化为
         // holder_sid 残值/owner_sid 兜底）。
-        if (typeof payload.last_holder_sid === "string" && payload.last_holder_sid !== "") t.last_holder_sid = payload.last_holder_sid;
+        if (typeof payload.last_holder_sid === "string" && payload.last_holder_sid !== "")
+          t.last_holder_sid = payload.last_holder_sid;
         t.nudge_clock_at = Date.parse(ev.ts); // 修红单 t-0205（P2-3）：断租转 ready＝催办计时基重开
         break;
       }
@@ -235,7 +302,8 @@ export function wireEvents(deps: EventsDeps) {
         const t = ctx.tasks.get(ev.task_id!);
         if (!t) break;
         t.status = ev.kind.slice(5) as Task["status"];
-        if (ev.kind === "task.completed" && payload.result_ref !== undefined) t.result_ref = payload.result_ref as string;
+        if (ev.kind === "task.completed" && payload.result_ref !== undefined)
+          t.result_ref = payload.result_ref as string;
         t.lease_owner = undefined;
         t.lease_expires = undefined;
         t.holder_session = undefined;
@@ -250,7 +318,8 @@ export function wireEvents(deps: EventsDeps) {
         if (payload.to_sid === null) delete t.to_sid;
         else if (typeof payload.to_sid === "string") t.to_sid = payload.to_sid;
         if (typeof payload.to === "string" && payload.to !== "") t.delegatee = payload.to;
-        if (t.chain !== undefined && typeof payload.stage === "number") t.chain = { ...t.chain, stage: payload.stage };
+        if (t.chain !== undefined && typeof payload.stage === "number")
+          t.chain = { ...t.chain, stage: payload.stage };
         if (payload.chain_stalled === true) t.chain_stalled = true;
         t.last_activity_ms = Date.parse(ev.ts);
         break;

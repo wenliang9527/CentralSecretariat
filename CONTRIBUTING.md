@@ -58,7 +58,7 @@
 一键全矩阵（含哨兵前置清障）：
 
 ```
-node tools/test-all.mjs          # 26 套件矩阵顺序跑；Windows 全套，非 Windows 默认 POSIX profile（含 tsc）
+node tools/test-all.mjs          # 29 套件矩阵顺序跑；Windows 全套，非 Windows 默认 POSIX profile（含 tsc）
 node tools/test-all.mjs --fail-fast   # 首败即停
 ```
 

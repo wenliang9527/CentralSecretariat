@@ -11,6 +11,7 @@
 | `scan-deadlinks.mjs` | 文档死链扫描；根目录 `npm run docs:check` 调它 |
 | `test-snapshot-links.mjs` | 快照独立相对链接门 |
 | `bench-dx.mjs` | 首次开发者体验基准；默认 dist，`--source` 强制源码，`--check` 验预算 |
+| `bench-scale.mjs` | **规模基准（手动门）**：合成 N 万事件台账量 startup／RSS／bus_status p95；`--check` 按方案卷 §六·QX-01 三阈值判红绿（startup≤500ms／RSS≤150MB／p95≤30ms）。**不进 quick profile**（10 万事件一轮约 1 分钟，进 CI 会膨胀分钟数），改动启动/重放/热路径后手跑 |
 | `verify-dx.mjs` | DX 专项验证入口 |
 | `install-host-plugin.mjs` | DSH／zcode 插件安装向导；默认 dry-run |
 | `release-candidate.mjs` | 生成发布候选包、SPDX SBOM 与 SHA256 校验和；不执行发布 |

@@ -12,6 +12,29 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
+Phase 3 工程化批（五单交叉施工×交叉复核×右相终核，链 6554593→e2d73c7）＋御批两件（24875aa）。
+
+### Added
+
+- **TX-01A 故障注入回归门**（六 P1 场景）：15 例人造故障演习（权限 403/400/401 三级分离、端口占用、进程硬杀后状态零丢失、负载损坏拒建不静默错建）＋ HX-04 崩点三回归哨 ＋ 段元数据双向锚（⑧-a 真缺口必报／⑧-b 健康盘面不误报）＋ 水位守卫哨（⑧-c：水位前 created 不得覆盖快照已持有的 claimed 任务，删守卫必红）。卷 `tests/injection/tx-01a.fault-injection.test.ts`，18 例全绿。
+- **QX-02 工程门**：eslint9（20 核心规则）＋ prettier 增量门（`--list-different`＋NO_COLOR＋行尾路径提取三防，行为锚纯函数导出）＋ c8 coverage 门（THRESHOLDS 75/78/71，per-file 四核心文件）——CI 独立 job `lint-format-coverage`。微测面：base.ts 原语 15 例＋sensitive-gate 判定语义 11 例（`server/tests/unit/`）。
+- **QX-01 规模基准手动门**：`tools/bench-scale.mjs`（10 万事件合成台账＋冷/热启动计时＋RSS 采样＋bus_status p95；登记 tools/README，不进 quick profile 防 CI 分钟膨胀）。
+- **会话级定向方案卷**（候旨未执行）：拟案-会话级定向-v1.md（内部过程卷，不随开源快照）。
+
+### Changed
+
+- **QX-01 性能（终棒）**：启动重放流式化（`readJsonlStream` 按块读按行切，消 readJsonl 三副本峰值页）＋ covered_seq 增量重放（只跳任务态应用不裁 recovered，recovered 三消费者各看全窗）＋ 段元数据门（event_count/max_seq/sha256 封段即写，启动免全扫）＋ bus_status 热路径（事件窗倒序扫＋since 早停＋countPending 代次缓存）。**实测：startup 1818→461ms／RSS 250→143MB／p95 26.1→14.9ms**（bench 5 轮取中位口径）。
+- **QX-03 模块治理**：bus.ts 1259→786 行 ≤800——BusError＋错误码出册 `bus/errors.ts`（叶子真源环断）、类型域出册 `bus/types.ts`；bus-watch 拆纯函数/游标两层（1432→1298）；panel 判据层出册 `client-core.js`＋一致性三锚（视图层拆分受宿主单 bundle 限界，挂账候案）；import-graph 扩零环 DFS＋分层禁令两锚。
+- **HX-04 崩点修复**：SnapshotStore 加 covered_seq 水位，replay 面统一「索引段×水位」判据——快照写后强制快照未落盘的崩窗曾丢 49/50 任务态，修后丢 0；旧快照缺字段退化为安全侧全量重放；recoveredFiles 冗余旁路删除。十发变异全 RED。
+- **coverage 阈值提额 70/65/70→75/78/71**（t-0480 提额路径兑现）：base.ts／sensitive-gate 微测补齐＋tx-01a 入组合——首期档在 Phase 3 重构后已暗破（coverage 不在批验收面），本次回血真绿后提额；方案卷 80/80/70 的 lines 80 候旨另案（tsx/c8 双模块实例覆盖合并丢失待清）。
+- **p95 采样口径**：bench/`--check` 背靠背 5 轮取中位＋轮间 5 秒隔离（单轮 30 样本第 29 名对 GC 尖峰敏感——单轮见红不算 RED）。
+
+### Fixed
+
+- 敏感门微测补齐（funcs 60→100 判定语义面）；`bus-watch-pure.mjs` prettier 存量收口（b7cc037 白名单漏登）；procMetrics powershell env 缺失（`%SystemDrive%` 字面量目录根因）。
+
 ## [0.2.3] - 2026-12-08
 
 Phase 2 可靠性批（两线四件交叉施工×交叉复核，详见 tag 同步的提交链 3a32bd2→292168a）。

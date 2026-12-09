@@ -3,7 +3,7 @@
 // factory 注入纪律同 ops-skeleton.ts（细案 §三 v2）：deps 解构同名＝函数体逐字零逻辑变更。
 // deps 按逐函数闭包引用实核定：rt/nowFn/ix（emit 经舱口）/resolveAndObserve/buildSK（骨架档随附，
 // wire 序＝skeletonOps 之后）。
-import { BusError } from "../bus.js";
+import { BusError } from "./errors.js";
 import fs from "node:fs";
 import type {
   CheckinArgs,

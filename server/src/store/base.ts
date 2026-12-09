@@ -73,7 +73,11 @@ export const DEFAULTS = {
 } as const;
 
 /** 外置 payload 的 GC 年龄判据：GC 与 doctor 共用同一 mtime 口径。 */
-export function isPayloadGcExpiredByMtime(mtimeMs: unknown, now = Date.now(), maxAgeMs = DEFAULTS.payloadGcAgeMs): boolean {
+export function isPayloadGcExpiredByMtime(
+  mtimeMs: unknown,
+  now = Date.now(),
+  maxAgeMs = DEFAULTS.payloadGcAgeMs,
+): boolean {
   return typeof mtimeMs === "number" && Number.isFinite(mtimeMs) && now - mtimeMs > maxAgeMs;
 }
 
@@ -164,11 +168,76 @@ export function readJsonl<T>(file: string, opts?: { gzip?: boolean }): JsonlRead
   return out;
 }
 
+/**
+ * 流式逐行读（QX-01 子项①）：不把整个文件读成一个大字符串再 split，而是按块读、按行切。
+ *
+ * 为什么这能降 RSS：`readFileSync(...).toString("utf8")` + `split("\n")` 会同时持有
+ * ①整段 Buffer ②整段字符串 ③行数组（每行一个 JS 字符串）——三份全量副本，10 万行 26MB 台账
+ * 实测堆占用远超文件本身。流式版只持有一块（chunk）+ 一行残片，行对象解析完即交回调，
+ * 峰值 ≈ 块大小 + 最长行，与文件总量无关。
+ *
+ * 语义与 readJsonl 逐字对齐（这是替换而非重写，判据必须一致）：
+ *   · 末尾无换行的残行＝truncatedTail，丢弃；中途坏行＝truncatedTail=true 并跳过。
+ *   · 空行跳过。返回 rows（也支持 onRow 逐行回调，供不想攒 big array 的调用方）。
+ */
+export function readJsonlStream<T>(
+  file: string,
+  opts: { chunkSize?: number; onRow?: (row: T) => void; preFilter?: string } = {},
+): JsonlReadResult<T> {
+  const out: JsonlReadResult<T> = { rows: [], truncatedTail: false };
+  const chunkSize = opts.chunkSize ?? 1 << 20; // 1MB/块
+  let fd: number;
+  try {
+    fd = fs.openSync(file, "r");
+  } catch {
+    return out; // 文件不存在 = 空（同 readJsonl）
+  }
+  const buf = Buffer.allocUnsafe(chunkSize);
+  let carry = ""; // 上一块末尾的不完整行
+  // preFilter（QX-01③ 配套）：调用方只关心某类行时，先用**行级 substring 预筛**再 parse。
+  // 判据是「真实行一定含该子串」的**超集**——错放的行仍会被 onRow 里的 kind 判定拒掉，
+  // 所以只可能少花 parse 的钱，不可能改变结果集。代价：被预筛掉的行不参与坏行检测
+  // （truncatedTail），故只给不消费 truncatedTail 的调用方用。
+  const picky = opts.preFilter !== undefined && opts.preFilter !== "";
+  const emit = (line: string): void => {
+    if (line === "") return;
+    if (picky && !line.includes(opts.preFilter!)) return;
+    try {
+      const row = JSON.parse(line) as T;
+      if (opts.onRow) opts.onRow(row);
+      else out.rows.push(row);
+    } catch {
+      out.truncatedTail = true; // 中途损坏行：跳过并标记（同 readJsonl）
+    }
+  };
+  try {
+    for (;;) {
+      const n = fs.readSync(fd, buf, 0, chunkSize, null);
+      if (n <= 0) break;
+      const text = carry + buf.toString("utf8", 0, n);
+      const lines = text.split("\n");
+      // 最后一段可能不完整（本块未以换行结尾）——留作下一块的 carry
+      carry = lines.pop() ?? "";
+      for (const line of lines) emit(line);
+    }
+    // 收尾：文件以换行结尾时 carry 为空（正常）；否则是残行＝truncatedTail
+    if (carry !== "") {
+      out.truncatedTail = true;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return out;
+}
+
 /** 分批让出可观测面（t-0476 三检 P1 终稿＝左相方案 3）：每真实触发一次让出调一次 onYield——
  *  生产调用不传＝零开销；验收锚传计数器，直接测「让出发生了多少次」（此前 yield 总计数/maxGap
  *  两版行为锚均被 await gunzip 期间的事件循环边角噪声淹没——BATCH 调大到永不触发，探针计数
  *  照样上万／maxGap 反而更小，MUT-74-B2 两版全 GREEN 假绿，左相三检与右相实测双实锚）。 */
-export async function readJsonlGz<T>(file: string, opts?: { onYield?: () => void }): Promise<JsonlReadResult<T>> {
+export async function readJsonlGz<T>(
+  file: string,
+  opts?: { onYield?: () => void },
+): Promise<JsonlReadResult<T>> {
   const out: JsonlReadResult<T> = { rows: [], truncatedTail: false };
   let raw: Buffer;
   try {

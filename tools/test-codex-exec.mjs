@@ -1,5 +1,5 @@
 // test-codex-exec.mjs — codex exec 备胎纯函数回归（t-0354，常政 11-29 御裁「2 准实施」；挂矩阵）。
-// 先例 test-mimo-exec.mjs extract 法：源码单真源抽纯函数 eval（签名漂移即红）＋源码面结构性锚。
+// QX-03 拆分（t-0484）：纯函数直 import tools/lib/bus-watch-pure.mjs（extract 法退役）。
 // 咬住四面：buildCodexExecCmdline 两形态参数数组（resume 无 -s/-C 实锚差／新会话带 -s workspace-write
 // ＋-C）／parseCodexExecOut 终态判定（turn.completed＋thread_id 抽取）／触发判据（fallback 函数在位）
 // ／禁集（shell:true、execSync——t-0340 三席同款纪律防回归）。
@@ -11,18 +11,13 @@ import { fileURLToPath } from "node:url";
 
 const BUS_WATCH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "bus-watch.mjs");
 const src = readFileSync(BUS_WATCH, "utf8");
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."); // 与 bus-watch.mjs:80 同算
+// QX-03 拆分（t-0484）：纯函数出册 tools/lib/bus-watch-pure.mjs——直 import（extract 法退役）。
+// buildCodexExecCmdline 的 fallbackDir 形参＝原闭包 REPO（纯函数层零仓库路径耦合），实参传 REPO。
 
-function extract(name) {
-  const m = src.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`));
-  if (!m) throw new Error(`bus-watch.mjs 里找不到 function ${name}——签名漂移？`);
-  return m[0];
-}
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."); // 与 bus-watch.mjs:62 同算
-const factory = new Function("REPO", `${extract("buildCodexExecCmdline")}\n${extract("parseCodexExecOut")}\nreturn { buildCodexExecCmdline, parseCodexExecOut };`);
-const { buildCodexExecCmdline, parseCodexExecOut } = factory(REPO);
 
 test("buildCodexExecCmdline·resume 形态：exec resume <thread> ＋--json/-o，**无 -s/-C**（0.168.0 resume 选项面实锚）", () => {
-  const args = buildCodexExecCmdline("node.exe", "01a2263a-8283-7b42-84dd-665266e9e4ce", "C:/hs/codex-exec-t.last.txt", "D:/ws", "cue text");
+  const args = BUILD_CODEX("node.exe", "01a2263a-8283-7b42-84dd-665266e9e4ce", "C:/hs/codex-exec-t.last.txt", "D:/ws", "cue text");
   assert.ok(Array.isArray(args), "须返回参数数组（非单串）——参数数组纪律同 mimo 先例");
   assert.deepEqual(args.slice(0, 4), ["node.exe", "exec", "resume", "01a2263a-8283-7b42-84dd-665266e9e4ce"]);
   assert.equal(args.indexOf("-s"), -1, "resume 形态禁 -s（子命令无此选项，硬传即参数错——实考据锚）");
@@ -35,7 +30,7 @@ test("buildCodexExecCmdline·resume 形态：exec resume <thread> ＋--json/-o�
 });
 
 test("buildCodexExecCmdline·新会话形态：exec ＋-s workspace-write ＋-C 锚工作区（执行面收紧）", () => {
-  const args = buildCodexExecCmdline("node.exe", null, "C:/hs/codex-exec-new.last.txt", "<工作区根>/x", "cue text");
+  const args = BUILD_CODEX("node.exe", null, "C:/hs/codex-exec-new.last.txt", "<工作区根>/x", "cue text");
   assert.deepEqual(args.slice(0, 2), ["node.exe", "exec"]);
   assert.deepEqual(args.slice(2, 4), ["-s", "workspace-write"], "新会话形态带 -s workspace-write（沙箱收紧，无头态不 bypass）");
   assert.deepEqual(args.slice(4, 6), ["-C", "<工作区根>/x"]);
@@ -48,7 +43,7 @@ test("buildCodexExecCmdline·新会话形态：exec ＋-s workspace-write ＋-C 
 test("buildCodexExecCmdline·新会话 wsDir=null（SEATS codex 行现役形态）：-C 兜 REPO 非 null（右相 t-0354 检 P1 代修锚）", () => {
   // 病根实锚：Windows spawn 把 null 转字面量 "null"（echo 实锚 `A -C null B`）→ codex -C null 目录
   // 不存在必败 → pending 重投死循环。SEATS codex 行 ws:null——现役新会话形态必走此形态。
-  const args = buildCodexExecCmdline("node.exe", null, "C:/hs/o.txt", null, "cue");
+  const args = BUILD_CODEX("node.exe", null, "C:/hs/o.txt", null, "cue");
   const i = args.indexOf("-C");
   assert.notEqual(i, -1, "-C 在位");
   assert.equal(args[i + 1], REPO, "wsDir=null 时兜 REPO（仓库根）——不得为 null/字面量 \"null\"");
@@ -56,7 +51,7 @@ test("buildCodexExecCmdline·新会话 wsDir=null（SEATS codex 行现役形态�
 
 test("buildCodexExecCmdline：threadId 注入字符也只是普通参数（纵深同 MIMO_SID_RE 课）", () => {
   const evil = 'abc" & calc & "x';
-  const args = buildCodexExecCmdline("node.exe", evil, "C:/hs/o.txt", "D:/ws", "cue");
+  const args = BUILD_CODEX("node.exe", evil, "C:/hs/o.txt", "D:/ws", "cue");
   assert.equal(args[3], evil, "threadId 逐字进数组位——spawn 层转义，无 shell 语义拼接");
 });
 
@@ -93,8 +88,8 @@ test("禁集：代码行无 shell:true／无 execSync（t-0340 三席同款纪�
 
 // ---------- t-0359 queue 幂等闸（2026-11-30 真单实弹抓的洪水缺口：writerHeld 半自动形态下
 // 未消费即每轮重投入队一份同文，实测 16 分钟积 15 份）----------
-const factoryQ = new Function(`${extract("codexQueueSeqAnchor")}\n${extract("codexQueueHit")}\nreturn { codexQueueSeqAnchor, codexQueueHit };`);
-const { codexQueueSeqAnchor, codexQueueHit } = factoryQ();
+import { buildCodexExecCmdline as _bc, parseCodexExecOut, codexQueueSeqAnchor, codexQueueHit } from "./lib/bus-watch-pure.mjs";
+const BUILD_CODEX = (cli, tid, out, ws, cue) => _bc(cli, tid, out, ws, cue, REPO);
 
 test("codexQueueSeqAnchor：cue 首行 seq 锚抽取；无锚（非事件类投递）→ null 降级照投", () => {
   assert.equal(codexQueueSeqAnchor("【总线唤醒·值守器自动注入】codex-demo 有定向新事件（seq 2694→2694），定向单：t-0359。"), "2694");

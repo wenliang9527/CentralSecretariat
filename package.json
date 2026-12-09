@@ -9,7 +9,15 @@
     "release:candidate": "node tools/release-candidate.mjs",
     "test:server": "npm --prefix server test",
     "smoke": "node tools/smoke-fresh-install.mjs",
-    "docs:check": "node tools/scan-deadlinks.mjs --quiet"
+    "docs:check": "node tools/scan-deadlinks.mjs --quiet",
+    "lint": "eslint .",
+    "format:check": "node tools/lib/prettier-check.mjs",
+    "test:coverage": "node tools/test-coverage.mjs"
   },
-  "version": "0.2.2"
+  "version": "0.2.2",
+  "devDependencies": {
+    "eslint": "9.39.4",
+    "prettier": "3.10.2",
+    "typescript-eslint": "8.75.0"
+  }
 }

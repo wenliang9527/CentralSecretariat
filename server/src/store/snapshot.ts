@@ -1,5 +1,9 @@
 // store/snapshot.ts — 状态快照 state.json（temp+rename+fsync；每 200 事件或 60s）＋终态 stub
 //
+// HX-04 崩点三（t-0483 返工）：快照必须自带**覆盖水位** covered_seq——否则「已索引封段里、快照之后
+// 的那批事件」在重启时既不在快照里（快照更旧）、也不在重放面里（封段已索引故不进 recoveredFiles）
+// → 任务态静默丢失（实测一次丢 49 条）。写侧在此记水位，读侧 EventStream.replay 按水位定界扩面。
+//
 // 迁自 store.ts 同段（2026-12-04，t-0443 块3；立项卷 §二 snapshot/重放域）。
 // **逐字搬迁，零逻辑变更**：终态九字段 stub、只动序列化视图不动内存对象的铁律一律原样。
 // 出口面经 store.ts 原样 re-export（SnapshotStore）；isTerminalStatus/stubOf 保持模块私有（同前）。
@@ -17,11 +21,25 @@ export class SnapshotStore {
   readonly file: string;
   /** 初始快照（供重放前的底座；「快照 + 活跃段重放」＝完整状态） */
   tasks: Task[] = [];
+  /**
+   * 本快照覆盖到的事件 seq 水位（HX-04 崩点三）：写快照那一刻的全局 seq。
+   * 语义＝「seq ≤ 本值的事件，其效果已全部体现在 tasks 里」。重放据此定界：
+   * 只需补 seq > 本值的封段，旧段一律不重放（避免旧段覆盖新快照——applyEventToTasks
+   * 对 task.created 是整条重建，重放更早的 created 会把新状态打回 ready）。
+   * 旧快照无此字段＝0＝「不知道覆盖到哪」→ 按全量非归档段重放（安全侧：事件流是权威，
+   * 顺序重放后终态与事件流一致，只是慢一拍）。
+   */
+  coveredSeq = 0;
 
-  constructor(workspaceRoot: string) {
+  /** 取当前全局 seq 的回调（由装配方注入；store 层不反向依赖 bus 层） */
+  constructor(
+    workspaceRoot: string,
+    private seqOf: () => number = () => 0,
+  ) {
     this.file = path.join(workspaceRoot, ".agent-bus", "state.json");
-    const saved = readJson<{ schema_version: number; tasks: Task[] }>(this.file);
+    const saved = readJson<{ schema_version: number; tasks: Task[]; covered_seq?: number }>(this.file);
     if (saved && Array.isArray(saved.tasks)) this.tasks = saved.tasks;
+    if (saved && typeof saved.covered_seq === "number" && Number.isFinite(saved.covered_seq)) this.coveredSeq = saved.covered_seq;
   }
 
   markEvent(): void {
@@ -44,7 +62,10 @@ export class SnapshotStore {
     //   · owner_history/artifacts 空数组——opClaim 委派闸/checkLeaseForWrite 字段读双保险（御 R1 P0）
     //   · last_activity_ms——终态时刻的真实载体（terminal_at 字段全仓不存在，两源同判幻觉字段）
     const tasks = allTasks.map((t) => (isTerminalStatus(t.status) ? stubOf(t) : t));
-    writeJsonAtomic(this.file, { schema_version: SCHEMA_VERSION, generated_at: new Date(now).toISOString(), tasks });
+    // covered_seq：**先取水位再序列化落盘**。取到的是「此刻已 emit 完毕的事件」上界——
+    // 调用点都在事件落盘之后（onRotated／maybeWrite／close），故 seq 已推进到位。
+    this.coveredSeq = this.seqOf();
+    writeJsonAtomic(this.file, { schema_version: SCHEMA_VERSION, generated_at: new Date(now).toISOString(), covered_seq: this.coveredSeq, tasks });
     this.eventsSince = 0;
     this.lastWrittenAt = now;
   }

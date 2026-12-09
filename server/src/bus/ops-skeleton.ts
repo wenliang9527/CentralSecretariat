@@ -12,7 +12,7 @@
 //   presenceRows / opStatus / countPending / collectHolding / taskStatusOf /
 //   visibleWarningsOf / stallWarningsOf / delegatedInflightOf / buildSK / needsYouOf /
 //   bareLedgerGroups / objectizeLedgerRows / computeGlobalWatermark
-import { BusError } from "../bus.js";
+import { BusError } from "./errors.js";
 import type {
   ClientInfoSelfReport,
   DetailDigest,
@@ -36,8 +36,16 @@ export interface SkeletonDeps {
   rt: Runtime;
   nowFn: () => number;
   sha256Local: (s: string) => string;
-  resolveAndObserve: (principal: Principal, param: string | undefined, info?: ClientInfoSelfReport, clientCwd?: string) => WorkspaceCtx;
-  watchCoverageOf: (home: string, wsKey: string) => { status: "enrolled" | "uncovered" | "unknown"; reported_at?: string };
+  resolveAndObserve: (
+    principal: Principal,
+    param: string | undefined,
+    info?: ClientInfoSelfReport,
+    clientCwd?: string,
+  ) => WorkspaceCtx;
+  watchCoverageOf: (
+    home: string,
+    wsKey: string,
+  ) => { status: "enrolled" | "uncovered" | "unknown"; reported_at?: string };
 }
 
 export function wireSkeletonOps(deps: SkeletonDeps) {
@@ -61,8 +69,21 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
     return rt.principals.principals.map((x) => {
       const inflight = inflightBy.get(x.agent_id) ?? 0;
       const seen = Number.isFinite(x.last_seen_ms) ? x.last_seen_ms : undefined;
-      const state: "busy" | "active" | "idle" | "unknown" = inflight > 0 ? "busy" : seen === undefined ? "unknown" : now - seen < DEFAULTS.onlineWindowMs ? "active" : "idle";
-      return { agent_id: x.agent_id, ide: x.ide, ...(seen !== undefined ? { last_seen_ms: seen } : {}), inflight, state };
+      const state: "busy" | "active" | "idle" | "unknown" =
+        inflight > 0
+          ? "busy"
+          : seen === undefined
+            ? "unknown"
+            : now - seen < DEFAULTS.onlineWindowMs
+              ? "active"
+              : "idle";
+      return {
+        agent_id: x.agent_id,
+        ide: x.ide,
+        ...(seen !== undefined ? { last_seen_ms: seen } : {}),
+        inflight,
+        state,
+      };
     });
   }
 
@@ -109,7 +130,22 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
     for (const key of scopeKeys) {
       const w = rt.ws.get(key);
       if (!w) continue;
-      const evs = w.stream.events.filter((e) => e.seq > since);
+      // QX-01⑤：**倒序扫 + since 早停**。stream.events 按 seq 追加有序，从尾部往前走到
+      // seq<=since 即止——原来 filter 每次走完全量（事件 2.5 万条时每调一次就扫 2.5 万次）。
+      //
+      // 【踩过的坑，两次】首版在循环里达到 recentLimit 就 break → newCount 被低估、truncated
+      // 变 undefined，acc-40② 立刻红；二版改成滑动窗（shift）仍旧红——因为 truncated 是
+      // 「collected.length > recentLimit」推出来的，而 collected 已被窗口裁过，恒不成立。
+      // 判据「计数/截断标记必须看全窗，取样才看窗口」——这两个面不能共用同一个数组。
+      // 故此处只做「倒序收集全窗」，截断判定仍交给下方原有逻辑（零语义变更），
+      // 优化点仅在于少走「表尾之前」那一大段，窗口本身通常远小于表。
+      const evs: typeof w.stream.events = [];
+      for (let idx = w.stream.events.length - 1; idx >= 0; idx -= 1) {
+        const e = w.stream.events[idx]!;
+        if (e.seq <= since) break; // 早停：走到游标边界即止（这是唯一的成本节省点）
+        evs.push(e);
+      }
+      evs.reverse();
       for (const e of evs) {
         // M10（外审全复查 2026-11-23 意见5，常政裁排产）：bus.started 不进 digest 事件窗/计数——
         // 重启风暴（每工作区一条）实测占全事件流 45%（10 天 1215 条中 551 条），50 条增量窗被
@@ -117,7 +153,13 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
         // （bus.started 本就无任务效应）。
         if (e.kind === "bus.started") continue;
         newCount += 1;
-        collected.push({ seq: e.seq, ts: e.ts, kind: e.kind, ...(e.task_id !== undefined ? { task_id: e.task_id } : {}), agent_id: e.agent_id });
+        collected.push({
+          seq: e.seq,
+          ts: e.ts,
+          kind: e.kind,
+          ...(e.task_id !== undefined ? { task_id: e.task_id } : {}),
+          agent_id: e.agent_id,
+        });
       }
     }
     collected.sort((a, b) => a.seq - b.seq);
@@ -147,7 +189,16 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
         pending: countPending(w),
         // M10 补遗（t-0180 L1 P2）：workspaces.new 同口径裁 bus.started——dt.new 已裁而此处未裁
         // ＝同一 digest 内两处口径分裂，风暴下逐工作区虚高（检员实测 1 vs 3）。
-        new: w.stream.events.filter((e) => e.seq > since && e.kind !== "bus.started").length,
+        new: (() => {
+          // 同上：倒序早停（原本每工作区一次全量 filter）
+          let n = 0;
+          for (let idx = w.stream.events.length - 1; idx >= 0; idx -= 1) {
+            const e = w.stream.events[idx]!;
+            if (e.seq <= since) break;
+            if (e.kind !== "bus.started") n += 1;
+          }
+          return n;
+        })(),
       };
     }
 
@@ -206,15 +257,37 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
       // 池 SKILL.md 只留触发头＋工具表，「每会话恒载 16KB」改「每 agent 每版本一次」（token 关切根治）。
       // 独立顶层字段，不进 state_digest（acc-35 DT/SK 预算门口径不变）。
       ...((skill) => (skill !== undefined ? { skill } : {}))(skillBlockFor(p.agent_id, rt.home, args.skill)),
-      ...(args.workspace_root !== undefined ? { watch_coverage: watchCoverageOf(rt.home, normalizeWorkspaceRoot(args.workspace_root).key) } : {}),
+      ...(args.workspace_root !== undefined
+        ? { watch_coverage: watchCoverageOf(rt.home, normalizeWorkspaceRoot(args.workspace_root).key) }
+        : {}),
       ...(args.presence ? { presence: presenceRows() } : {}),
       cursor: globalSeqNow,
     };
   }
 
+  /**
+   * ready 任务计数（QX-01⑤）。
+   *
+   * 原实现每次 bus_status 都全表遍历一遍 w.tasks——任务表 1.25 万条时每次调用扫 1.25 万次。
+   * 但 tasks 的 Map 顺序在「状态变更」时不会移动，无法像事件那样靠尾部早停。
+   * 故用**惰性计数缓存**：以 tasks.size + 「状态变更代次」为键，命中即返回；
+   * 代次由 emit/applyEventToTasks 侧的版本号推进（见 WorkspaceCtx.tasksRev）。
+   * 未命中才真扫一次并记下——稳态下同一 digest 内的多次调用只扫一次。
+   */
+  /**
+   * ready 计数缓存（QX-01⑤）：key＝工作区，值＝{ rev, size, n }。
+   * rev 是「任务表内容代次」，由 emit/applyEventToTasks 推进；size 兜住增删。
+   * 两者都对得上才复用——比"定时失效"更准：状态没变就永远命中，变一次就失效一次。
+   */
+  const pendingCache = new Map<string, { rev: number; size: number; n: number }>();
+
   function countPending(w: WorkspaceCtx): number {
+    const rev = (w as { tasksRev?: number }).tasksRev ?? -1;
+    const cached = pendingCache.get(w.key);
+    if (cached && rev >= 0 && cached.rev === rev && cached.size === w.tasks.size) return cached.n;
     let n = 0;
     for (const t of w.tasks.values()) if (t.status === "ready") n += 1;
+    if (rev >= 0) pendingCache.set(w.key, { rev, size: w.tasks.size, n });
     return n;
   }
 
@@ -224,7 +297,8 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
       const w = rt.ws.get(key);
       if (!w) continue;
       for (const t of w.tasks.values()) {
-        if (t.lease_owner === p.agent_id && (t.status === "claimed" || t.status === "working")) ids.push(t.task_id);
+        if (t.lease_owner === p.agent_id && (t.status === "claimed" || t.status === "working"))
+          ids.push(t.task_id);
       }
     }
     return ids.sort(); // 字典序（fixture 确定性）
@@ -269,13 +343,19 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
     let foldedStartup = 0;
     for (const w of startup) {
       const key = sha256Local(w).slice(0, 16);
-      if (delivered !== undefined && delivered.has(key)) { foldedStartup += 1; continue; }
+      if (delivered !== undefined && delivered.has(key)) {
+        foldedStartup += 1;
+        continue;
+      }
       delivered?.add(key);
       freshStartup.push(w);
     }
-    const foldedLine = foldedStartup > 0
-      ? [`启动期诊断告警另有 ${foldedStartup} 条已在本进程首报过（重启后重报全文；本节仅计数，逐条见首报回执）`]
-      : [];
+    const foldedLine =
+      foldedStartup > 0
+        ? [
+            `启动期诊断告警另有 ${foldedStartup} 条已在本进程首报过（重启后重报全文；本节仅计数，逐条见首报回执）`,
+          ]
+        : [];
     const visible = [...rt.configWarnings, ...freshStartup, ...foldedLine, ...runtimeInScope];
     // t-0306 裁点1/P2-4 ③：链单闸警告行 DT 面上限——闸每拦一次链单曾给全机 agent 的 DT +213B
     // 且永不清理（acc-35 预算门只跑典型场景，恰被这条路径绕过）。折叠＝前 2 条＋全局汇总行带被
@@ -319,7 +399,9 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
       }
     }
     for (const s of stalledByRoot.values()) {
-      out.push(`链停滞：root ${s.root} 的接续单 ${s.tasks.join("、")} 已无 to_sid 且无人认领（to_sid 时限降级走完末级）——链在此停住，请链主接手（bus_claim 或 bus_cancel 急停级联认链）`);
+      out.push(
+        `链停滞：root ${s.root} 的接续单 ${s.tasks.join("、")} 已无 to_sid 且无人认领（to_sid 时限降级走完末级）——链在此停住，请链主接手（bus_claim 或 bus_cancel 急停级联认链）`,
+      );
     }
     // t-0306 P2-5：链断 per-chain 告警——链单被敏感门拦截（spawnChainLink return null 不建单）
     // 没有 stalled 单，上面 stalledByRoot 面永远沉默；scoped 警告行（spawnChainLink 写入、opCancel
@@ -350,7 +432,9 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
     for (const [root, s] of gateRoots.slice(0, 2)) out.push(gateLineOf(root, s));
     if (gateRoots.length > 2) {
       const foldedRoots = gateRoots.slice(2).map(([r]) => r);
-      out.push(`链单被敏感门拦截：另有 ${gateRoots.length - 2} 条链被拦（${foldedRoots.join("、")}）——逐链明细查台账`);
+      out.push(
+        `链单被敏感门拦截：另有 ${gateRoots.length - 2} 条链被拦（${foldedRoots.join("、")}）——逐链明细查台账`,
+      );
     }
     for (const key of scopeKeys) {
       const w = rt.ws.get(key);
@@ -359,7 +443,11 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
         // ① ready 定向单无人认领（delegatee=本机、无租约持有者）
         // 批 1b（㉖）：催办单（nudge:true）不进告警①——催办本身就是机器动作，再告警＝自诉噪声
         if (t.nudge === true) continue;
-        if (t.status === "ready" && (t.delegatee === p.agent_id || t.delegator === p.agent_id) && !t.lease_owner) {
+        if (
+          t.status === "ready" &&
+          (t.delegatee === p.agent_id || t.delegator === p.agent_id) &&
+          !t.lease_owner
+        ) {
           const ageMs = nowMs - t.last_activity_ms;
           if (ageMs > DEFAULTS.unclaimedAlarmMs) {
             const remainMin = Math.max(0, Math.round((t.ttl - ageMs) / 60000));
@@ -367,9 +455,13 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
             // 受方死＝收件人死（「报给死者」结构性洞）。补派方视角：措辞「疑似未消费」不定性关窗
             // （池乙 t-0422 边界③），动作面给派方可做的事（复核改派/撤单）。同 p 兼两角（自派）只出受方版。
             if (t.delegator === p.agent_id && t.delegatee !== p.agent_id) {
-              out.push(`停滞告警：你派的定向单 ${t.task_id}（受方 ${t.delegatee}）已建 ${Math.round(ageMs / 60000)} 分钟疑似未消费——可复核改派或撤单（A10 回收剩约 ${remainMin} 分钟）`);
+              out.push(
+                `停滞告警：你派的定向单 ${t.task_id}（受方 ${t.delegatee}）已建 ${Math.round(ageMs / 60000)} 分钟疑似未消费——可复核改派或撤单（A10 回收剩约 ${remainMin} 分钟）`,
+              );
             } else {
-              out.push(`停滞告警：定向单 ${t.task_id} 已建 ${Math.round(ageMs / 60000)} 分钟无人认领（唤醒链疑似失效——查值守 automation/面板心跳/桥通道；A10 空闲回收剩约 ${remainMin} 分钟）`);
+              out.push(
+                `停滞告警：定向单 ${t.task_id} 已建 ${Math.round(ageMs / 60000)} 分钟无人认领（唤醒链疑似失效——查值守 automation/面板心跳/桥通道；A10 空闲回收剩约 ${remainMin} 分钟）`,
+              );
             }
           }
         }
@@ -377,10 +469,16 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
         //    持有者经 opStatus 查询即顺带续租（②对持有者恒静默＝活跃即健康，正确），但委派方轮询不续
         //    他人租约——委派方视角的②＝「承办者疑似停摆」观察窗（t-0163 断租 20 分钟无人知实弹）；
         //    buildSK（工具随附 sk）无续约路径，持有者在 sk 里也能看到真剩余。
-        if ((t.status === "claimed" || t.status === "working") && typeof t.lease_expires === "number" && (t.lease_owner === p.agent_id || t.delegator === p.agent_id)) {
+        if (
+          (t.status === "claimed" || t.status === "working") &&
+          typeof t.lease_expires === "number" &&
+          (t.lease_owner === p.agent_id || t.delegator === p.agent_id)
+        ) {
           const remainMs = t.lease_expires - nowMs;
           if (remainMs > 0 && remainMs < DEFAULTS.leaseExpireWarnMs) {
-            out.push(`租约临期：${t.task_id} 约 ${Math.max(1, Math.round(remainMs / 60000))} 分钟后到期断租（长活请 bus_progress 续约；重领传 lease_ms=3600000，单位毫秒）`);
+            out.push(
+              `租约临期：${t.task_id} 约 ${Math.max(1, Math.round(remainMs / 60000))} 分钟后到期断租（长活请 bus_progress 续约；重领传 lease_ms=3600000，单位毫秒）`,
+            );
           }
         }
       }
@@ -393,7 +491,10 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
    *  bus_status 看不到中间态（t-0133 实现期自纠：首版只进 buildSK，opStatus 五测全红）。
    *  已知限制（左相 t-0132 R2）：w.stream.events 只含本进程内事件（重启后仅当前段），跨段历史
    *  变化在非 bootstrap 下不可见——与 lease_expired 唤醒缺口同性质，记尾款不捆绑。 */
-  function delegatedInflightOf(p: Principal, scopeKeys: string[]): NonNullable<DetailDigest["delegated_inflight"]> {
+  function delegatedInflightOf(
+    p: Principal,
+    scopeKeys: string[],
+  ): NonNullable<DetailDigest["delegated_inflight"]> {
     const rows: NonNullable<DetailDigest["delegated_inflight"]> = [];
     const bootstrap = p.cursor === 0 || p.cursor < computeGlobalWatermark();
     const touched = new Set<string>();
@@ -402,13 +503,18 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
       if (!w) continue;
       if (!bootstrap) {
         for (const e of w.stream.events) {
-          if (e.seq > p.cursor && typeof e.task_id === "string" && e.kind.startsWith("task.")) touched.add(e.task_id);
+          if (e.seq > p.cursor && typeof e.task_id === "string" && e.kind.startsWith("task."))
+            touched.add(e.task_id);
         }
       }
       for (const t of w.tasks.values()) {
         if (t.delegator !== p.agent_id || t.lease_epoch <= 0 || isTerminal(t.status)) continue;
         if (!bootstrap && !touched.has(t.task_id)) continue;
-        rows.push({ task_id: t.task_id, status: t.status as "claimed" | "working" | "blocked" | "ready", ...(t.lease_owner !== undefined ? { lease_owner: t.lease_owner } : {}) });
+        rows.push({
+          task_id: t.task_id,
+          status: t.status as "claimed" | "working" | "blocked" | "ready",
+          ...(t.lease_owner !== undefined ? { lease_owner: t.lease_owner } : {}),
+        });
       }
     }
     return rows;
@@ -422,7 +528,15 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
       const w = rt.ws.get(key);
       if (!w) continue;
       // M10（同 opStatus 事件窗批）：bus.started 不进「new」计数——重启噪声不当唤醒铃
-      newCount += w.stream.events.filter((e) => e.seq > p.cursor && e.kind !== "bus.started").length;
+      //
+      // QX-01⑤：倒序扫 + 游标早停。原 filter 每次走完全量 stream.events（重启后＝当前整段
+      // 2.5 万条），而 buildSK 挂在**每一个**总线工具的返回上，是 bus_status p95 的主项。
+      // 判据与 filter 逐字等价：计数 = seq > cursor 且 kind 非 bus.started 的条数。
+      for (let idx = w.stream.events.length - 1; idx >= 0; idx -= 1) {
+        const e = w.stream.events[idx]!;
+        if (e.seq <= p.cursor) break; // 走到游标边界即止
+        if (e.kind !== "bus.started") newCount += 1;
+      }
     }
     const pendingScopeGlobal = scopeKeys.length !== 1;
     if (pendingScopeGlobal) {
@@ -438,7 +552,8 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
       rows.push(...w.ledger.terminalAfter(p.cursor, p.agent_id));
     }
     // token P0 封顶（与 opStatus 的 dt 同 cap）：SK 随每次工具响应下发，无界 rows 是更大的失血面
-    const rowsCapped = rows.length > DEFAULTS.delegatedUpdatesCap ? rows.slice(-DEFAULTS.delegatedUpdatesCap) : rows;
+    const rowsCapped =
+      rows.length > DEFAULTS.delegatedUpdatesCap ? rows.slice(-DEFAULTS.delegatedUpdatesCap) : rows;
     // inflight 不进 SK（见 SkeletonDigest 注记——D7 预算守门验收 3/7）
     const warnings = visibleWarningsOf(scopeKeys, p.agent_id);
     const stall = stallWarningsOf(p, scopeKeys, nowFn()); // 停滞告警（#3）进 SK：无续约路径，持有者在此见真剩余租约
@@ -473,7 +588,9 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
     // t-0314 复审 P2-4：相关方口径补 chain.reviewer_to（返工单 blocked 时复核方视角此前漏面——
     // review 单因 delegatee=复核方侥幸可见，返工单 delegatee=原承办方不含复核方，是真漏面）。
     const mine = (t: Task): boolean =>
-      t.delegator === p.agent_id || t.delegatee === p.agent_id || t.owner_history.includes(p.agent_id) ||
+      t.delegator === p.agent_id ||
+      t.delegatee === p.agent_id ||
+      t.owner_history.includes(p.agent_id) ||
       t.chain?.reviewer_to === p.agent_id;
     for (const key of scopeKeys) {
       const w = rt.ws.get(key);
@@ -504,7 +621,10 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
   /** DT 的 delegated_updates：对象化、无条件由台账带出（A11-①/③） */
   function objectizeLedgerRows(rows: LedgerRow[]): NonNullable<DetailDigest["delegated_updates"]> {
     const out: NonNullable<DetailDigest["delegated_updates"]> = {};
-    const by: Record<string, { task_id: string; terminal: TerminalStatus; result_ref?: string; reason?: string; summary?: string }[]> = { done: [], failed: [], expired: [], cancelled: [] };
+    const by: Record<
+      string,
+      { task_id: string; terminal: TerminalStatus; result_ref?: string; reason?: string; summary?: string }[]
+    > = { done: [], failed: [], expired: [], cancelled: [] };
     for (const r of rows) {
       const key = r.terminal === "completed" ? "done" : r.terminal;
       by[key]!.push({
@@ -528,6 +648,20 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
     return max;
   }
 
-  return { presenceRows, opStatus, countPending, collectHolding, taskStatusOf, visibleWarningsOf, stallWarningsOf, delegatedInflightOf, buildSK, needsYouOf, bareLedgerGroups, objectizeLedgerRows, computeGlobalWatermark };
+  return {
+    presenceRows,
+    opStatus,
+    countPending,
+    collectHolding,
+    taskStatusOf,
+    visibleWarningsOf,
+    stallWarningsOf,
+    delegatedInflightOf,
+    buildSK,
+    needsYouOf,
+    bareLedgerGroups,
+    objectizeLedgerRows,
+    computeGlobalWatermark,
+  };
 }
 export type SkeletonOps = ReturnType<typeof wireSkeletonOps>;

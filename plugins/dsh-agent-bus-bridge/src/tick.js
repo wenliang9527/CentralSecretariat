@@ -23,6 +23,7 @@
 //
 // 关键不变式：**某账的 lastSeq 只在「该账本轮该处理的都处理完」后推进**——
 // 若候选因会话忙被压进待补投，lastSeq 仍推进（避免重复解析），因为 pending 队列已持有它。
+import fs from "node:fs";
 import path from "node:path";
 import { readIncrement } from "./scan.js";
 import { pendingVerdict, renderMergedTrigger, renderTriggers, selectCandidates, trackTaskStatus } from "./filter.js";
@@ -383,7 +384,7 @@ export async function runTick({ config, state, host, deps = {}, now = () => Date
       }
     } else if (budget > 0 && !ledgerBlocked) {
       annotateReportSeats(selection.candidates, config.agentId, ledger.workspaceRoot);
-      const withTriggers = renderTriggers(selection.candidates, config.triggerTemplate, ledger);
+      const withTriggers = renderTriggers(selection.candidates, config.triggerTemplate, ledger, buildTitles(selection.candidates, ledger.busDir));
       for (const candidate of withTriggers.slice(0, budget)) {
         if (config.dryRun) {
           // 干跑**不写待补投**：否则转 live 那一刻会把干跑期间攒下的历史候选一次性投出去。
@@ -484,7 +485,7 @@ export async function runTick({ config, state, host, deps = {}, now = () => Date
         const kimiBudgetNow = Math.max(0, config.maxInjectPerCycle - kimiDeliveredCount);
         if (!skipNewCandidates && kimiBudgetNow > 0 && kimiSelection.candidates.length > 0) {
           annotateReportSeats(kimiSelection.candidates, config.kimiAgentId, ledger.workspaceRoot);
-          const kimiWithTriggers = renderTriggers(kimiSelection.candidates, config.triggerTemplate, ledger);
+          const kimiWithTriggers = renderTriggers(kimiSelection.candidates, config.triggerTemplate, ledger, buildTitles(kimiSelection.candidates, ledger.busDir));
           // 同批增量先过终态过滤（快任务 created→claimed 投出去也是白醒；过滤后进合并/逐条两路）。
           const kimiAlive = [];
           for (const candidate of kimiWithTriggers) {
@@ -804,4 +805,21 @@ export async function runTick({ config, state, host, deps = {}, now = () => Date
           }
         : null,
   };
+}
+
+/** t-0482 批（常政裁「图1 桥通报加单标题」）：读 task.created 外置 payload 取单标题，喂模板
+ *  {taskTitle}——一行标题帮席位判断值不值得立刻查，不点名 to 不搬 intent（硬约束 §4.2 不破）。
+ *  payload 缺失/坏行＝标题空缺（占位符空串），不阻塞投递；titles 按 taskId 去重防重复读。 */
+function buildTitles(candidates, busDir) {
+  const titles = new Map();
+  for (const c of candidates) {
+    if (!c.payloadRef || titles.has(c.taskId)) continue;
+    try {
+      const row = JSON.parse(fs.readFileSync(path.join(busDir, c.payloadRef.replaceAll("\\", "/")), "utf8"));
+      if (typeof row.title === "string" && row.title) titles.set(c.taskId, row.title);
+    } catch {
+      // 尽力而为：payload 读不到就不带标题
+    }
+  }
+  return titles;
 }

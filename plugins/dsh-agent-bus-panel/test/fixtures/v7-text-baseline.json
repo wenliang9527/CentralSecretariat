@@ -1,6 +1,6 @@
 {
- "captured_at": "2026-12-01T06:35:45.926Z",
- "source_commit": "git:bb2c662",
+ "captured_at": "2026-12-08T09:17:28.608Z",
+ "source_commit": "git:9f70f5d",
  "count": 76,
  "texts": [
   "0 在岗",
@@ -27,7 +27,7 @@
   "ws1",
   "zc-demo",
   "zx",
-  "· 本卷 seats.json V0-V9",
+  "· 本卷 seats.json V0–V10",
   "✓",
   "✗",
   "不适用",

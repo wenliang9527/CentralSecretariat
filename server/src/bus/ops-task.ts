@@ -4,7 +4,7 @@
 // deps 逐函数实测（dep-scan；t-0426 复核 P2-1 修订）：五 op 的 emit/finishTerminal 七处调用
 // 全走 ix() 舱口（裸调 0 处——施工实录曾误写「裸调」，已改口）；home 实际经 rt.home。
 // 实际注入：rt/nowFn/ix/resolveAndObserve/buildSK/findTaskFor/lease 三闸/inferAsTagIfSingle。
-import { BusError } from "../bus.js";
+import { BusError } from "./errors.js";
 import type {
   ClaimArgs,
   ClaimResult,

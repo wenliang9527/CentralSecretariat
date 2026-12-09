@@ -1,4 +1,5 @@
-// bus.ts — 运行时组装与对外类型；11 个 bus_ 工具按域实现于 bus/ops-*.ts ＋ D7 双档 digest ＋ lease/epoch
+// bus.ts — 运行时组装层；11 个 bus_ 工具按域实现于 bus/ops-*.ts，类型域 bus/types.ts，错误码 bus/errors.ts
+// （QX-03② t-0484 拆分后主壳 ≤800 行）。D7 双档 digest ＋ lease/epoch
 // ⚠️ SDK factory 每请求执行、实例不持状态（§7.1-8）——HTTP 入口持有的 runtime 必须是 module scope 单例。
 import fs from "node:fs";
 import path from "node:path";
@@ -10,9 +11,6 @@ import {
   SCHEMA_VERSION,
   GlobalSeq,
   HooksLog,
-  LedgerStore,
-  SnapshotStore,
-  EventStream,
   acquireBusLock,
   releaseBusLock,
   loadPrincipals,
@@ -27,27 +25,21 @@ import {
   dutyMtimeOf,
   principalsMtimeOf,
   migrateOnDutyToDuty,
-  readJsonl,
   isArchiveName,
   type BusEvent,
   type BusLockContent,
-  type DutyEntry,
-  type DutyFile,
   type EventKind,
   type PrincipalsFile,
   type Principal,
-  type SupersededEntry,
   type ChainInfo,
   type ChainVia,
-  type ReviewTier,
   type Task,
   type TerminalStatus,
-  type Verdict,
   type VerdictFinding,
   type WorkspacesFile,
-  } from "./store.js";
+} from "./store.js";
+import { readJsonlStream } from "./store/base.js"; // QX-01 流式读（不经 store.ts 公开面：那面严格 67 名）
 import { reconcileRevokeTx } from "./deploy.js"; // RLY-02：吊销事务日志启动对账（两阶段续删）
-import type { SeatsModel } from "./seats.js";
 import { normalizeWorkspaceRoot, resolveWorkspace, type WorkspaceResolutionResult } from "./workspace.js";
 import { wireSkeletonOps } from "./bus/ops-skeleton.js";
 import { wireWorkspace } from "./bus/workspace.js";
@@ -59,48 +51,28 @@ import { wireMaintenance } from "./bus/maintenance.js";
 import { wireEvents } from "./bus/events.js";
 import { resolveBusHome } from "./home.js";
 
-/**
- * 值守覆盖自报判读（t-0365 乙）：读 <home>/hook-state/active-ws.json（bus-watch 每轮自报现役 ws
- * 集合），判显式传入的 workspace_key 是否在值守圈内。弱证据宽容形态：文件缺/读不了/形状怪 →
- * unknown（不报警、不进健康面——值守器未换代或无 watch 进程都是合法部署态）。tmp 残留（rename
- * 中断）也归 unknown——半份文件不是证据。
- */
-export function watchCoverageOf(home: string, wsKey: string): { status: "enrolled" | "uncovered" | "unknown"; reported_at?: string } {
-  const file = path.join(home, "hook-state", "active-ws.json");
-  let raw: string;
-  try {
-    raw = fs.readFileSync(file, "utf8");
-  } catch {
-    return { status: "unknown" };
-  }
-  let doc: unknown;
-  try {
-    doc = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
-  } catch {
-    return { status: "unknown" };
-  }
-  if (doc === null || typeof doc !== "object") return { status: "unknown" };
-  const wsList = (doc as Record<string, unknown>)["ws"];
-  const ts = typeof (doc as Record<string, unknown>)["ts"] === "string" ? (doc as Record<string, unknown>)["ts"] as string : undefined;
-  if (!Array.isArray(wsList)) return { status: "unknown" };
-  const keys = wsList.filter((k): k is string => typeof k === "string").map((k) => k.replace(/\\/g, "/").trim().replace(/\/+$/, "").toLowerCase());
-  // 查询侧同归一（纵深：server 正路 normalizeWorkspaceRoot 已归一，但函数自身不信任调用方——
-  // 2026-11-30 右相终检锚暴露尾斜杠/反斜杠直传边界）。
-  const want = wsKey.replace(/\\/g, "/").trim().replace(/\/+$/, "").toLowerCase();
-  return keys.includes(want) ? { status: "enrolled", ...(ts !== undefined ? { reported_at: ts } : {}) } : { status: "uncovered", ...(ts !== undefined ? { reported_at: ts } : {}) };
-}
-
 import { BusError } from "./bus/sensitive-gate.js";
 import { existingLinkOf } from "./bus/chain.js";
-import { isTerminal, stableJsonOf, type TaskPublic } from "./bus/util.js";
+import { isTerminal, stableJsonOf } from "./bus/util.js";
 import { sidRecordConflictHint } from "./bus/duty.js";
 
 // —— B 级拆分 B1（2026-11-28，拟案 v2 §1.4）：顶层纯件迁 bus/sensitive-gate.ts·bus/skill.ts·bus/util.ts ——
 // 对外符号经 re-export 保持原 import 面零变化（tests/acceptance/helpers.ts:7、tools.ts:8、http.ts 取用面不动）；
 // skill 正文路径随迁改 ../../templates（bus/ 子目录深一层）。
-export { BusError, ERROR_CODES, SENSITIVE_PATTERNS_EN, SENSITIVE_PATTERNS_ZH, sensitiveGateHitOf, sensitiveHitOf, type ErrorCode } from "./bus/sensitive-gate.js";
+export { BusError, ERROR_CODES, type ErrorCode } from "./bus/errors.js";
+export {
+  SENSITIVE_PATTERNS_EN,
+  SENSITIVE_PATTERNS_ZH,
+  sensitiveGateHitOf,
+  sensitiveHitOf,
+} from "./bus/sensitive-gate.js";
 import { resolvePayloadRef } from "./bus/path-guard.js";
-import { reconcileOutbox, sweepOutboxTerminal, BACKFILL_WINDOW_MS, type LedgerFactOf } from "./bus/wake-outbox.js"; // RLY-01：持久投递面对账（t-0469 补终态对账）
+import {
+  reconcileOutbox,
+  sweepOutboxTerminal,
+  BACKFILL_WINDOW_MS,
+  type LedgerFactOf,
+} from "./bus/wake-outbox.js"; // RLY-01：持久投递面对账（t-0469 补终态对账）
 // SX-01（Phase 2 线 A①）：路径安全边界模块。对外导出面（guard 四函数＋两判据）供
 // bus/* 站点与 doctor 共用同一实现——「四处站点共用同一 guard」的机器可见证据。
 export {
@@ -114,448 +86,12 @@ export {
   resolvePayloadRef,
 } from "./bus/path-guard.js";
 export { isTerminal, stableJsonOf, toForwardSlash, toPublicTask, type TaskPublic } from "./bus/util.js";
+// —— QX-03②（t-0484）：类型域出册 bus/types.ts——re-export 保 API（bus/ops-* ../bus.js type import、
+// tools.ts/http.ts/tests 取用面零变化）；watchCoverageOf 同批迁出。名单真源＝bus/types.ts 导出面。
+import { watchCoverageOf, type Runtime, type RuntimeOptions, type WorkspaceCtx } from "./bus/types.js";
+export * from "./bus/types.js";
 // —— B3（2026-11-28）：闸面域软提醒族迁 bus/gates.ts（原闭包 private，仅内部 import 不 re-export；
 // nudge* 原闭包 rt 引用改显式 rt2 首参，调用方传 rt 行为等价）
-
-// ---------------------------------------------------------------------------
-// 运行时
-// ---------------------------------------------------------------------------
-
-export interface ClientInfoSelfReport {
-  name?: string; // clientInfo.name（自报，best-effort）
-  version?: string;
-  model?: string;
-  run_id?: string;
-}
-
-export interface WorkspaceCtx {
-  key: string;
-  root: string; // 原拼写
-  stream: EventStream;
-  ledger: LedgerStore;
-  snapshot: SnapshotStore;
-  tasks: Map<string, Task>;
-}
-
-export interface RuntimeOptions {
-  home?: string; // 覆盖 ~/.agent-bus（测试注入）
-  now?: () => number; // 可注入时钟（§7.2 确定性）
-  scanIntervalMs?: number;
-  /** 注入段参数（测试轮转/归档用；生产缺省 50k/2 段） */
-  streamOpts?: { segmentSize?: number; activeSegments?: number };
-  hooksOpts?: { maxBytes?: number; keep?: number };
-  /** F-A11-1 崩溃注入点：终态事件 append 之后、台账 append 之前抛出 */
-  onReconcileWarning?: (warnings: string[]) => void;
-}
-
-export interface Runtime {
-  home: string;
-  status: "starting" | "ready";
-  opts: Required<Pick<RuntimeOptions, "scanIntervalMs">> & RuntimeOptions;
-  now(): number;
-  isoNow(): string;
-  seq: GlobalSeq;
-  hooks: HooksLog;
-  principals: PrincipalsFile;
-  workspaces: WorkspacesFile;
-  /** 当值表（点卯制 P2，提案 §5.1；持久化于 home/duty.json） */
-  duty: DutyFile;
-  /** 严格模式开关（提案 §5.2；config.json strict_session，默认 off） */
-  strictSession: boolean;
-  /** 解析层拟案 v2（t-0122 堂议③）：client_cwd 后代唯一命中自动归一——默认 false（config resolve_ws_auto） */
-  resolveWsAuto: boolean;
-  /** 解析层拟案 v2（同）：as_tag 缺省且该 workspace 恰一个活跃 tag 时自动采用——默认 true（config as_tag_infer） */
-  asTagInfer: boolean;
-  /** 批 1（v4 §3.9 总闸）：auto_chain===false 时拒一切 next/auto_next（config.json，重启生效） */
-  autoChain: boolean;
-  /** 批 1（v4 §3.3.5）：to_sid 时限降级阈值 ms（默认 5 分钟，config.chain_to_sid_timeout_ms 可配） */
-  chainToSidTimeoutMs: number;
-  /** 批 1b（v4 §3.6）：催办触发阈值 ms（建单/断租后 5 分钟无人接手，config.chain_nudge_timeout_ms 可配） */
-  chainNudgeTimeoutMs: number;
-  /** 批 1b（v4 §3.6）：催办间隔下限 ms（≥3 分钟，config.chain_nudge_interval_ms 可配） */
-  chainNudgeIntervalMs: number;
-  /** 甲案（2026-12-03 御批「批准」）：定向单催办阈值 ms（建单后 30 分钟无人接手，config.directed_nudge_timeout_ms 可配） */
-  directedNudgeTimeoutMs: number;
-  /** SX-01 路径约束档位（config.path_guard_mode；默认 enforce）——warn＝观察期只告警不拒（回滚面） */
-  pathGuardMode: "enforce" | "warn";
-  /** SX-01 跨工作区显式 allowlist（config.path_guard_allow；默认空＝只认调用方工作区根） */
-  pathGuardAllow: string[];
-  /** RLY-01 durable outbox 总闸（config.wake_outbox_enabled；默认 true；false＝回尾窗模式，回滚面） */
-  wakeOutboxEnabled: boolean;
-  ws: Map<string, WorkspaceCtx>;
-  reconcileWarnings: string[];
-  /** 启动期诊断告警条数上界（t-0370：load() 收尾定标——reconcileWarnings[0, n) 即启动期重建诊断行，
-   *  其后一律运行期告警。一次性化交付按此分界：启动期行首报全文、其后只报计数；运行期行每回报。 */
-  startupWarnCount: number;
-  /** 每 principal 已收过全文的启动期告警指纹集（进程生命周期内存态——重启＝新会话期，自然重报全文） */
-  deliveredStartupWarnings: Map<string, Set<string>>;
-  /** 配置严格校验面（2026-11-25 六①修法 1/3 整批）：写了但非法/未知键/解析失败的报警——
-   *  缺键零噪音；无 [key] 前缀＝全局行恒可见（㉙ 教训：带前缀会被 scope 闸当工作区 key 滤掉） */
-  configWarnings: string[];
-  /** 现役开关一行（修法 3：一眼看见总线实际执行什么，防「静默开」变「静默关」）——恒附骨架档 config_flags */
-  configFlags: string;
-  lastPayloadGcAt: number; // 外置 payload GC 节流（1h/轮，随 scan）
-  load(): void;
-  scan(): void;
-  close(): void;
-  savePrincipals(): void;
-  saveDuty(): void;
-  /** P-0 件 3：duty.json mtime 变了才整表重读（单一入口，requirePrincipal 统一钩子调用） */
-  reloadDutyIfChanged(): void;
-  // 以下由 createRuntime 闭包填充
-  findPrincipal(token: string): Principal | undefined;
-  ensurePrincipal(token: string, info?: ClientInfoSelfReport): Principal;
-  resolveFor(principal: Principal, workspaceRootParam?: string, clientCwd?: string): WorkspaceResolutionResult;
-  opStatus(p: Principal, args: StatusArgs, info?: ClientInfoSelfReport): StatusResult;
-  opDelegate(p: Principal, args: DelegateArgs, info?: ClientInfoSelfReport): DelegateResult;
-  opClaim(p: Principal, args: ClaimArgs, info?: ClientInfoSelfReport): ClaimResult;
-  opProgress(p: Principal, args: ProgressArgs, info?: ClientInfoSelfReport): ProgressResult;
-  opComplete(p: Principal, args: CompleteArgs, info?: ClientInfoSelfReport): TerminalResult;
-  opFail(p: Principal, args: FailArgs, info?: ClientInfoSelfReport): TerminalResult;
-  opCancel(p: Principal, args: CancelArgs, info?: ClientInfoSelfReport): CancelResult;
-  /** 列编制＋当值占用现状（只读；seats.json 读不到→「编制未知」不报错，三分判定） */
-  opSeats(p: Principal): SeatsResult;
-  /** 在飞租约诊断视图（只读，查了才见——E2 EV-09 御批落地面 2026-11-25 三席堂议收敛） */
-  opLeaseTable(p: Principal, args: LeaseTableArgs): LeaseTableResult;
-  /** 认领当值（点卯/接印）；seats.json 可读且 V0–V10 过才可认席（失败返回具体 V 规则名） */
-  opCheckin(p: Principal, args: CheckinArgs): CheckinResult;
-  /** 释放当值（挂印）；tag 须属调用方 */
-  opCheckout(p: Principal, args: CheckoutArgs): CheckoutResult;
-  /** 错误路径也恒附骨架档：按给定作用域构 SK（空数组＝全局＋ambiguous） */
-  skFor(p: Principal, scopeKeys: string[]): SkeletonDigest;
-  /** 全局 watermark（A12 公式；测试与 doctor 用） */
-  watermark(): number;
-  /** 仅解析＋观测工作区（fixture 注册用；不发 task 事件；agent.joined 照常首发） */
-  join(p: Principal, workspaceRootParam?: string): WorkspaceCtx;
-  /** 等待全部工作区在途异步归档归零（fixture 确定性；生产关停路径可用） */
-  quiesce(timeoutMs?: number): Promise<void>;
-  startCrashAtLedger(): void;
-}
-
-/**
- * 会话维度（点卯制 P2，提案 §5.2）：业务工具顶层可选 as_tag——必须是本 agent 已 checkin
- * 的活跃当值 tag，否则 UNKNOWN_SESSION；不传＝旧语义（无 session_tag）。自述非认证（硬约束 2 方案 A）。
- */
-export interface StatusArgs {
-  since?: number;
-  workspace_root?: string;
-  as_tag?: string;
-  /** 在场投影（2026-12-01 常政批「总线没有标志嘛」）：显式 true 才附全员三态，默认省略＝零预算增量 */
-  presence?: boolean;
-  /** SKILL 下发档位：默认 brief，显式 full 取完整条款；每 agent 每版本各一次。 */
-  skill?: "brief" | "full";
-  /** 解析层拟案 v2：客户端 cwd（shim 自动附带；server 只读作归属解析提示，非凭证） */
-  client_cwd?: string;
-}
-export interface DelegateArgs {
-  to: string;
-  intent: string;
-  /** 建单便捷预设；不改变状态机与 §8.7 判据。 */
-  preset?: "simple" | "review" | "chain";
-  context_ref?: string;
-  ttl?: number; // 秒
-  parent_id?: string;
-  workspace_root?: string;
-  as_tag?: string;
-  /** 解析层拟案 v2：客户端 cwd（shim 自动附带；server 只读作归属解析提示，非凭证） */
-  client_cwd?: string;
-  /** 项目本位 v1.1 批④：跨项目协调单标记（默认 false＝项目内单） */
-  cross_project?: boolean;
-  /** 复核档位：非空＝复核单（宰相层项目内唯一合法入场券，章程 v1.8 附录E） */
-  review_tier?: "L0-self" | "L1-lead" | "L2-second";
-  /** 批 0（自主链拟案 v4 §3.5 写法一）：显式声明本单完成须交裁决。**默认 false**——⑥b 负锚钉死
-   *  「默认值改成 true 即红」，故此处禁止写成 optional-with-true 或服务端兜底 true。 */
-  verdict_required?: boolean;
-  /** 批 1（v4 §3.2）：开自主链。**只能设在首单**（无 parent，或 parent 非链单）；后续单由总线代建继承。
-   *  开链时须同时声明 reviewer。 */
-  auto_next?: boolean;
-  /** 批 1（v4 §3.2/P1-2）：复核方由链主一次声明、全链继承（含复检同检方，对齐「1 检 1 改 1 复检」）。
-   *  auto_next:true 必填；完成方不得自填（bus_complete 只声明 next.kind）。 */
-  reviewer?: { to: string; tier?: ReviewTier };
-  /** 批 1（v4 §3.2/㉚）：验收判据（≤3 条、条条可检）。原文随单贯穿到每一张接续单意图里，
-   *  并写明「裁决只对这几条负责」。 */
-  acceptance?: string[];
-}
-export interface ClaimArgs {
-  task_id: string;
-  workspace_root?: string;
-  as_tag?: string;
-  /** 租约 B（常政四裁定）：认领时定的租约时长 ms——封顶 ≤3600000（3600s），缺省 DEFAULTS.leaseTtlMs。
-   *  落 task.lease_ms 后三续约点跟随（「一拍设足」）；重认领＝新租约（缺省回 600s，不继承前任）。 */
-  lease_ms?: number;
-  /** 解析层拟案 v2：客户端 cwd（shim 自动附带；server 只读作归属解析提示，非凭证） */
-  client_cwd?: string;
-}
-export interface ProgressArgs {
-  task_id: string;
-  summary?: string;
-  artifact_ref?: string;
-  files_touched?: string[];
-  status?: "blocked";
-  workspace_root?: string;
-  as_tag?: string;
-  /** 解析层拟案 v2：客户端 cwd（shim 自动附带；server 只读作归属解析提示，非凭证） */
-  client_cwd?: string;
-}
-export interface CompleteArgs {
-  task_id: string;
-  result_ref: string;
-  summary?: string;
-  /** 批 0（v4 §3.2）：裁决词。值域外的值由 opComplete 拒（不是靠 zod——HTTP 直连也须守住）。 */
-  verdict?: Verdict;
-  /** 批 0：发现项（≤8 条、每条 text ≤120 字、level ∈ P0/P1/P2）。上限同服务端复核。 */
-  findings?: VerdictFinding[];
-  /** 批 1（v4 §3.2/P1-2）：接续声明。**完成方只声明 kind，不填 to/tier**——复核方从链配置继承。
-   *  review＝已送检（建复核单）；rework＝需修订、建返工单（可附 intent 交代怎么改）。 */
-  next?: { kind: "review" } | { kind: "rework"; intent?: string };
-  workspace_root?: string;
-  as_tag?: string;
-  /** 解析层拟案 v2：客户端 cwd（shim 自动附带；server 只读作归属解析提示，非凭证） */
-  client_cwd?: string;
-}
-export interface FailArgs {
-  task_id: string;
-  reason: string;
-  workspace_root?: string;
-  as_tag?: string;
-  /** 解析层拟案 v2：客户端 cwd（shim 自动附带；server 只读作归属解析提示，非凭证） */
-  client_cwd?: string;
-}
-export interface CancelArgs {
-  task_id: string;
-  reason?: string;
-  workspace_root?: string;
-  as_tag?: string;
-  /** 解析层拟案 v2：客户端 cwd（shim 自动附带；server 只读作归属解析提示，非凭证） */
-  client_cwd?: string;
-}
-
-/**
- * 点卯认领当值（提案 §5.1）；席位被占须显式 takeover:true（接印，旧条目进 superseded）。
- * 当值×工作区维度提案 §2.1/§2.2 新增两入参：
- * · workspace——本工作区根路径（server 归一化为 registry 小写 key 写入条目；同席占用/takeover 判定按
- *   「同席×同工作区」比较，比较走 normalizeKey，禁止原始路径字符串相等——t-0035 大小写坑）。
- * · acting——显式代当（案 a）：席 seal≠调用方封号时必须 true 才放行；条目记 agent_id=调用方＋acting=true。
- * · session_id——〔P-0 件 0〕会话自报（zcode 读 $env:ZCODE_SESSION_ID／DSH 读 $env:DSH_SESSION_ID，
- *   取不到留空）：桥投递的唯一依据（route.js 按 workspace 匹配条目后取它投递）——P-0 单表化前必须
- *   进 P2 条目，否则桥读 duty.json 恒 blocked（t-0046 硬冲突 1 实测）；重复点卯幂等分支同步更新。
- */
-export interface CheckinArgs {
-  seat: string;
-  tag?: string;
-  takeover?: boolean;
-  workspace?: string;
-  acting?: boolean;
-  session_id?: string;
-}
-/** 挂印释放当值（提案 §5.1）；tag 须属调用方 */
-export interface CheckoutArgs {
-  tag: string;
-}
-
-export interface SkeletonDigest {
-  seq: number;
-  new: number;
-  pending: number;
-  task_status: "idle" | "available" | "holding";
-  holding?: string[];
-  delegated_updates?: { done?: string[]; failed?: string[]; expired?: string[]; cancelled?: string[] };
-  // delegated_inflight（#4）**只在 DetailDigest（bus_status）**——不在本接口：工具随附 SK 若携带，
-  // cursor 不推进语义会让它随每次 opProgress 重复下发，打爆 D7 注入预算（验收 3/7 实测红——
-  // 2026-11-21 右相裁量收窄：inflight 收归 bus_status 专属段，重报面（御史 R2）随之消解）。
-  /** 对账告警（仅非空时出字段——t-0057 §三 甲案：告警必须经 bus_status 可达，写进没人读的数组＝没修） */
-  reconcile_warnings?: string[];
-  /** 现役开关一行（六①修法 3，2026-11-25）：恒显总线实际在执行什么——「auto_chain=off」一眼可见，
-   *  防「静默开」变「静默关」（与修法 1 同批落地的理由）。恒附＝每次工具响应都在，约 60B（acc-35 预算内） */
-  config_flags?: string;
-  /** token P0 封顶标记（随 SK 每工具响应下发——量级=短字符串，不受 D7 注入预算约束） */
-  delegated_updates_truncated?: number;
-  /** 停滞告警（清账批「都开始完成」#3）：①ready 定向单无人认领超时②租约临期（含委派方视角＝
-   *  承办者停摆观察窗；持有者经 opStatus 查询即续租故恒静默，sk 无续约路径故仍可见）。 */
-  stall_warnings?: string[];
-  /** Needs you 聚合视角（调研卷 §六-① orca needs-you-fold 吸收，2026-11-27）：作用域内「需要人
-   *  介入」的单——blocked（执行让出待援，机器不自动接）＋awaiting_verdict（verdict_required 单
-   *  停 ready＝让出等裁决，t-0256 实锚形态）。与 stall_warnings（per-principal 时序告警）互补：
-   *  needs_you 是「哪些单卡在我这里」的**相关方视角**（t-0311 检 P2-2 修订；非公共看板）。仅非空时出
-   *  字段（SK 体量纪律）。t-0314 复审 P2-3：awaiting_verdict 组删除——其唯一可达路径＝认领后断租
-   *  回 ready，与 delegated_inflight 同一事实两处报（台账 21 张裁决单 3 张 lease_expired），无独立
-   *  语义；让出待援统一由 blocked 组承担。 */
-  needs_you?: { blocked?: string[] };
-  hint: string;
-  ambiguous?: boolean;
-}
-
-export interface DetailDigest extends Omit<SkeletonDigest, "delegated_updates"> {
-  /** 我委派的在飞单中间态（#4·租约与中间态批 v2 §三；常政裁定「无变化不带字段」）。
-   *  **bus_status 专属**（D7 预算——见 SkeletonDigest 注记）。判据＝(cursor, now] 区间有 task.*
-   *  动静＋我委派＋曾被认领（lease_epoch>0）＋非终态；bootstrap（cursor 落后 watermark）退化为
-   *  现状快照（列全量非终态委派单——御史 t-0133 R1，对齐 A12）。lease_expired 回 ready 无 owner
-   *  ＝下游死了的可见信号。字段锁死三个（御 S1：勿塞长字段）。 */
-  delegated_inflight?: { task_id: string; status: "claimed" | "working" | "blocked" | "ready"; lease_owner?: string }[];
-  delegated_updates?: {
-    done?: { task_id: string; terminal: "completed"; result_ref?: string; summary?: string }[];
-    failed?: { task_id: string; terminal: "failed"; reason?: string }[];
-    expired?: { task_id: string; terminal: "expired" }[];
-    cancelled?: { task_id: string; terminal: "cancelled" }[];
-  };
-  /** token P0 封顶标记（2026-11-22）：delegated_updates 超过 DEFAULTS.delegatedUpdatesCap 时＝被截断，值＝截断前总条数（游标推进独立不受影响——终态行不再重报，仅展示面收窄）。 */
-  delegated_updates_truncated?: number;
-  /** 停滞告警（清账批「都开始完成」#3，2026-11-22）：per-principal 现算两条——①名下 ready 定向单
-   *  超 unclaimedAlarmMs 无人认领（三唤醒通道全哑的兜底信号）；②名下租约临期（leaseExpireWarnMs
-   *  内到期断租）。非持久、与 reconcile_warnings（server 健康面）分字段。 */
-  stall_warnings?: string[];
-  workspaces: Record<string, { pending: number; new: number }>;
-  recent_events?: { seq: number; ts: string; kind: EventKind; task_id?: string; agent_id: string }[];
-}
-
-export interface StatusResult {
-  you: { agent_id: string; ide: string; cursor: number; workspace_roots: string[] };
-  state_digest: DetailDigest;
-  bootstrap: boolean;
-  watermark_gap?: true;
-  available_from?: number;
-  events: { seq: number; ts: string; kind: EventKind; task_id?: string; agent_id: string }[];
-  truncated?: true;
-  /** SKILL stub 化（orca B 吸收·甲案，2026-11-26）：条款正文下发块——仅「该 agent 尚未收到过
-   *  当前版本」的轮次携带 body（首调/版本变更轮），同版本轮键整体缺席。模板缺失（开源快照）＝
-   *  永远缺席，读方零感知（orca 降级哲学）。 */
-  skill?: { version: string; body: string };
-  /** 值守覆盖自报判读（t-0365 乙）：显式传 workspace_root 时才携带——enrolled＝值守圈在册／
-   *  uncovered＝不在（新项目未登记，提示走 watch-enroll）；unknown＝自报文件缺/读不了（值守器
-   *  未换代或无 watch 进程——弱证据不报警，不构成健康面）。 */
-  watch_coverage?: { status: "enrolled" | "uncovered" | "unknown"; reported_at?: string };
-  /** 在场投影（2026-12-01 常政批）：显式 presence:true 才携带——全员 {agent_id, ide, last_seen_ms,
-   *  inflight, state}；state＝busy(名下在飞>0)／active(last_seen<onlineWindowMs)／idle。数据源＝
-   *  requirePrincipal/verifyBearer 每调用刷新的 last_seen_ms（内存权威，opStatus 落盘）＋任务表
-   *  lease_owner 计数。 */
-  presence?: { agent_id: string; ide: string; last_seen_ms?: number; inflight: number; state: "busy" | "active" | "idle" | "unknown" }[];
-  cursor: number;
-}
-export interface DelegateResult {
-  ok: true;
-  task_id: string;
-  state_digest: SkeletonDigest;
-  /** 派单面失位守卫（2026-12-04 常政批——t-0427 蓝屏全席离场钓出投单零在场校验；判据两级，
-   * 同日按常政裁「10 分钟没接单来判断比较合适」改单侧；左相 t-0436 P1-1 修池席恒假——**检测
-   * 双源 duty ∪ 池 occupancy**）：**detected（检测级）**：to 的 agent_id 在双源（当值表＋池
-   * occupancy）零活跃条目＝桥探活挂印闭环（isConclusiveDeath("sessionNotFound")→自动挂印
-   * superseded）的死实锤面；**bridge_stale（检测级·第三级，2026-12-04 常政旨「二类三类开工」）**：
-   * 有活跃条目但可判条目（有 bridge_seen_at）**全部停跳超 bridgeStaleWindowMs**＝桥死→6h 超时
-   * 自动挂印无人执行→duty 条目时间冻结、detected 抓不到「桥死了的离场」（12-04 晨实锚：全席
-   * bridge_seen_at 停跳隔夜）；附停龄最长条目的 seat/tag/停跳时长；任一条目心跳新鲜或零可判
-   * （旧条目无心跳）不判＝宁漏勿假；**idle_queue（单侧证据级）**：目标名下**无在飞在干活**（常政补裁
-   * 「没接单的前提是没有正在处理任务」——有 claimed/working＝躺单只是排队）且其 workspace_roots
-   * 范围内有超 onlineWindowMs 无人认领的躺单（「没接单」的直接事实——扫面按目标 roots 非全库，
-   * 防跨工作区泄漏 task_id）。三级互斥单出（bridge_stale 优先于 idle_queue——停跳是更强的席状态
-   * 证据）。**单照投不拒**（「提前派给将到场者」合法场景）；字段缺键（旧数据）不判＝宁缺毋错。 */
-  target_offline_warning?: {
-    agent_id: string;
-    level: "detected" | "bridge_stale" | "idle_queue";
-    reason: "no_active_duty" | "bridge_heartbeat_stale" | "unclaimed_backlog";
-    oldest_task_id?: string;
-    oldest_unclaimed_ms?: number;
-    oldest_entry_seat?: string;
-    oldest_entry_tag?: string;
-    stale_for_ms?: number;
-  };
-}
-export interface ClaimResult {
-  ok: true;
-  task_id: string;
-  task: TaskPublic;
-  artifacts: { n: number; kind: string; path: string }[];
-  last_artifact: { n: number; kind: string; path: string } | null;
-  state_digest: SkeletonDigest;
-}
-export interface ProgressResult {
-  ok: true;
-  task_id: string;
-  status: "working" | "blocked";
-  lease_expires?: string;
-  state_digest: SkeletonDigest;
-}
-export interface TerminalResult {
-  ok: true;
-  task_id: string;
-  terminal: TerminalStatus;
-  /** orca A 吸收小件甲（2026-11-26）：链内完成时回传总线代建/幂等命中的接续单——完成方不再
-   *  「不知道系统替我建了哪张单」（bus.ts 旧锚 spawnChainLink 返回值丢弃）。键缺席＝非链单/
-   *  轮尽/建单失败（失败已留 reconcileWarnings）。旧读方不读此键即无感（降级责任同源）。 */
-  next_task?: { task_id: string; kind: "review" | "rework"; to: string };
-  state_digest: SkeletonDigest;
-}
-export interface CancelResult {
-  ok: true;
-  task_id: string;
-  cancelled: string[];
-  already_cancelled: boolean;
-  terminal?: Task["status"];
-  state_digest: SkeletonDigest;
-}
-
-/** bus_lease_table：在飞租约诊断视图（只读）——E2 EV-09 御批落地面（2026-11-25 三席堂议收敛，
- *  意见卷 dbcc654＋左相反馈 481b121）：「认领前先确认无人在持」需要「谁正在持什么」的查询面。
- *  设计三收敛：①查了才付预算——返回体不进骨架档恒附面（acc-35 门只管 digest）；②暴露阶梯——
- *  默认只列调用方观测区／task_id 单查全局可达／all_workspaces 跨区全表限编制内席位（宰相层）；
- *  ③字段白名单 4 个（不带 active_files/owner_history/workspace_root），blocked/ready 无租约态不入表。 */
-export interface LeaseTableArgs {
-  task_id?: string;
-  all_workspaces?: boolean;
-  as_tag?: string;
-  client_cwd?: string;
-}
-
-export interface LeaseTableResult {
-  ok: true;
-  /** workspace=观测区默认面／task=单查／all=跨区全表（编制内） */
-  scope: "workspace" | "task" | "all";
-  rows: { task_id: string; status: string; lease_owner: string; lease_expires: string }[];
-  state_digest: SkeletonDigest;
-}
-
-/** bus_seats：编制＋当值占用现状（只读）。seats.json 不可用 → state≠ok、label=「编制未知」、不报错 */
-export interface SeatsResult {
-  ok: true;
-  state: SeatsModel["state"];
-  label: string;
-  errors: string[];
-  /** duty.json 读取期丢弃畸形条目等诊断（B1：当值表坏了这里给 warning，工具不崩） */
-  warnings: string[];
-  v2_skipped: boolean;
-  seats: { seat: string; seal: string; duty: unknown; review: string; resident: boolean; agent_id?: string; occupancy: DutyEntry[] }[];
-  /** 项目身份池占用矩阵（P-b，t-0043 (c) 案）：一次 listPools 全量带出，面板/审计消费 */
-  pools: { workspace_key: string; seats: { seat: string; desc?: string }[]; occupancy: { seat: string; agent_id: string; tag?: string; session_id?: string; claimed_at: string; acting?: boolean; bridge_seen_at?: string }[] }[];
-  duty: DutyEntry[];
-  superseded: SupersededEntry[];
-  state_digest: SkeletonDigest;
-}
-
-/** bus_checkin：认领当值（点卯/接印） */
-export interface CheckinResult {
-  ok: true;
-  seat: string;
-  seal: string;
-  tag: string;
-  generated: boolean; // tag 是否由 server 生成（提案 §4：同日同席位扫已有取下一字母）
-  takeover: boolean;
-  /** P-b 池路径标记：seal="pool" 占位（仅回执展示，不参与任何比对——池席无封号不适用 V2 名册） */
-  pool?: { workspace_key: string };
-  superseded?: SupersededEntry;
-  duty: DutyEntry[];
-  state_digest: SkeletonDigest;
-  /** 接印换会话防线（t-0285/0286「窗口不可见」事故，2026-11-26 御批）：sid 沿用/同值/未刷新时的软警告——
-   *  server 无调用者真会话真据（session_id 由调用方自报），故警告不拒单（硬拒会误伤合法的同会话重点卯）。 */
-  warning?: string;
-}
-
-/** bus_checkout：挂印释放 */
-export interface CheckoutResult {
-  ok: true;
-  tag: string;
-  seat: string;
-  duty: DutyEntry[];
-  state_digest: SkeletonDigest;
-}
 
 // ---------------------------------------------------------------------------
 // createRuntime
@@ -581,7 +117,11 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
         // 真实写失败（磁盘满等）不许崩启动——P1 原样未动（顺序铁律），留痕下轮重启补迁
         const detail = error instanceof Error ? error.message : String(error);
         console.log(`[agent-bus] P-0 迁移失败：${detail}`);
-        return { performed: false, lines: [`⚠ 迁移失败（${detail}）：duty.json 未写、on-duty.json 未改名——下轮重启补迁`], reason: "migrate-threw" };
+        return {
+          performed: false,
+          lines: [`⚠ 迁移失败（${detail}）：duty.json 未写、on-duty.json 未改名——下轮重启补迁`],
+          reason: "migrate-threw",
+        };
       }
     })(),
     /** 本进程认知的 duty.json mtime（reload/护栏的比对基准，P-0 件 3） */
@@ -618,10 +158,22 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     // 批 1（v4 §3.9）：总闸默认开（auto_chain 缺省 undefined＝放行）；显式 false 才关——关闸即停，删键＋restart 回滚。
     // 六①修法 1：写了但类型非法（字符串 "false"/0）由 loadConfigChecked 显式按「关」——只有字面布尔 false 能关闸的旧病收口
     autoChain: cfgLoad.cfg.auto_chain !== false,
-    chainToSidTimeoutMs: (() => { const v = cfgLoad.cfg.chain_to_sid_timeout_ms; return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainToSidTimeoutMs; })(),
-    chainNudgeTimeoutMs: (() => { const v = cfgLoad.cfg.chain_nudge_timeout_ms; return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeTimeoutMs; })(),
-    chainNudgeIntervalMs: (() => { const v = cfgLoad.cfg.chain_nudge_interval_ms; return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeIntervalMs; })(),
-    directedNudgeTimeoutMs: (() => { const v = cfgLoad.cfg.directed_nudge_timeout_ms; return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.directedNudgeTimeoutMs; })(),
+    chainToSidTimeoutMs: (() => {
+      const v = cfgLoad.cfg.chain_to_sid_timeout_ms;
+      return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainToSidTimeoutMs;
+    })(),
+    chainNudgeTimeoutMs: (() => {
+      const v = cfgLoad.cfg.chain_nudge_timeout_ms;
+      return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeTimeoutMs;
+    })(),
+    chainNudgeIntervalMs: (() => {
+      const v = cfgLoad.cfg.chain_nudge_interval_ms;
+      return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeIntervalMs;
+    })(),
+    directedNudgeTimeoutMs: (() => {
+      const v = cfgLoad.cfg.directed_nudge_timeout_ms;
+      return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.directedNudgeTimeoutMs;
+    })(),
     // SX-01：非法值已由 loadConfigChecked 删键（按安全向 enforce），此处只取合法值
     pathGuardMode: cfgLoad.cfg.path_guard_mode === "warn" ? "warn" : "enforce",
     pathGuardAllow: Array.isArray(cfgLoad.cfg.path_guard_allow) ? cfgLoad.cfg.path_guard_allow.slice() : [],
@@ -654,8 +206,16 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
           if (!fresh.principals.some((f) => f.agent_id === m.agent_id)) merged.push(m);
         }
         const freshIssuedKeys = new Set(fresh.issued.map((i) => `${i.ide}:${i.name}`));
-        const issued = [...fresh.issued, ...rt.principals.issued.filter((i) => !freshIssuedKeys.has(`${i.ide}:${i.name}`))];
-        rt.principals = { ...rt.principals, schema_version: fresh.schema_version, principals: merged, issued };
+        const issued = [
+          ...fresh.issued,
+          ...rt.principals.issued.filter((i) => !freshIssuedKeys.has(`${i.ide}:${i.name}`)),
+        ];
+        rt.principals = {
+          ...rt.principals,
+          schema_version: fresh.schema_version,
+          principals: merged,
+          issued,
+        };
         st.principalsMtime = principalsMtimeOf(home);
       }
       savePrincipals(home, rt.principals);
@@ -723,7 +283,10 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     },
     resolveFor(principal, param, clientCwd?: string) {
       const displayByKey = new Map(rt.workspaces.workspaces.map((w) => [w.key, w.root]));
-      return resolveWorkspace(param, principal.workspace_roots, displayByKey, { clientCwd, resolveWsAuto: rt.resolveWsAuto });
+      return resolveWorkspace(param, principal.workspace_roots, displayByKey, {
+        clientCwd,
+        resolveWsAuto: rt.resolveWsAuto,
+      });
     },
     opStatus: (p, a, i) => opStatus(rt, p, a, i),
     opDelegate: (p, a, i) => opDelegate(rt, p, a, i),
@@ -740,19 +303,30 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     opCheckin: (p, a) => {
       const res = opCheckin(rt, p, a);
       if (!res.ok) return res;
-      const incoming = typeof a.session_id === "string" && a.session_id.trim() !== "" ? a.session_id.trim() : undefined;
+      const incoming =
+        typeof a.session_id === "string" && a.session_id.trim() !== "" ? a.session_id.trim() : undefined;
       if (incoming === undefined) return res;
       // t-0341（MiMo exec P1-1 写入侧治本）：session_id 形状软警告——非标准形态（sess_/session[-_] 前缀）
       // 提示「非标准会话 id 形态，路由面可能失效」，不硬拒（现网多宿主 sid 形态多样防误伤；执行侧白名单
       // MIMO_SID_RE 已拦注入字符，两道分工＝写入侧警、执行侧拦）。同 war n 通道拼进 warning。
-      if (!/^(sess_|ses_|session[-_])/.test(incoming)) { // ses_ 分支：MiMo gateway contact_id 同体系 sid（t-0342 P2-1 口径对齐——否则现网唯一可投的 mimo sid 反被警告）
+      if (!/^(sess_|ses_|session[-_])/.test(incoming)) {
+        // ses_ 分支：MiMo gateway contact_id 同体系 sid（t-0342 P2-1 口径对齐——否则现网唯一可投的 mimo sid 反被警告）
         const shapeWarn = `session_id 非标准会话 id 形态（须 sess_/ses_/session- 前缀起）——路由面可能失效，值守器 exec 侧白名单会拒投（got=${incoming.slice(0, 16)}…）`;
-        const wsKey = typeof a.workspace === "string" && a.workspace.trim() !== "" ? normalizeWorkspaceRoot(a.workspace).key : undefined;
+        const wsKey =
+          typeof a.workspace === "string" && a.workspace.trim() !== ""
+            ? normalizeWorkspaceRoot(a.workspace).key
+            : undefined;
         const hint = sidRecordConflictHint(rt, p.agent_id, wsKey);
         const parts = [shapeWarn, ...(hint !== undefined ? [hint] : [])];
-        return { ...res, warning: res.warning !== undefined ? `${res.warning}；${parts.join("；")}` : parts.join("；") };
+        return {
+          ...res,
+          warning: res.warning !== undefined ? `${res.warning}；${parts.join("；")}` : parts.join("；"),
+        };
       }
-      const wsKey = typeof a.workspace === "string" && a.workspace.trim() !== "" ? normalizeWorkspaceRoot(a.workspace).key : undefined;
+      const wsKey =
+        typeof a.workspace === "string" && a.workspace.trim() !== ""
+          ? normalizeWorkspaceRoot(a.workspace).key
+          : undefined;
       const hint = sidRecordConflictHint(rt, p.agent_id, wsKey);
       if (hint === undefined) return res;
       return { ...res, warning: res.warning !== undefined ? `${res.warning}；${hint}` : hint };
@@ -761,7 +335,8 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     skFor: (p, keys) => buildSK(p, keys),
     watermark: () => computeGlobalWatermark(),
     join: (p, param) => resolveAndObserve(p, param),
-    quiesce: (timeoutMs) => Promise.all([...rt.ws.values()].map((w) => w.stream.quiesce(timeoutMs))).then(() => undefined),
+    quiesce: (timeoutMs) =>
+      Promise.all([...rt.ws.values()].map((w) => w.stream.quiesce(timeoutMs))).then(() => undefined),
     startCrashAtLedger: () => {
       st.crashAfterEvent = true;
     },
@@ -795,16 +370,43 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
   // finishTerminal→spawnChainLink 真双向经转发箭头解（细案 §三 v2「延迟 getter/回填」形态——
   // 箭头体运行期引用 delegateOps 解构 const，TS 延迟求值不报）----
   const eventsOps = wireEvents({
-    rt, nowFn, st,
-    spawnChainLink: (ctx: WorkspaceCtx, source: Task, next: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] }, agent: Principal, sessionTag?: string) => spawnChainLink(ctx, source, next, agent, sessionTag),
+    rt,
+    nowFn,
+    st,
+    spawnChainLink: (
+      ctx: WorkspaceCtx,
+      source: Task,
+      next: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] },
+      agent: Principal,
+      sessionTag?: string,
+    ) => spawnChainLink(ctx, source, next, agent, sessionTag),
   });
   const { emit, finishTerminal, applyEventToTasks } = eventsOps;
   // ---- 生命周期五 op＋定向派单/自主链（拆分步 4/5：bus/ops-task.ts＋bus/ops-delegate.ts）----
   // 装配序：duty 之后（inferAsTagIfSingle 从 dutyOps 解构）；emit/finishTerminal 传闭包 hoisted
   // 函数引用（步 5 events 迁出前留守 bus.ts，finishTerminal→spawnChainLink 双向经此解）。
-  const taskOps = wireOpsTask({ rt, nowFn, ix, resolveAndObserve, buildSK, findTaskFor, checkLeaseForWrite, checkLeaseOwnerEpoch, checkLeaseSession, inferAsTagIfSingle });
+  const taskOps = wireOpsTask({
+    rt,
+    nowFn,
+    ix,
+    resolveAndObserve,
+    buildSK,
+    findTaskFor,
+    checkLeaseForWrite,
+    checkLeaseOwnerEpoch,
+    checkLeaseSession,
+    inferAsTagIfSingle,
+  });
   const { opClaim, opProgress, opComplete, opFail, opCancel } = taskOps;
-  const delegateOps = wireOpsDelegate({ rt, nowFn, ix, resolveAndObserve, buildSK, emit, inferAsTagIfSingle });
+  const delegateOps = wireOpsDelegate({
+    rt,
+    nowFn,
+    ix,
+    resolveAndObserve,
+    buildSK,
+    emit,
+    inferAsTagIfSingle,
+  });
   const { spawnChainLink, opDelegate } = delegateOps;
   // ---- scan 四块值守子逻辑（拆分步 7：bus/maintenance.ts）——wire 在 events 后（直收 emit/
   // finishTerminal 实体引用，无 ix() 舱口需求——装配序约束只在 ops-task）＋ workspaceOps 的
@@ -815,13 +417,24 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
 
   // 把闭包函数挂到 rt 内部命名空间
 
-  rtIx.__internals = { registerWorkspace, observe, emit, finishTerminal, spawnChainLink, displayRootOf, scan };
+  rtIx.__internals = {
+    registerWorkspace,
+    observe,
+    emit,
+    finishTerminal,
+    spawnChainLink,
+    displayRootOf,
+    scan,
+  };
 
   function load(): void {
     fs.mkdirSync(home, { recursive: true });
     // RLY-02 吊销事务对账：先于 principals 载入收口（半吊销态在认证面消费前续删完毕）
     const revokeTxResult = reconcileRevokeTx(home, new Date().toISOString());
-    for (const agentId of revokeTxResult.done) rt.reconcileWarnings.push(`吊销事务续删完成：agent_id=${agentId}（崩溃窗口：三面删除中途死，已按 revoke-tx 日志幂等收口）`);
+    for (const agentId of revokeTxResult.done)
+      rt.reconcileWarnings.push(
+        `吊销事务续删完成：agent_id=${agentId}（崩溃窗口：三面删除中途死，已按 revoke-tx 日志幂等收口）`,
+      );
     for (const w of revokeTxResult.warnings) rt.reconcileWarnings.push(`吊销事务对账：${w}`);
     rt.principals = loadPrincipals(home);
     st.principalsMtime = principalsMtimeOf(home); // 载入后同步认知（重载基准）
@@ -835,10 +448,26 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     rt.configWarnings = cl.warnings;
     const bootSeg = cl.cfg.bootstrap_enabled === false ? " boot=off" : ""; // boot 段仅 off 显（同 :572 注——默认态零增量守 acc-50⑭ 预算）
     rt.configFlags = `auto_chain=${cl.cfg.auto_chain === false ? "off" : "on"} strict=${cl.cfg.strict_session === true ? "on" : "off"} resolve_ws=${cl.cfg.resolve_ws_auto === true ? "on" : "off"} as_tag=${cl.cfg.as_tag_infer !== false ? "on" : "off"}${bootSeg} port=${cl.cfg.port}`;
-    { const v = cl.cfg.chain_to_sid_timeout_ms; rt.chainToSidTimeoutMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainToSidTimeoutMs; }
-    { const v = cl.cfg.chain_nudge_timeout_ms; rt.chainNudgeTimeoutMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeTimeoutMs; }
-    { const v = cl.cfg.chain_nudge_interval_ms; rt.chainNudgeIntervalMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeIntervalMs; }
-    { const v = cl.cfg.directed_nudge_timeout_ms; rt.directedNudgeTimeoutMs = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.directedNudgeTimeoutMs; }
+    {
+      const v = cl.cfg.chain_to_sid_timeout_ms;
+      rt.chainToSidTimeoutMs =
+        typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainToSidTimeoutMs;
+    }
+    {
+      const v = cl.cfg.chain_nudge_timeout_ms;
+      rt.chainNudgeTimeoutMs =
+        typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeTimeoutMs;
+    }
+    {
+      const v = cl.cfg.chain_nudge_interval_ms;
+      rt.chainNudgeIntervalMs =
+        typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.chainNudgeIntervalMs;
+    }
+    {
+      const v = cl.cfg.directed_nudge_timeout_ms;
+      rt.directedNudgeTimeoutMs =
+        typeof v === "number" && Number.isFinite(v) && v > 0 ? v : DEFAULTS.directedNudgeTimeoutMs;
+    }
     rt.pathGuardMode = cl.cfg.path_guard_mode === "warn" ? "warn" : "enforce";
     rt.pathGuardAllow = Array.isArray(cl.cfg.path_guard_allow) ? cl.cfg.path_guard_allow.slice() : [];
     rt.wakeOutboxEnabled = cl.cfg.wake_outbox_enabled !== false;
@@ -855,41 +484,62 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     //
     // 立场：只统计并写 reconcileWarnings，**不删行、不改台账**（append-only 是铁律），
     // 也不阻断写入（别的实例直接写盘，本实例拦不住）。
-    const rosterIds = new Set(rt.principals.issued.map((i) => i.agent_id).filter((x): x is string => typeof x === "string" && x !== ""));
+    const rosterIds = new Set(
+      rt.principals.issued
+        .map((i) => i.agent_id)
+        .filter((x): x is string => typeof x === "string" && x !== ""),
+    );
     // task.created 行解析（抬底素材＋差集告警共用）：行级 substring 预筛后才 parse，控制成本；
     // R-A7 名册过滤（外来代写入不计入）口径两处一致。
-    const collectCreatedIds = (raw: string, into: Set<string>): void => {
-      for (const line of raw.split("\n")) {
-        if (!line.includes('"task.created"')) continue;
-        try {
-          const parsed = JSON.parse(line) as { kind?: string; task_id?: string; agent_id?: string };
-          if (parsed.kind === "task.created" && parsed.task_id && typeof parsed.agent_id === "string" && rosterIds.has(parsed.agent_id)) {
-            into.add(parsed.task_id);
-          }
-        } catch {
-          /* 坏行容忍（readJsonl 同语义） */
-        }
+    // QX-01 子项①：改**流式逐行**——旧版先 readFileSync 整段成串、再 split 成行数组，
+    // 10 万行台账下"整串+行数组"两份全量副本同时驻留。这里直接挂在 readJsonlStream 的
+    // onRow 上，内存只留当前行。判据（roster 过滤 + 坏行容忍）与旧版逐字一致。
+    const collectCreatedIdsFromRow = (
+      parsed: { kind?: string; task_id?: string; agent_id?: string },
+      into: Set<string>,
+    ): void => {
+      if (
+        parsed.kind === "task.created" &&
+        parsed.task_id &&
+        typeof parsed.agent_id === "string" &&
+        rosterIds.has(parsed.agent_id)
+      ) {
+        into.add(parsed.task_id);
       }
     };
     for (const w of rt.workspaces.workspaces) {
       const ctx = registerWorkspace(w.key, w.root);
       for (const warning of ctx.stream.recoveryWarnings) rt.reconcileWarnings.push(`[${w.key}] ${warning}`);
-      const { recovered, truncatedTail } = ctx.stream.replay(seen);
-      if (truncatedTail) rt.reconcileWarnings.push(`[${w.key}] events.jsonl 末尾截断行已容忍`);
-      // 外来代统计：**必须直读盘上原始行**，不能用 ctx.stream.events——
-      // replay(seen) 会按 event_id 去重（这正是 R-A7 的病灶：重放把污染行折叠掉了），
-      // 所以 replay 之后再看 events 已经是「干净」的，永远统计不出重复。
+      // HX-04 崩点三（t-0483）：把快照覆盖水位交给重放面定界——水位之后的已索引封段必须补读，
+      // 否则「封段已索引故不重放 + 快照比封段旧」两头落空，任务态静默丢（实测一次 49 条）。
+      // 外来代统计的工具（QX-01）：这统计**必须看盘上原始行**（replay 会按 event_id 去重，
+      // 正是 R-A7 的病灶——重放把污染行折叠掉了，事后看 events 已是「干净」的，永远统计不出重复）。
+      // 故把回调挂进 replay 的流式读取，**同一趟**捎带做幽灵/重复统计与 createdIds 收集，
+      // 不再为它另起一趟整段读（10 万事件实测省 ~72ms，读的是刚读过的同一批字节）。
+      // 回调只看**当前段**（原实现口径就是 events.jsonl），故按行所属文件过滤。
+      const createdIds = new Set<string>();
       const ghosts = new Set<string>();
       let dupEventIds = 0;
-      {
-        const ids = new Set<string>();
-        const rawRows = readJsonl<BusEvent>(path.join(w.root, ".agent-bus", "events.jsonl"));
-        for (const ev of rawRows.rows) {
-          if (ids.has(ev.event_id)) dupEventIds += 1;
-          else ids.add(ev.event_id);
+      const rawIds = new Set<string>();
+      const { recovered, truncatedTail, gapSegments } = ctx.stream.replay(
+        seen,
+        ctx.snapshot.coveredSeq,
+        (ev, isCurrent) => {
+          if (!isCurrent) return;
+          if (rawIds.has(ev.event_id)) dupEventIds += 1;
+          else rawIds.add(ev.event_id);
           const aid = ev.agent_id;
-          if (typeof aid === "string" && aid !== "" && aid !== "system" && !rosterIds.has(aid)) ghosts.add(aid);
-        }
+          if (typeof aid === "string" && aid !== "" && aid !== "system" && !rosterIds.has(aid))
+            ghosts.add(aid);
+          collectCreatedIdsFromRow(ev, createdIds);
+        },
+      );
+      if (truncatedTail) rt.reconcileWarnings.push(`[${w.key}] events.jsonl 末尾截断行已容忍`);
+      if (gapSegments.length > 0) {
+        // 可观测：这条窗口被补上时必须留痕——不然「修好了」和「本来就没坏」看起来一样。
+        rt.reconcileWarnings.push(
+          `[${w.key}] 快照覆盖水位 ${ctx.snapshot.coveredSeq} 之后的已索引封段已补入重放面：${gapSegments.join("、")}（HX-04 崩点三窗口，t-0483）`,
+        );
       }
       if (ghosts.size > 0 || dupEventIds > 0) {
         rt.reconcileWarnings.push(
@@ -913,8 +563,20 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       // 状态修正比对基线（t-0057 §四：**重放后统一比对一次**，不逐事件比——逐事件会把
       // 「created 重置→claimed 改回」的中间态也计成修正，健康重启虚报 N 条；
       // 比对用键序无关序列化，快照写盘键序与运行时构建序不同不会虚报）
+      // QX-01：**懒采基线**（此前是重放前全表 stableJsonOf 一遍 + 重放后全表再一遍，10 万事件
+      // 实测 129ms＋156ms＝285ms，只为拼一句「修正 N 条」的诊断告警）。
+      // 等价性论证（不是「差不多」）：applyEventToTasks 只写 ev.task_id 指向的那一条（created
+      // 另加一条），从不改别的行——所以未被任何事件触及的任务，其 stableJson 前后**逐字节相同**，
+      // 永远进不了 rebuiltUpdatedIds。因此「全表比对」＝「只比对被触及过的行」，是个集合等式。
+      // 采集时机仍严格在重放前（snapBefore 在 apply 前一刻调），故中间态依旧不会虚报。
       const beforeJson = new Map<string, string>();
-      for (const [id, t] of ctx.tasks) beforeJson.set(id, stableJsonOf(t));
+      const touchedIds = new Set<string>();
+      const snapBefore = (id: string | undefined): void => {
+        if (id === undefined || touchedIds.has(id)) return;
+        touchedIds.add(id);
+        const t = ctx.tasks.get(id);
+        if (t !== undefined) beforeJson.set(id, stableJsonOf(t)); // 全新任务无基线＝不进「状态修正」计数（另由 rebuiltFromEvents 计）
+      };
       let rebuiltFromEvents = 0;
       let hydrationFailures = 0;
       let firstHydrationFailSeq: number | null = null;
@@ -928,10 +590,29 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
           try {
             const row = JSON.parse(line) as { event_id?: string; intent_head?: string };
             if (row.event_id && row.intent_head) payloadDigestMap.set(row.event_id, row.intent_head);
-          } catch { /* 坏行跳过 */ }
+          } catch {
+            /* 坏行跳过 */
+          }
         }
-      } catch { /* 无摘要文件＝首版直删时代旧伤，走拒建口 */ }
-      for (const ev of [...recovered].sort((a, b) => a.seq - b.seq)) {
+      } catch {
+        /* 无摘要文件＝首版直删时代旧伤，走拒建口 */
+      }
+      // QX-01②：**只跳过「应用」这一步，不裁 recovered 本身**。
+      //
+      // 【踩过的坑，值得写下来】第一版我给 EventStream.replay 加了 applyFromSeq，直接把水位之前的
+      // 事件从 recovered 里剔掉。tx-01a 15/15 全绿，全套却红了 6 个——全是崩溃窗口自愈用例：
+      // 验收 13②/acc-44⑲/acc-50⑬/acc-50⑬b/acc-53③/F-A11-1。根因是 recovered 有**多个消费者**：
+      //   ① 任务态 apply（本循环）——快照 covered_seq 保证「效果已在 tasks 里」，可以跳；
+      //   ② 台账补账 ctx.ledger.reconcile(terminalEvents)（下方）——台账**不在快照里**，必须看全窗；
+      //   ③ 链单补建（下方 chain_next 扫描）——同样不在快照里，必须看全窗。
+      // 一句话：covered_seq 是**任务态**的水位，不是「一切副作用」的水位。共享出口上裁一刀，
+      // 就把别人的活也裁了。故正确做法是在**消费者侧**各自判水位，而不是在产出侧裁。
+      // 判据：seq ≤ coveredSeq 的事件，其任务态效果已落在快照里（applyEventToTasks 整条重建会把
+      // 更新的 claimed/completed 打回 ready——重放它们不是保守而是错，t-0483 已论证）。
+      // QX-01：不复制不重排——EventStream.replay 已在返回前按 seq 升序排定（items.sort 之后才
+      // push 进 recovered），故此处的 [...recovered].sort() 是整表浅拷贝 + 二次排序（10 万事件
+      // 下 2.5 万个元素白复制一遍）。顺序判据由产出侧保证，消费者直接按序读。
+      for (const ev of recovered) {
         if (ev.payload === undefined && typeof ev.payload_ref === "string" && ev.payload_ref !== "") {
           // 读侧归一走 store.payloadRefToPath（写入侧已统一正斜杠，但**存量台账仍是反斜杠**——
           // 旧引用必须仍可解析，故归一保留在此：与写侧共用「归一」逻辑，不共用「产出」逻辑）。
@@ -959,20 +640,26 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
             }
           }
         }
+        // QX-01②：水位之前的事件**跳过「应用」这一步**（任务态效果已落在快照里），但仍走上方
+        // 载荷水合——水合是**诊断面**（水合失败要落告警，acc-53③ 的语义边界就在这），
+        // 不是任务态应用面。裁在应用侧而非循环入口，正是为了不把诊断一并裁掉（第一版裁在
+        // 循环顶，水合告警随之消失，acc-53③ 当场红——详见上方多消费者注记）。
+        if (ev.seq <= ctx.snapshot.coveredSeq) continue;
         if (ev.kind.startsWith("task.")) {
           // L1 检单 P0 治本：水合失败的 task.created **拒建**（空意图任务是最坏方向的静默错建，
           // t-0054 §五.1——delegatee 会成空串；拒建＋聚合告警胜于静默错建）。非 created 行照常
           // apply（无 task 可 apply 自然跳过，计数语义不变）。
           if (ev.kind === "task.created" && failedHydrationSeqs.has(String(ev.seq))) continue;
           const had = ctx.tasks.has(ev.task_id!);
+          snapBefore(ev.task_id);
           applyEventToTasks(ctx, ev);
           if (!had && ctx.tasks.has(ev.task_id!)) rebuiltFromEvents += 1;
         }
       }
       const rebuiltUpdatedIds = new Set<string>();
-      for (const [id, t] of ctx.tasks) {
-        const b = beforeJson.get(id);
-        if (b !== undefined && b !== stableJsonOf(t)) rebuiltUpdatedIds.add(id);
+      for (const [id, b] of beforeJson) {
+        const t = ctx.tasks.get(id);
+        if (t !== undefined && b !== stableJsonOf(t)) rebuiltUpdatedIds.add(id);
       }
       if (rebuiltFromEvents > 0) {
         rt.reconcileWarnings.push(
@@ -982,11 +669,15 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       if (rebuiltUpdatedIds.size > 0) {
         // 状态推进型修正（快照陈旧但条目在）：结果正确但事后无法从 bus_status 看出「重启修正过多少条」
         // 的可观测性缺口（t-0054 §五.2）
-        rt.reconcileWarnings.push(`[${w.key}] 快照状态陈旧，事件流修正 ${rebuiltUpdatedIds.size} 条任务态（仅状态推进，条目已在）`);
+        rt.reconcileWarnings.push(
+          `[${w.key}] 快照状态陈旧，事件流修正 ${rebuiltUpdatedIds.size} 条任务态（仅状态推进，条目已在）`,
+        );
       }
       if (hydrationFailures > 0) {
         if (hydrationFailures > 0) {
-          rt.reconcileWarnings.push(`[${w.key}] 外置载荷水合失败 ×${hydrationFailures}（最早 seq=${firstHydrationFailSeq ?? "?"}；水合失败的 task.created 已拒建不静默错建——外置载荷七日固化摘要后 GC：建单有摘要可降级恢复，完成/进度删时不留摘要〔外审判读卷六③〕）`);
+          rt.reconcileWarnings.push(
+            `[${w.key}] 外置载荷水合失败 ×${hydrationFailures}（最早 seq=${firstHydrationFailSeq ?? "?"}；水合失败的 task.created 已拒建不静默错建——外置载荷七日固化摘要后 GC：建单有摘要可降级恢复，完成/进度删时不留摘要〔外审判读卷六③〕）`,
+          );
         }
       }
       // 差集告警（t-0054 §三）：全流 task.created 去重集合 − 重建后任务集合 ≠ ∅ → 列缺失 task_id
@@ -994,25 +685,46 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       // 均在扫描口径内——归档纳入随 t-0175 P3 批）。行级 substring 预筛后才 parse，控制成本。
       // **排除 R-A7 幽灵**（t-0057 §五）：agent_id 不在本 home 名册的外来写入已有专门告警，
       // 不进差集——否则病因指错（「疑似快照损坏」实为别的实例写盘），运维排查方向全错。
-      const createdIds = new Set<string>();
       let maxRawSeq = 0; // A10 治本②（t-0173 考据 4.2）：封段/归档行携带的 seq 高水位——advanceTo 素材扩段（回退固化的结构性成因收口）
       const busDirAbs = path.join(w.root, ".agent-bus");
       const segFiles = fs
         .readdirSync(busDirAbs)
         .filter((n) => /^events(-\d+)?\.jsonl$/.test(n))
         .map((n) => path.join(busDirAbs, n));
-      for (const seg of segFiles) {
-        let raw = "";
-        try {
-          raw = fs.readFileSync(seg, "utf8");
-        } catch {
-          continue; // 段文件读不到（竞态/权限）不阻断启动
+      // QX-01：**正常路径免全扫**。这段扫描的唯一产物是 createdIds，而 createdIds 只被用于
+      // 一件事——拼「缺 N 条任务」的差集告警（下方 missingTasks）。段索引已带 created_count
+      // （子项③，封段/追加时算），故可先用元数据判「有没有可能缺」：
+      //   · 全部段 created_count 之和 ≤ 任务表条数 → 不可能有缺（集合差为空），整趟扫描跳过；
+      //   · 否则（真出现缺口 / 元数据缺失）才全扫点名——那是异常路径，多花百来毫秒值得。
+      // 判据不是「大概齐」：差集为空 ⇐ #{created} ≤ #tasks（去重后 createdIds ⊆ tasks 的必要条件），
+      // 元数据之和是 createdIds 的上界（含未去重与名册外），故上界 ≤ 任务数 ⇒ 差集必为空。
+      const segMetas = ctx.stream.segmentsInfo();
+      const createdUpperBound = segMetas.reduce(
+        (n, m) => n + (typeof m.created_count === "number" ? m.created_count : Number.POSITIVE_INFINITY),
+        0,
+      );
+      const needFullScan = !(createdUpperBound <= ctx.tasks.size);
+      if (needFullScan) {
+        for (const seg of segFiles) {
+          // 流式：只是要 task.created 的 id 集合，不需要把整段读成一串。
+          // 行级预筛：归档那一趟早就这么做了（下方 `line.includes('"task.created"')`），
+          // 活跃段这趟却对**每一行**都 JSON.parse——同一批字节两套判据。
+          if (!fs.existsSync(seg)) continue;
+          // 当前段已由 replay 那趟逐行扫过（同一批字节，createdIds 也在那里收集），跳过。
+          if (path.basename(seg) === "events.jsonl") continue;
+          readJsonlStream<{ kind?: string; task_id?: string; agent_id?: string; seq?: number }>(seg, {
+            preFilter: '"task.created"',
+            onRow: (row) => {
+              collectCreatedIdsFromRow(row, createdIds);
+            },
+          });
         }
-        collectCreatedIds(raw, createdIds);
-        for (const m of raw.matchAll(/"seq":(\d+)/g)) {
-          const v = Number(m[1]);
-          if (v > maxRawSeq) maxRawSeq = v;
-        }
+      }
+      // seq 高水位改用**段索引元数据**（同一趟扫描的第二份产出，QX-01③ 已算好落盘）：
+      // reconcileSegments 在构造期已把索引与磁盘逐段核对过（补录未索引封段/归档、纠正错位指针），
+      // 故此处的 max_seq 是盘上权威值的缓存，不是过期提示。用它可以省掉上面那趟 10 万行逐行读 seq。
+      for (const sm of ctx.stream.segmentsInfo()) {
+        if (typeof sm.max_seq === "number" && sm.max_seq > maxRawSeq) maxRawSeq = sm.max_seq;
       }
       // 归档段进抬底素材（L1 t-0175 P3 配套）：「快照丢失＋高号行已归档」双边界下活跃段封顶＝
       // 重发归档号（检单 §五端到端打出 t-0004 重发——t-0169 同型）。归档段内容不可变，
@@ -1020,23 +732,46 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       let archiveFiles: string[] = [];
       try {
         archiveFiles = fs.readdirSync(path.join(busDirAbs, "archive")).filter((n) => isArchiveName(n));
-      } catch { /* 无归档目录＝首启常态 */ }
+      } catch {
+        /* 无归档目录＝首启常态 */
+      }
       for (const n of archiveFiles) {
         let raw = "";
         try {
+          // 归档段必须整段解压（gzip 不支持随机行访问）——但解压后的字符串解析完即可回收，
+          // 与原实现同量级；这里保留原形态并在下方逐行解析。
           raw = zlib.gunzipSync(fs.readFileSync(path.join(busDirAbs, "archive", n))).toString("utf8");
         } catch {
           continue; // 归档读不到（竞态/权限）不阻断启动
         }
-        collectCreatedIds(raw, createdIds);
-        for (const m of raw.matchAll(/"seq":(\d+)/g)) {
-          const v = Number(m[1]);
-          if (v > maxRawSeq) maxRawSeq = v;
+        for (const line of raw.split("\n")) {
+          if (line === "" || !line.includes('"task.created"')) {
+            const m0 = /"seq":(\d+)/.exec(line);
+            if (m0) {
+              const v0 = Number(m0[1]);
+              if (v0 > maxRawSeq) maxRawSeq = v0;
+            }
+            continue;
+          }
+          try {
+            const parsed = JSON.parse(line) as {
+              kind?: string;
+              task_id?: string;
+              agent_id?: string;
+              seq?: number;
+            };
+            collectCreatedIdsFromRow(parsed, createdIds);
+            if (typeof parsed.seq === "number" && parsed.seq > maxRawSeq) maxRawSeq = parsed.seq;
+          } catch {
+            /* 坏行容忍 */
+          }
         }
       }
       const missingTasks = [...createdIds].filter((id) => !ctx.tasks.has(id));
       if (missingTasks.length > 0) {
-        rt.reconcileWarnings.push(`[${w.key}] 事件流有 ${createdIds.size} 条 task.created、重建后缺 ${missingTasks.length} 条不在任务表（疑似快照损坏）：${missingTasks.join("、")}`);
+        rt.reconcileWarnings.push(
+          `[${w.key}] 事件流有 ${createdIds.size} 条 task.created、重建后缺 ${missingTasks.length} 条不在任务表（疑似快照损坏）：${missingTasks.join("、")}`,
+        );
       }
       // 任务号抬底素材：快照任务键 ∪ 全流（活跃＋已封＋归档）task.created 去重集合——两路取 max，
       // 恢复期一次性抬回（advanceTaskCounter）。归档段纳入＝t-0175 P3 收口（快照丢失边界不再封顶于活跃段）
@@ -1058,7 +793,8 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
         let rebuiltLinks = 0;
         for (const ev of recovered) {
           if (!ev.kind.startsWith("task.")) continue;
-          if (!["task.completed", "task.failed", "task.cancelled", "task.expired"].includes(ev.kind)) continue;
+          if (!["task.completed", "task.failed", "task.cancelled", "task.expired"].includes(ev.kind))
+            continue;
           const nx = (ev.payload as Record<string, unknown> | undefined)?.["chain_next"];
           if (nx === null || typeof nx !== "object") continue;
           const src = ctx.tasks.get(ev.task_id!);
@@ -1071,11 +807,18 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
             // v4 补建只读 chain_next.kind＝拼装 intent 缺【发现项】/【返工范围】→ 敏感门链单闸照不
             // 命中＝重启一次即绕闸（探针实锚）。修好后此类补建会被闸拦（正是应有行为），同时见 P2-3。
             const findings = pl?.["findings"];
-            const built = spawnChainLink(ctx, src, {
-              kind: nxRec.kind,
-              ...(nxRec.intent !== undefined ? { intent: nxRec.intent } : {}),
-              ...(Array.isArray(findings) ? { findings: findings as { level: "P0" | "P1" | "P2"; text: string; ref?: string }[] } : {}),
-            }, systemPrincipal());
+            const built = spawnChainLink(
+              ctx,
+              src,
+              {
+                kind: nxRec.kind,
+                ...(nxRec.intent !== undefined ? { intent: nxRec.intent } : {}),
+                ...(Array.isArray(findings)
+                  ? { findings: findings as { level: "P0" | "P1" | "P2"; text: string; ref?: string }[] }
+                  : {}),
+              },
+              systemPrincipal(),
+            );
             // t-0327 左相 P2-3：闸 return null（不建，orca A 语义）不计数——无条件自增＝DT 报
             // 「补建已自愈」而链实际仍断（同一次重启出现自相矛盾两行）。被拦的留痕由链单闸警告行承担。
             if (built !== null) rebuiltLinks += 1;
@@ -1084,13 +827,24 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
             rt.reconcileWarnings.push(`[${w.key}] 链单补建失败（源单 ${src.task_id}）：${msg}`);
           }
         }
-        if (rebuiltLinks > 0) rt.reconcileWarnings.push(`[${w.key}] 链单补建 ${rebuiltLinks} 张（崩溃窗口：终态行在、接续单未建，已按 chain_next 自愈）`);
+        if (rebuiltLinks > 0)
+          rt.reconcileWarnings.push(
+            `[${w.key}] 链单补建 ${rebuiltLinks} 张（崩溃窗口：终态行在、接续单未建，已按 chain_next 自愈）`,
+          );
       }
       // 重建后从活跃段补台账（F-A11-1 自愈）
-      const terminalEvents = recovered.filter((e) => e.kind.startsWith("task.completed") || e.kind.startsWith("task.failed") || e.kind.startsWith("task.cancelled") || e.kind.startsWith("task.expired"));
+      const terminalEvents = recovered.filter(
+        (e) =>
+          e.kind.startsWith("task.completed") ||
+          e.kind.startsWith("task.failed") ||
+          e.kind.startsWith("task.cancelled") ||
+          e.kind.startsWith("task.expired"),
+      );
       const rec = ctx.ledger.reconcile(terminalEvents, (tid) => ctx.tasks.get(tid));
       if (rec.inserted > 0) {
-        rt.reconcileWarnings.push(`[${w.key}] 台账缺 ${rec.inserted} 行（崩溃窗口），已按活跃段终态事件补插自愈`);
+        rt.reconcileWarnings.push(
+          `[${w.key}] 台账缺 ${rec.inserted} 行（崩溃窗口），已按活跃段终态事件补插自愈`,
+        );
       }
       ctx.snapshot.maybeWrite([...ctx.tasks.values()], nowFn(), true);
     }
@@ -1101,10 +855,19 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       for (const ctx of rt.ws.values()) {
         // 台账事实源＝ctx.tasks（replay 已重建）+ 事件流 task.created 的 payload.to（任务表里的
         // delegatee 是判据正源，这里只用它；事件流那趟只补 created_seq 审计值）。
+        // QX-01：createdSeq 只对**活单**有意义——终态单在下方 dispositionOf 里走 ack_terminal
+        // 分支（只读 fact.status，不看 createdSeq），故不必为全表建映射。旧版遍历
+        // ctx.stream.events（10 万行）建 Map、覆盖全部 12500 单，其中 12000+ 是终态、白建。
+        // 这里只保留「仍需投递判据」的活单候选，语义等价、量级降到个位。
         const createdSeqOf = new Map<string, number>();
+        for (const t of ctx.tasks.values()) {
+          if (["completed", "failed", "cancelled", "expired"].includes(t.status)) continue;
+          createdSeqOf.set(t.task_id, 0); // 活单兜底下界；下面若能拿到真值再覆盖
+        }
         for (const ev of ctx.stream.events) {
           if (ev.kind !== "task.created") continue;
           if (typeof ev.task_id !== "string") continue;
+          if (!createdSeqOf.has(ev.task_id)) continue; // 终态单不建（见上）
           createdSeqOf.set(ev.task_id, Number.isFinite(ev.seq) ? ev.seq : 0);
         }
         const ledgerFacts = new Map<string, LedgerFactOf>();
@@ -1118,11 +881,23 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
           });
         }
         const rec = reconcileOutbox(ctx.root, ctx.key, ledgerFacts, rt.isoNow(), nowFn());
-        if (rec.rebuilt.length > 0) rt.reconcileWarnings.push(`[${ctx.key}] outbox 对账补建 ${rec.rebuilt.length} 条投递（崩溃窗口：事件已落、投递意图缺失/未升，已重建为 pending）`);
-        if (rec.dropped.length > 0) rt.reconcileWarnings.push(`[${ctx.key}] outbox 对账丢弃 ${rec.dropped.length} 条幽灵投递（prepared 无对应 task.created——崩在两步之间，单不存在）`);
+        if (rec.rebuilt.length > 0)
+          rt.reconcileWarnings.push(
+            `[${ctx.key}] outbox 对账补建 ${rec.rebuilt.length} 条投递（崩溃窗口：事件已落、投递意图缺失/未升，已重建为 pending）`,
+          );
+        if (rec.dropped.length > 0)
+          rt.reconcileWarnings.push(
+            `[${ctx.key}] outbox 对账丢弃 ${rec.dropped.length} 条幽灵投递（prepared 无对应 task.created——崩在两步之间，单不存在）`,
+          );
         // t-0469 实弹 P1 修：终态对账。此前无此面，启动对账把 11 月全史终态单回填成 pending。
-        if (rec.ackedTerminal.length > 0) rt.reconcileWarnings.push(`[${ctx.key}] outbox 对账结清 ${rec.ackedTerminal.length} 条终态单投递（已 completed/failed/cancelled/expired——投了是僵尸唤醒，t-0469 实锚）`);
-        if (rec.skippedStale.length > 0) rt.reconcileWarnings.push(`[${ctx.key}] outbox 对账跳过 ${rec.skippedStale.length} 条越窗活单（created 早于回填窗 ${Math.round(BACKFILL_WINDOW_MS / 3600_000)}h——归池/催办面，启动时不复活投递）`);
+        if (rec.ackedTerminal.length > 0)
+          rt.reconcileWarnings.push(
+            `[${ctx.key}] outbox 对账结清 ${rec.ackedTerminal.length} 条终态单投递（已 completed/failed/cancelled/expired——投了是僵尸唤醒，t-0469 实锚）`,
+          );
+        if (rec.skippedStale.length > 0)
+          rt.reconcileWarnings.push(
+            `[${ctx.key}] outbox 对账跳过 ${rec.skippedStale.length} 条越窗活单（created 早于回填窗 ${Math.round(BACKFILL_WINDOW_MS / 3600_000)}h——归池/催办面，启动时不复活投递）`,
+          );
         for (const p of rec.problems) rt.reconcileWarnings.push(`[${ctx.key}] outbox：${p}`);
       }
     }
@@ -1162,14 +937,23 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
         if (t.nudge !== true || isTerminal(t.status)) continue;
         const src = t.parent_id !== undefined ? ctx.tasks.get(t.parent_id) : undefined;
         if (src === undefined) continue;
-        const srcRevived = (src.status === "claimed" || src.status === "working") && src.lease_owner !== undefined && src.lease_owner !== "";
+        const srcRevived =
+          (src.status === "claimed" || src.status === "working") &&
+          src.lease_owner !== undefined &&
+          src.lease_owner !== "";
         if (srcRevived || isTerminal(src.status)) {
           t.status = "cancelled";
           t.lease_owner = undefined;
           t.lease_expires = undefined;
           t.active_files = [];
           t.last_activity_ms = nowFn();
-          finishTerminal(ctx, t, "cancelled", { reason: "nudge_auto_revoked", nudge_source: src.task_id, source_status: src.status }, systemPrincipal());
+          finishTerminal(
+            ctx,
+            t,
+            "cancelled",
+            { reason: "nudge_auto_revoked", nudge_source: src.task_id, source_status: src.status },
+            systemPrincipal(),
+          );
         }
       }
       ctx.snapshot.maybeWrite([...ctx.tasks.values()], now);
@@ -1181,10 +965,15 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       if (rt.wakeOutboxEnabled) {
         try {
           const sw = sweepOutboxTerminal(ctx.root, ctx.tasks, rt.isoNow(), now);
-          if (sw.acked.length > 0) rt.reconcileWarnings.push(`[${ctx.key}] outbox 运行期兜底结清 ${sw.acked.length} 条终态投递（ack 入口漏点自愈）`);
+          if (sw.acked.length > 0)
+            rt.reconcileWarnings.push(
+              `[${ctx.key}] outbox 运行期兜底结清 ${sw.acked.length} 条终态投递（ack 入口漏点自愈）`,
+            );
           for (const pr of sw.problems) rt.reconcileWarnings.push(`[${ctx.key}] outbox 扫描：${pr}`);
         } catch (e) {
-          rt.reconcileWarnings.push(`[${ctx.key}] outbox 运行期兜底失败（不阻断扫描）：${e instanceof Error ? e.message : String(e)}`);
+          rt.reconcileWarnings.push(
+            `[${ctx.key}] outbox 运行期兜底失败（不阻断扫描）：${e instanceof Error ? e.message : String(e)}`,
+          );
         }
       }
     }
@@ -1200,7 +989,10 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
         gcRemoved += r.removed;
         gcDigested += r.digested;
       }
-      if (gcRemoved > 0) rt.reconcileWarnings.push(`[payload-gc] 外置 payload 固化摘要后清理 ${gcRemoved} 个（摘要恢复面 ${gcDigested} 条——payload-digests.jsonl 永续）`);
+      if (gcRemoved > 0)
+        rt.reconcileWarnings.push(
+          `[payload-gc] 外置 payload 固化摘要后清理 ${gcRemoved} 个（摘要恢复面 ${gcDigested} 条——payload-digests.jsonl 永续）`,
+        );
     }
     rt.seq.persist();
     rt.savePrincipals();
@@ -1231,16 +1023,48 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
 
 // 版本单真源＝server/package.json（发布工具链/npm/tag 以包为准，代码跟包走——B 级版本基线 2026-11-28）。
 // 读盘失败兜底 "0.0.0" 仅防启动面炸（正常路径包内必有 version 字段）。
-const pkgOf = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version?: string };
+const pkgOf = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+  version?: string;
+};
 export const VERSION: string = pkgOf.version ?? "0.0.0";
 
 interface RuntimeInternals {
   __internals: {
     registerWorkspace(key: string, root: string): WorkspaceCtx;
     observe(p: Principal, key: string): void;
-    emit(ctx: WorkspaceCtx, partial: { kind: EventKind; agent_id: string; ide?: string; model?: string; run_id?: string; task_id?: string; session_tag?: string; session_id?: string; chain_owner?: string; chain_via?: ChainVia; chain?: ChainInfo; payload?: Record<string, unknown> }): BusEvent;
-    finishTerminal(ctx: WorkspaceCtx, task: Task, terminal: TerminalStatus, payload: Record<string, unknown>, agent: Principal, sessionTag?: string, chainNext?: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] }): Task | null | undefined;
-    spawnChainLink(ctx: WorkspaceCtx, source: Task, next: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] }, agent: Principal, sessionTag?: string): Task | null;
+    emit(
+      ctx: WorkspaceCtx,
+      partial: {
+        kind: EventKind;
+        agent_id: string;
+        ide?: string;
+        model?: string;
+        run_id?: string;
+        task_id?: string;
+        session_tag?: string;
+        session_id?: string;
+        chain_owner?: string;
+        chain_via?: ChainVia;
+        chain?: ChainInfo;
+        payload?: Record<string, unknown>;
+      },
+    ): BusEvent;
+    finishTerminal(
+      ctx: WorkspaceCtx,
+      task: Task,
+      terminal: TerminalStatus,
+      payload: Record<string, unknown>,
+      agent: Principal,
+      sessionTag?: string,
+      chainNext?: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] },
+    ): Task | null | undefined;
+    spawnChainLink(
+      ctx: WorkspaceCtx,
+      source: Task,
+      next: { kind: "review" | "rework"; intent?: string; findings?: VerdictFinding[] },
+      agent: Principal,
+      sessionTag?: string,
+    ): Task | null;
     displayRootOf(key: string): string;
     /** scan 供测试直调（守卫/A10 行为锚：定时器在 server 层起，createRuntime 不含）——生产路径不受影响 */
     scan(): void;

@@ -13,18 +13,9 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = fs.readFileSync(path.join(ROOT, "tools", "bus-watch.mjs"), "utf8");
 
-// 从源码抽函数体（import bus-watch.mjs 会跑 main——直抽源码 eval 纯函数段，同 test-pool-ws-scope 复刻法）
-function fnSrc(name) {
-  const i = SRC.indexOf(`function ${name}(`);
-  assert.ok(i >= 0, `源码含 function ${name}`);
-  const end = SRC.indexOf("\n}", i);
-  return SRC.slice(i, end + 2);
-}
-const bridgeWakeTaskAnchors = new Function(`return (${fnSrc("bridgeWakeTaskAnchors")})`)();
+// QX-03 拆分（t-0484）：纯函数出册 tools/lib/bus-watch-pure.mjs——直 import（extract 法退役）。
+import { bridgeWakeTaskAnchors, bridgeLogRecentHitRows } from "./lib/bus-watch-pure.mjs";
 const NOW = Date.parse("2026-11-30T05:01:00Z");
-const bridgeLogRecentHitRows = new Function(
-  `const BRIDGE_DEDUP_WINDOW_MS = 10 * 60 * 1000; return (${fnSrc("bridgeLogRecentHitRows")});`
-)();
 
 const tickHit = '2026-11-30T05:00:16.672Z [agent-bus-bridge] tick {"kimi":{"delivered":[{"seq":2724,"taskId":"t-0365","trigger":"[总线桥][CentralSecretariat] 台账有新事件"}]}}';
 const tickOld = '2026-11-30T04:20:16.672Z [agent-bus-bridge] tick {"kimi":{"delivered":[{"seq":2700,"taskId":"t-0358","trigger":"旧窗投递"}]}}';
@@ -69,5 +60,9 @@ test("④结构锚·挂闸顺序（正确性关键）：bridgeRecentWakeHit 调�
 test("⑤降级面：常量与降级 return null 分支在位（文件缺/读崩照投）", () => {
   assert.match(SRC, /const BRIDGE_LOG = path\.join\(os\.homedir\(\), "\.dsh", "agent-bus-bridge", "bridge\.log"\)/);
   assert.match(SRC, /catch \{ return null; \} \/\/ 文件缺\/读崩 → 降级照投/);
-  assert.match(fnSrc("bridgeRecentWakeHit"), /if \(anchors\.length === 0\) return null;/, "无锚不查照投");
+  assert.match(
+    SRC.slice(SRC.indexOf("function bridgeRecentWakeHit"), SRC.indexOf("\n}", SRC.indexOf("function bridgeRecentWakeHit")) + 2),
+    /if \(anchors\.length === 0\) return null;/,
+    "无锚不查照投（bridgeRecentWakeHit 仍在主壳——IO 面不随纯函数出册）",
+  );
 });

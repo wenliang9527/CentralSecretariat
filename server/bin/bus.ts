@@ -13,7 +13,9 @@ import { normalizeWorkspaceRoot } from "../src/workspace.js";
 import { listPools, poolPathOf } from "../src/pool.js";
 import { cliNodeArgs } from "../src/paths.js";
 
-const VERSION = "0.2.3";
+// 版本单真源（2026-12-09，0.3.0 bump 漏锚课）：运行时读 package.json——不再另写字面量
+// （0.2.3/0.3.0 两次 bump 都在此处漏改；单真源原则见 CHANGELOG 版本基线节）。
+const VERSION = (JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "package.json"), "utf8")) as { version: string }).version;
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);

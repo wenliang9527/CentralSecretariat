@@ -111,7 +111,7 @@ export function selectCandidates({ events, agentId, lastSeq, injectedTaskIds, de
     }
     if (taskId !== "") seen.add(taskId);
     stats.hit += 1;
-    candidates.push({ seq, taskId, trigger: null });
+    candidates.push({ seq, taskId, trigger: null, payloadRef: typeof event.payload_ref === "string" ? event.payload_ref : "" });
   }
   return { candidates, unresolved, maxSeq, stats };
 }
@@ -177,16 +177,17 @@ export const REPORT_VERBS = {
   "task.expired": "已被 A10 回收（查产物落盘，按章程 §8.6 补账）",
 };
 
-export function renderTriggers(candidates, template, ledger = {}) {
+export function renderTriggers(candidates, template, ledger = {}, titles = null) {
   const workspace = typeof ledger.name === "string" ? ledger.name : "";
   const workspaceRoot = typeof ledger.workspaceRoot === "string" ? ledger.workspaceRoot : "";
   const ledgerKey = typeof ledger.key === "string" ? ledger.key : "";
+  const titlesMap = titles instanceof Map ? titles : null;
   return candidates.map((c) => ({
     ...c,
     trigger:
       c.report === true
         ? `【总线回报】你委派的 ${c.taskId} ${REPORT_VERBS[c.kind] ?? "已完成"}${c.seat ? `［委派身份=${c.seat}］` : ""}（workspace=${workspace || workspaceRoot || "?"}）${c.summary ? `——回执：${c.summary}` : ""}。请 bus_status 收 delegated_updates 并决定下一步。`
-        : renderTrigger(template, { seq: c.seq, taskId: c.taskId, workspace, workspaceRoot }),
+        : renderTrigger(template, { seq: c.seq, taskId: c.taskId, workspace, workspaceRoot, taskTitle: titlesMap ? titlesMap.get(c.taskId) ?? "" : "" }),
     ledgerKey,
     workspace,
     workspaceRoot,

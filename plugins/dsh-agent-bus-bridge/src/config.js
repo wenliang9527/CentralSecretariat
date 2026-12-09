@@ -26,11 +26,12 @@ export const DEFAULTS = {
    * 触发词模板（需求单 §3 + v0.4 §3 多账条款）。可用占位符：
    *   {workspace}     账的显示名（工作区目录名）
    *   {workspaceRoot} 账所属工作区绝对路径（正斜杠，直接喂给 bus_status）
-   *   {seq} {taskId}
-   * **仍然只带定位信息，不搬任务正文**（硬约束 §4.2）。
+   *   {seq} {taskId} {taskTitle}
+   * **仍然只带定位信息，不搬任务正文**（硬约束 §4.2）——taskTitle＝task.created 单标题
+   * （t-0482 批常政裁：一行标题帮席位判断值不值得立刻查，不点名 to 不搬 intent，零路由风险）。
    */
   triggerTemplate:
-    "[总线桥][{workspace}] 台账有新事件（seq={seq}，task_id={taskId}）。请调用 bus_status（workspace_root={workspaceRoot}）查看；若有你可认领的任务，按章程办理；若无，回复一句「无待办」即可，不必展开。",
+    "[总线桥][{workspace}] 台账有新事件（seq={seq}，task_id={taskId}「{taskTitle}」）。请调用 bus_status（workspace_root={workspaceRoot}）查看；若有你可认领的任务，按章程办理；若无，回复一句「无待办」即可，不必展开。",
   /**
    * 合并触发词模板（v1.1 条款 B）：同一本账、同一 tick 的待补投 N≥2 条时用它合成一条。
    * 只报 N / seq 范围 / task_id 列表，**不搬 payload 内容**（§4.2）。
@@ -420,7 +421,7 @@ export function readLedgerManifest(stateDir) {
  * @param {{seq:number, taskId:string, workspace?:string, workspaceRoot?:string}} params
  * @returns {string}
  */
-export function renderTrigger(template, { seq, taskId, workspace, workspaceRoot }) {
+export function renderTrigger(template, { seq, taskId, workspace, workspaceRoot, taskTitle }) {
   return String(template)
     .split("{workspaceRoot}")
     .join(workspaceRoot ?? "")
@@ -429,5 +430,7 @@ export function renderTrigger(template, { seq, taskId, workspace, workspaceRoot 
     .split("{seq}")
     .join(String(seq))
     .split("{taskId}")
-    .join(String(taskId));
+    .join(String(taskId))
+    .split("{taskTitle}")
+    .join(String(taskTitle ?? ""));
 }

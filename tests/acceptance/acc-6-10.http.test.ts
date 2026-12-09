@@ -54,7 +54,6 @@ test("验收 6：token 不进被 git 跟踪文件；bus init 幂等", () => {
 });
 
 function await0(): typeof import("node:child_process") {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   return { execFileSync } as never;
 }
 import { execFileSync } from "node:child_process";

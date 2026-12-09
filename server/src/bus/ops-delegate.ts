@@ -6,7 +6,7 @@
 // 依赖方向（t-0426 复核判据⑤更正）：finishTerminal(events)→spawnChainLink **单向**（spawnChainLink
 // 只调 emit 同向生产链，不回调 finishTerminal——v1「↔双向」系误判已纠）；spawnChainLink 迁出经
 // bus.ts 装配层转发箭头回传 events（细案 §三 v2 回填形态）。
-import { BusError } from "../bus.js";
+import { BusError } from "./errors.js";
 import type {
   ClientInfoSelfReport,
   DelegateArgs,

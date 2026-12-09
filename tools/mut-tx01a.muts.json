@@ -1,0 +1,103 @@
+[
+  {
+    "id": "MUT-TXA-A",
+    "name": "HX-01 跨区闸拆除：删 403 分支（越权面）",
+    "file": "server/src/http.ts",
+    "from": "        if (!allowed.has(requestedKey)) {\n          json(res, 403, { error: \"WORKSPACE_FORBIDDEN\", message: \"无权访问该工作区\" });\n          return;\n        }\n",
+    "to": "",
+    "expect": [
+      "ⅰ HX-01"
+    ]
+  },
+  {
+    "id": "MUT-TXA-B",
+    "name": "HX-06 两道闸一并拆除（修前原貌：空/空白 workspace_root 令 wsNormalize 同步 throw 出 handler → 进程退出、/healthz 不可达）",
+    "file": "server/src/http.ts",
+    "from": "      if (wsParam !== null && wsParam.trim() === \"\") {\n        json(res, 400, { error: \"INVALID\", message: \"workspace_root 不能为空\", field: \"workspace_root\" });\n        return;\n      }\n      const principal = rtRef.findPrincipal(auth.token);\n      if (!principal) {\n        json(res, 401, { error: \"UNAUTHENTICATED\", message: \"token 无效：联系用户重跑 bus init\" });\n        return;\n      }\n      const allowed = new Set(principal.workspace_roots);\n      let requestedKey: string | undefined;\n      if (wsParam !== null) {\n        try {\n          requestedKey = wsNormalize(wsParam).key;\n        } catch {\n          json(res, 400, { error: \"INVALID\", message: \"workspace_root 无效\", field: \"workspace_root\" });\n          return;\n        }\n        if (!allowed.has(requestedKey)) {",
+    "to": "      const principal = rtRef.findPrincipal(auth.token);\n      if (!principal) {\n        json(res, 401, { error: \"UNAUTHENTICATED\", message: \"token 无效：联系用户重跑 bus init\" });\n        return;\n      }\n      const allowed = new Set(principal.workspace_roots);\n      let requestedKey: string | undefined;\n      if (wsParam !== null) {\n        requestedKey = wsNormalize(wsParam).key;\n        if (!allowed.has(requestedKey)) {",
+    "expect": [
+      "ⅰ HX-01"
+    ]
+  },
+  {
+    "id": "MUT-TXA-C",
+    "name": "HX-03 load 失败不还锁（修前形态）",
+    "file": "server/src/http.ts",
+    "from": "  } catch (e) {\n    releaseBusLock(lock.lockFile, process.pid);\n    runtime = null;\n    throw e;\n  }",
+    "to": "  } catch (e) {\n    runtime = null;\n    throw e;\n  }",
+    "expect": [
+      "ⅱ-a HX-03"
+    ]
+  },
+  {
+    "id": "MUT-TXA-D",
+    "name": "HX-03 bind 失败不还锁",
+    "file": "server/src/http.ts",
+    "from": "    strangerFallback = r.strangerFallback;\n  } catch (e) {\n    releaseBusLock(lock.lockFile, process.pid);\n    throw e;\n  }",
+    "to": "    strangerFallback = r.strangerFallback;\n  } catch (e) {\n    throw e;\n  }",
+    "expect": [
+      "ⅱ-b HX-03"
+    ]
+  },
+  {
+    "id": "MUT-TXA-E",
+    "name": "HX-04 二次轮转覆盖旧封段（删 dup 改名保护）",
+    "file": "server/src/store/segments.ts",
+    "from": "      if (fs.existsSync(target)) {\n        const dup = `${sealedName}.dup-${Date.now()}`;\n        fs.renameSync(target, path.join(this.dir, dup));\n        this.recoveryWarnings.push(`轮转目标已存在，旧封段保留为 ${dup}`);\n      }\n",
+    "to": "",
+    "expect": [
+      "ⅳ HX-04"
+    ]
+  },
+  {
+    "id": "MUT-TXA-F",
+    "name": "HX-04 崩点一二：reconcile 不纠正封段指针（索引仍指 events.jsonl → 重放面看不见封段）",
+    "file": "server/src/store/segments.ts",
+    "from": "      if (stats.count > 0 && stats.count >= existingStats.count) {\n        entry.file = file;\n        entry.min_seq = stats.min_seq;\n        entry.max_seq = stats.max_seq;\n        entry.archived = false;\n        this.recoveryWarnings.push(`纠正封段指针 ${entry.file}（保留 ${stats.count} 行）`);\n        changed = true;\n      }",
+    "to": "      if (stats.count > 0 && stats.count >= existingStats.count) {\n        this.recoveryWarnings.push(`纠正封段指针 ${entry.file}（保留 ${stats.count} 行）`);\n        changed = true;\n      }",
+    "expect": [
+      "ⅲ-a HX-04",
+      "ⅲ-b HX-04"
+    ]
+  },
+  {
+    "id": "MUT-TXA-G",
+    "name": "RLY-03 抬底扫描判据回退成只认 events-*（修前字面）",
+    "file": "server/src/store/segments.ts",
+    "from": "  return /^(?:events-)?\\d+\\.jsonl\\.gz$/.test(name);",
+    "to": "  return /^events.*\\.jsonl\\.gz$/.test(name);",
+    "expect": [
+      "ⅵ RLY-03"
+    ]
+  },
+  {
+    "id": "MUT-TXA-H",
+    "name": "HX-02 state.json 补扫拆除（尾窗漏单不再补）",
+    "file": "tools/lib/wake-core.mjs",
+    "from": "    if (hitSeq === null) {\n      stateScan = activeStateTasksOf(busDir);",
+    "to": "    if (false) {\n      stateScan = activeStateTasksOf(busDir);",
+    "expect": [
+      "ⅴ HX-02"
+    ]
+  },
+  {
+    "id": "MUT-TXA-I",
+    "name": "SX-03 凭据挑选退化：不按工作区挑身份（→403 回落陈旧面）",
+    "file": "server/bin/bus.ts",
+    "from": "  const matching = wantedKey === undefined ? [] : entries.filter((e) => principals.get(e.agent_id)?.workspace_roots.includes(wantedKey));\n  const pool = matching.length > 0 ? matching : entries;",
+    "to": "  const matching = wantedKey === undefined ? [] : entries.filter((e) => principals.get(e.agent_id)?.workspace_roots.includes(wantedKey));\n  const pool = entries;",
+    "expect": [
+      "ⅶ SX-03"
+    ]
+  },
+  {
+    "id": "MUT-TXA-J",
+    "name": "HX-04 崩点三补窗拆除：replay 面回到只有当前段（水位定界失效、已索引封段不再补读）",
+    "file": "server/src/store/segments.ts",
+    "from": "    const gapFiles: string[] = [];\n    for (const s of this.index.segments) {\n      if (s.archived || s.file === \"events.jsonl\") continue;\n      if (s.max_seq <= coveredSeq) continue; // 快照已覆盖，无需重放\n      const full = path.join(this.dir, s.file);\n      if (!fs.existsSync(full)) continue; // 已被归档/清理，交给归档面\n      gapFiles.push(full);\n    }\n    const files = [currentFile, ...gapFiles.filter((f) => f !== currentFile)];",
+    "to": "    const gapFiles: string[] = [];\n    const files = [currentFile];",
+    "expect": [
+      "ⅲ-c HX-04"
+    ]
+  }
+]

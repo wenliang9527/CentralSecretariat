@@ -2,23 +2,19 @@
 // 纯函数断言，不起真 CLI（先例 test-canary-wake.mjs）：咬住 buildMimoExecCmdline 的参数数组引号转义
 // 面（sid 含 & | > % 只是普通参数＝注入面治本锚）、parseMimoExecOut 终态判定、cue 路径 ASCII 化拼接。
 // 用法：node tools/test-mimo-exec.mjs（test-all.mjs 矩阵第八行——t-0341 P2-1 同批挂入）
+// QX-03 拆分（t-0484）：纯函数出册 tools/lib/bus-watch-pure.mjs——本测试改直 import（extract 法退役：
+// 「读全文抽函数体 eval」签名漂移要靠运行时报错才知道，直 import 加载期即咬）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { buildMimoExecCmdline, parseMimoExecOut } from "./lib/bus-watch-pure.mjs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BUS_WATCH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "bus-watch.mjs");
-const src = readFileSync(BUS_WATCH, "utf8");
-
-// 从 bus-watch.mjs 抽纯函数（源码单真源——测试不复制实现，抽出来 eval；签名漂移即红）
-function extract(name) {
-  const m = src.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`));
-  if (!m) throw new Error(`bus-watch.mjs 里找不到 function ${name}——签名漂移？`);
-  return m[0];
-}
-const factory = new Function(`${extract("buildMimoExecCmdline")}\n${extract("parseMimoExecOut")}\nreturn { buildMimoExecCmdline, parseMimoExecOut };`);
-const { buildMimoExecCmdline, parseMimoExecOut } = factory();
+// 结构锚仍读两处源码：主壳 bus-watch.mjs（deliverMimoExec 引用面）＋pure 模块（常量面）。
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const src = readFileSync(path.join(HERE, "bus-watch.mjs"), "utf8");
+const pureSrc = readFileSync(path.join(HERE, "lib", "bus-watch-pure.mjs"), "utf8");
 
 test("buildMimoExecCmdline：参数数组形态——sid 含命令注入字符也只是普通参数（P1-1 治本锚）", () => {
   const cli = "C:\\tools\\mimo.cmd";
@@ -64,8 +60,10 @@ test("parseMimoExecOut：exit 0＋step-finish 双条件（缺一即败，报错�
 });
 
 test("白名单守卫在源码面（MIMO_SID_RE 存在且 deliverMimoExec 引用）——结构性锚", () => {
-  assert.match(src, /const MIMO_SID_RE = \/\^ses_\[A-Za-z0-9\._-\]\+\$\//, "MIMO_SID_RE 白名单常量在");
-  assert.match(src, /MIMO_SID_RE\.test\(sid\)/, "deliverMimoExec 引用白名单（不合格 sid throw）");
+  // QX-03 拆分（t-0484）：MIMO_SID_RE 出册 bus-watch-pure.mjs；deliverMimoExec 仍在 bus-watch.mjs
+  // （引用面锚两处分开钉：常量在 pure 模块、引用在主壳）。
+  assert.match(pureSrc, /const MIMO_SID_RE = \/\^ses_\[A-Za-z0-9\._-\]\+\$\//, "MIMO_SID_RE 白名单常量在（bus-watch-pure.mjs）");
+  assert.match(src, /mimoSidCompliant\(sid\)|MIMO_SID_RE\.test\(sid\)/, "deliverMimoExec 引用白名单（不合格 sid throw）——引用形态随拆分升级为 mimoSidCompliant 包装判定");
   assert.match(src, /ComSpec \?\? "cmd\.exe"/, "spawn 走 ComSpec 参数数组形态（P1-1 治本）");
   // shell:true 面检：代码行（非注释）零出现——t-0340 栏4 三席同款参数数组纪律，唯一例外已消灭。
   // 左相 t-0351 P2-2 乙案：禁集扩到 execSync（——Windows 经 cmd 执行的「隐式 shell」，结构性锚

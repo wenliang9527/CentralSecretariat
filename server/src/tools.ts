@@ -5,7 +5,8 @@
 // 漏改＝as_tag 静默丢失；tests/acceptance 的双 schema 一致性断言钉住这一点。
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { BusError, type Runtime, type Principal, type ClientInfoSelfReport, type SkeletonDigest, type DetailDigest } from "./bus.js";
+import { BusError } from "./bus/errors.js";
+import type { Runtime, Principal, ClientInfoSelfReport, SkeletonDigest, DetailDigest } from "./bus.js";
 import { dualCarrier } from "./digest.js";
 
 interface ToolCtxLike {

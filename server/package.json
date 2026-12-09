@@ -1,6 +1,6 @@
 {
   "name": "@wenliang9527/agent-bus",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "CentralSecretariat — 多 IDE / 多 Agent 协作总线（MCP Streamable HTTP, 单机单例）",
   "type": "module",
   "private": true,
@@ -40,7 +40,10 @@
     "typecheck": "tsc --noEmit",
     "pretest": "node ../tools/test-orphan-sentinel.mjs --quiet",
     "test": "tsx --test ../tests/fixtures/*.test.ts ../tests/acceptance/*.test.ts",
-    "test:posix": "tsx --test --test-concurrency=1 ../tests/fixtures/*.test.ts ../tests/acceptance/acc-11.shim.test.ts ../tests/acceptance/acc-58.bootstrap-selfmint.test.ts"
+    "test:posix": "tsx --test --test-concurrency=1 ../tests/fixtures/*.test.ts ../tests/acceptance/acc-11.shim.test.ts ../tests/acceptance/acc-58.bootstrap-selfmint.test.ts",
+    "lint": "npm exec --prefix .. -- eslint --config ../eslint.config.mjs src bin",
+    "format:check": "node ../tools/lib/prettier-check.mjs",
+    "test:coverage": "node ../tools/test-coverage.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
@@ -50,9 +53,13 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "c8": "^12.0.0",
     "esbuild": "^0.28.2",
+    "eslint": "^9.39.4",
+    "prettier": "^3.10.2",
     "tsx": "^4.20.0",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.75.0"
   },
   "overrides": {
     "cross-spawn": "7.1.2"

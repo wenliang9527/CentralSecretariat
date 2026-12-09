@@ -23,7 +23,7 @@
     "id": "MUT-45-3",
     "name": "撤销面删掉（源单重领/终态后催办单悬空）→ countPending 虚高",
     "file": "server/src/bus.ts",
-    "from": "          finishTerminal(ctx, t, \"cancelled\", { reason: \"nudge_auto_revoked\", nudge_source: src.task_id, source_status: src.status }, systemPrincipal());",
+    "from": "          finishTerminal(\n            ctx,\n            t,\n            \"cancelled\",\n            { reason: \"nudge_auto_revoked\", nudge_source: src.task_id, source_status: src.status },\n            systemPrincipal(),\n          );",
     "to": "          void 0;",
     "expect": [
       "㉕b"

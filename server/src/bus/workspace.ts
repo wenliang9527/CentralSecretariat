@@ -3,7 +3,7 @@
 // factory 注入纪律同 ops-skeleton.ts（细案 §三 v2）：deps 解构同名＝函数体逐字零逻辑变更。
 // deps 按逐函数闭包引用实核定（左相 t-0423 表基础上补 opts.streamOpts——registerWorkspace
 // 的 EventStream 构造捕获它，实测表漏项以源码为准）。
-import { BusError } from "../bus.js";
+import { BusError } from "./errors.js";
 import type { ClientInfoSelfReport, Runtime, WorkspaceCtx } from "../bus.js";
 import type { Principal } from "../store.js";
 import { SCHEMA_VERSION, saveWorkspacesFile, EventStream, LedgerStore, SnapshotStore } from "../store.js";
@@ -45,7 +45,10 @@ export function wireWorkspace(deps: WorkspaceDeps) {
         },
       }),
       ledger: new LedgerStore(root),
-      snapshot: new SnapshotStore(root),
+      // HX-04 崩点三（t-0483）：快照自带覆盖水位，注入 seq 取值器——写快照时记下
+      // 「已覆盖到哪条事件」，重启重放据此只补水位之后的封段（不重放更旧的 created，否则
+      // 会把已推进的任务打回 ready）。
+      snapshot: new SnapshotStore(root, () => rt.seq.current),
       tasks: new Map(),
     };
     for (const t of ctx.snapshot.tasks) ctx.tasks.set(t.task_id, t);

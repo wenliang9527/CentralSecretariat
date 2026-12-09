@@ -8,6 +8,41 @@ name: ci
 on: [push, pull_request]
 
 jobs:
+  lint-format-coverage:
+    # QX-02 工程门独立 job（t-0478 线B③，方案卷 §六·QX-02 验收门）：
+    # lint＋format:check＋test:coverage 三面；失败输出汇总、coverage 报告 artifact 上传。
+    # 独立于 test 矩阵——不进 quick profile 防 CI 分钟膨胀（方案卷方案第 4 条）；
+    # coverage 只跑 13 套件集（tools/test-coverage.mjs 内注册表），非全矩阵。
+    # 存量白名单过渡（eslint LINT_ALLOWED／prettier 基线清单）在脚本内生效，CI 无需特判。
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # format:check 增量模式读 git 工作树改动面（porcelain 需要 history 可用）
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: 安装依赖（npm ci，锁 lockfile）
+        working-directory: server
+        run: npm ci
+      - name: 安装根级 lint/format 工具（根无 package-lock，直接 install devDeps）
+        run: npm install --no-package-lock
+      - name: lint（eslint，白名单过渡存量降 warn）
+        run: npm run lint
+      - name: format:check（prettier，基线白名单外必须过）
+        run: npm run format:check
+      - name: test:coverage（c8 V8 coverage，四核心文件 per-file 阈值门）
+        run: npm run test:coverage
+        env:
+          COVERAGE_DIR: ${{ runner.temp }}/coverage
+      - name: 上传 coverage 报告（artifact，趋势可比较）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: ${{ runner.temp }}/coverage/
+          if-no-files-found: ignore
+
   test:
     # windows runner（2026-12-01 二跑实锚：acc 面有 Windows 形态依赖——shim 冷启 cmd start /b、
     # W-c2 NTFS 大小写不敏感、池 junction、hooks.log 路径形态；ubuntu 跑同一套必红一批。

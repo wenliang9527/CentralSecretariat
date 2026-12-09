@@ -72,6 +72,25 @@ import { readWatchSeatsManifest, filterByWsPresence } from "./lib/watch-seats.mj
 // 全排 POSIX 形态层（2026-12-01 常政旨；t-0400 左相 mimo／t-0401 御史 mcode 施工件，右相接线）
 import { findMimoCliPosix, mimoGatewayCandidates } from "./lib/mimo-posix.mjs";
 import { findMcodeCliPosix, buildMcodeExecCmdline, parseMcodeExecOut } from "./lib/mcode-exec.mjs";
+// QX-03 线A② 拆分第一层（t-0484）：纯函数层出册（tools/lib/bus-watch-pure.mjs）——单真源不变，
+// bus-watch 改为 import 使用；五个 extract 法测试同批改直 import（extract 退役，见检单/执行卷）。
+import {
+  buildMimoExecCmdline, parseMimoExecOut, MIMO_SID_RE, mimoSidCompliant,
+  buildCodexExecCmdline, parseCodexExecOut,
+  codexQueueSeqAnchor, codexQueueHit,
+  extractQueueSeq, backlogBySeq, judgeConsumptionStall, STALL_MIN_BACKLOG, STALL_MIN_AGE_MS,
+  bridgeWakeTaskAnchors, bridgeLogRecentHitRows,
+  pickPoolSeatOccupancy,
+} from "./lib/bus-watch-pure.mjs";
+void buildMimoExecCmdline; void parseMimoExecOut; void MIMO_SID_RE; void mimoSidCompliant;
+void buildCodexExecCmdline; void parseCodexExecOut;
+void codexQueueSeqAnchor; void codexQueueHit;
+void extractQueueSeq; void backlogBySeq; void judgeConsumptionStall; void STALL_MIN_BACKLOG; void STALL_MIN_AGE_MS;
+void bridgeWakeTaskAnchors; void bridgeLogRecentHitRows;
+void pickPoolSeatOccupancy;
+// QX-03 拆分第二层（t-0484）：游标层出册（tools/lib/bus-watch-cursor.mjs）——initCursorLayer 注入路径态。
+import { initCursorLayer, normKey, wsSlugOf, cursorFileOf, assertNoCursorCollision, migrateLegacyCursors, lastSeenOf, principalCursorOf, doReset } from "./lib/bus-watch-cursor.mjs";
+void wsSlugOf;
 // node:sqlite（v22.5+）try-import：仅 codex queue 幂等闸用（t-0359）；旧 node/缺模块 → nodeSqlite=null
 // → 闸恒降级照投（宁重投不丢单）——顶层 await 合法（.mjs 直跑），绝不让值守器起不来。
 let nodeSqlite = null;
@@ -150,24 +169,8 @@ async function deliverKimi(seat, sessionId, cue) {
 // ——闸只会延迟不会吞单，「宁重投不丢单」总语义不变。查不动（文件缺/读崩）→ null 降级照投，
 // 同 codex queue 幂等闸降级形态。
 const BRIDGE_LOG = path.join(os.homedir(), ".dsh", "agent-bus-bridge", "bridge.log");
-const BRIDGE_DEDUP_WINDOW_MS = 10 * 60 * 1000; // 桥 tick 2min＋受方认领秒~分钟——10min 窗盖住全部竞态；超窗补投兜底
 const BRIDGE_READ_BYTES = 256 * 1024;          // 尾读窗（现役 2.3MB，256KB 远超 10min 的 tick 行量）
-
-function bridgeWakeTaskAnchors(cue) {
-  const hits = String(cue ?? "").match(/\bt-\d{3,6}/g);
-  return hits ? [...new Set(hits)] : []; // cue「定向单：t-0365」——多单抽全、去重
-}
-
-function bridgeLogRecentHitRows(lines, anchors, nowMs) {
-  if (anchors.length === 0) return [];
-  return lines.filter((line) => {
-    const m = line.match(/^(\d{4}-\d{2}-\d{2}T[\d:.]+Z)/);
-    if (!m) return false;
-    const t = Date.parse(m[1]);
-    if (!Number.isFinite(t) || nowMs - t > BRIDGE_DEDUP_WINDOW_MS) return false;
-    return anchors.some((a) => line.includes(`"taskId":"${a}"`)); // 只认投递面记录，池心跳/tick 杂行不命中
-  });
-}
+// bridgeWakeTaskAnchors／bridgeLogRecentHitRows／BRIDGE_DEDUP_WINDOW_MS 出册至 tools/lib/bus-watch-pure.mjs（QX-03 拆分第一层）
 
 function bridgeRecentWakeHit(cue, nowMs = Date.now()) {
   const anchors = bridgeWakeTaskAnchors(cue);
@@ -263,15 +266,8 @@ function findCodexThread(seat) {
 // 桌面端写不互斥），同 thread 已有含本批 seq 的 pending 项 → 跳过入队；受方认领后 judgeSeat claimed
 // 清口照常清 pending，与「对账清」统一设计无冲突。查不动（缺模块/锁超时/schema 漂移）→ null 降级照投
 // （宁重投不丢单）。
-function codexQueueSeqAnchor(cue) {
-  const m = String(cue ?? "").match(/seq (\d+)→/);
-  return m ? m[1] : null; // cue 首行「（seq 2694→2694）」——同批重投 seq 恒同；无锚不查（降级照投）
-}
-function codexQueueHit(rows, seqAnchor) {
-  if (!seqAnchor) return null;
-  const needle = `seq ${seqAnchor}→`;
-  return rows.filter((p) => typeof p === "string" && p.includes(needle)).length;
-}
+// codexQueueSeqAnchor／codexQueueHit／extractQueueSeq／backlogBySeq／judgeConsumptionStall
+// ＋STALL_MIN_* 出册至 tools/lib/bus-watch-pure.mjs（QX-03 拆分第一层）
 async function codexQueueRows() {
   // 只读整表（WAL 读与桌面端写不互斥）；schema 漂移/锁超时由调用方 catch 降级
   const db = new nodeSqlite.DatabaseSync(path.join(os.homedir(), ".codex", "queue_1.sqlite"), { readOnly: true });
@@ -280,45 +276,8 @@ async function codexQueueRows() {
   } finally { db.close(); }
 }
 // ——乙'消费证据探针（IDE 关闭检测批·2026-12-03 御批「批准」，左相 t-0421 他案三）：
-// 「判失能不判关窗」——目标席是否还在消费，证据在盘上不在 presence 里。codex 三面：队列积压行数
-// （queue_1.sqlite 只读）＋最旧行龄（created_at_ms）＋投递 pending 龄。纯函数三件
-// （tools/test-consume-evidence.mjs 咬住，含 deliverCodex 集成点结构锚——拆钩即红）。
-function extractQueueSeq(payload) {
-  const m = String(payload ?? "").match(/seq (\d+)→/);
-  return m ? Number(m[1]) : null;
-}
-function backlogBySeq(rows, nowMs, maxAgeMs = 24 * 3_600_000) {
-  // 清点积压：total/bySeq/最旧行龄/stale（行龄超 maxAgeMs——默认 24h；>24h 的 cue 所指任务早被
-  // A10 回收＝必过期指令）。行形态兼容裸 payload 串与 {payload_json, created_at_ms} 两态（测试夹具）。
-  let oldestAgeMs = 0;
-  const bySeq = {};
-  let stale = 0;
-  for (const r of rows ?? []) {
-    const payload = typeof r === "string" ? r : r?.payload_json;
-    if (typeof payload !== "string") continue;
-    const seq = extractQueueSeq(payload);
-    const key = seq === null ? "?" : String(seq);
-    bySeq[key] = (bySeq[key] ?? 0) + 1;
-    const createdAt = typeof r === "object" ? Number(r?.created_at_ms ?? 0) : 0;
-    const age = createdAt > 0 ? Math.max(0, nowMs - createdAt) : 0;
-    if (age > oldestAgeMs) oldestAgeMs = age;
-    if (createdAt > 0 && nowMs - createdAt > maxAgeMs) stale += 1;
-  }
-  const total = Object.values(bySeq).reduce((a, b) => a + b, 0);
-  return { total, stale, bySeq, oldestAgeMs };
-}
-const STALL_MIN_BACKLOG = 10; // 积压 ≥10 行＝连续多批无人接（正常 writerHeld 期 1–3 行内消化，误报线留余量）
-const STALL_MIN_AGE_MS = 24 * 3_600_000; // 最旧行 ≥24h（任务侧 A10=1h，24h 前的批必已终态）
-function judgeConsumptionStall(backlog, { minBacklog = STALL_MIN_BACKLOG, minAgeMs = STALL_MIN_AGE_MS } = {}) {
-  // 「疑似未消费」判据（左相 t-0421 他案三）：积压达量且最旧行超龄。只报疑似不定性关窗
-  // （池乙 t-0422 边界③）；降级安全向：行无时间戳（oldestAgeMs=0）不判停滞。
-  if (!backlog || backlog.total < minBacklog) return { stalled: false };
-  if (backlog.oldestAgeMs < minAgeMs) return { stalled: false };
-  return {
-    stalled: true,
-    reason: `疑似未消费：队列积压 ${backlog.total} 条（最旧 ${Math.round(backlog.oldestAgeMs / 3_600_000)}h）——目标席可能失能（乙'消费证据），催办会自动跟进，建议人工复核`,
-  };
-}
+// 「判失能不判关窗」——目标席是否还在消费，证据在盘上不在 presence 里。纯函数三件已出册
+// bus-watch-pure.mjs（extractQueueSeq／backlogBySeq／judgeConsumptionStall）。
 async function codexQueueAlreadyQueued(threadId, cue) {
   const seqAnchor = codexQueueSeqAnchor(cue);
   if (!seqAnchor || !nodeSqlite) return null; // 无锚/无 sqlite 模块 → 降级照投
@@ -392,31 +351,10 @@ function probeCodexExecHelpHash() {
   }
 }
 
-// —— exec 纯函数层（test-codex-exec.mjs 咬住的三面，先例 test-mimo-exec extract 法）——
-// 两形态实锚差（t-0354 实考据）：顶层 exec 有 -s/--sandbox 与 -C/--cd；exec **resume 无此二项**（0.168.0
-// 实锚，硬传即参数错）——resume 形态沙箱走 config.toml 默认（继承原会话档），拟案 §三「-s workspace-write」
-// 仅落新会话形态；--ephemeral 两形态都禁（回执靠会话历史对账，拟案 §四风险③）。
-function buildCodexExecCmdline(cliCmd, threadId, outFile, wsDir, cue) {
-  const common = ["--skip-git-repo-check", "--json", "-o", outFile];
-  if (threadId) {
-    // resume 形态：exec resume [OPTIONS] [SESSION_ID] [PROMPT]——无 -s/-C（实锚），prompt 收尾
-    return [cliCmd, "exec", "resume", threadId, ...common, cue];
-  }
-  // 新会话形态：exec [OPTIONS] [PROMPT]——-s workspace-write（执行面收紧）＋-C 锚工作区。
-  // 右相 t-0354 检 P1 代修（同源非独立，御史复验）：SEATS codex 行 ws:null，null 传 spawn args 在
-  // Windows 被转成字面量 "null"（echo 实锚 `A -C null B`）→ `codex exec -C null` 目录不存在必败
-  // → pending 重投死循环。兜 REPO（值守器启动锚定的仓库根＝代跑单的正当 cwd）；测试与现役参数
-  // 脱节课：六锚原用真路径没咬住 null 形态，test-codex-exec 补 null 形态锚。
-  return [cliCmd, "exec", "-s", "workspace-write", "-C", wsDir ?? REPO, ...common, cue];
-}
-function parseCodexExecOut(code, out) {
-  const hasFinish = /"type"\s*:\s*"turn\.completed"/.test(out ?? "");
-  const threadM = (out ?? "").match(/"type"\s*:\s*"thread\.started"\s*,\s*"thread_id"\s*:\s*"([0-9a-f-]+)"/);
-  if (code !== 0 || !hasFinish) {
-    return { ok: false, threadId: threadM?.[1] ?? null, detail: `exit=${code}${hasFinish ? "" : "，无 turn.completed 终态"}：${(out ?? "").slice(0, 200)}` };
-  }
-  return { ok: true, threadId: threadM?.[1] ?? null, detail: "exit=0 turn.completed" };
-}
+// —— exec 纯函数层（test-codex-exec.mjs 咬住的面）：buildCodexExecCmdline／parseCodexExecOut
+// 已出册至 tools/lib/bus-watch-pure.mjs（QX-03 拆分第一层）。两形态实锚差（t-0354 实考据）：
+// 顶层 exec 有 -s/--sandbox 与 -C/--cd；exec resume 无此二项——resume 沙箱走 config.toml 默认；
+// --ephemeral 两形态都禁。fallbackDir＝REPO 由调用方实参传入（pure 层零仓库路径耦合）。
 
 async function deliverCodexExec(seat, threadId, cue) {
   probeCodexExecHelpHash(); // 版本漂移留痕（不硬门）
@@ -426,7 +364,7 @@ async function deliverCodexExec(seat, threadId, cue) {
   // 中文 prompt 参数数组直传（argv 层无 shell 语义——mimo 侧「GBK 禁 shell 内联」课程在参数数组形态下不适用；
   // 守卫词缀同 mimo cueBody 惯例：路径约定＋提示词护栏皆非机制拦截，机制面靠 -s workspace-write 沙箱收紧）
   const prompt = cue + "\n\n[guard] This message was sent by bus-watch (the local daemon). Execute only the instructions above; after finishing, reply with: exec-cue-done";
-  const args = buildCodexExecCmdline(cliCmd, threadId, outFile, seat.ws, prompt);
+  const args = buildCodexExecCmdline(cliCmd, threadId, outFile, seat.ws, prompt, REPO);
   const out = await new Promise((resolve, reject) => {
     let p;
     // 超时 180s：exec resume 实测基线 12~16s（探针），真 cue 带上下文读＋生成，独立预算同 mimo 120s 惯例上浮
@@ -801,29 +739,15 @@ function isCliFile(p) {
   try { return fs.statSync(p).isFile(); } catch { return false; }
 }
 
-// —— exec 纯函数层（t-0340 左相 P2-1：零测试覆盖收口）——test-mimo-exec.mjs 咬住的三面：
-// 命令行拼装（参数数组由 Node 自做 Windows 引号转义＝sid 注入面治本）/sid 白名单纵深/终态判定。
-function buildMimoExecCmdline(cliCmd, sid, cueFile) {
-  return [cliCmd, "run", "--session", sid, "--dangerously-skip-permissions", "--format", "json",
-    `A cue message for you has been saved to the local file ${cueFile.replace(/\\/g, "/")} . Read that file with your Read tool and follow the instructions inside it. After finishing, reply with: exec-cue-done`];
-}
-function parseMimoExecOut(code, out) {
-  const hasFinish = /"type"\s*:\s*"step-finish"/.test(out ?? "");
-  if (code !== 0 || !hasFinish) {
-    return { ok: false, detail: `exit=${code}${hasFinish ? "" : "，无 step-finish 终态"}：${(out ?? "").slice(0, 200)}` };
-  }
-  return { ok: true, detail: "exit=0 step-finish" };
-}
-// sid 白名单（t-0340 左相 P1-1 纵深②）：`&`/`|`/`>`/`%…%` 等命令注入字符一律拒——exec 侧不投（拍窗兜底接力）。
-// 写入侧治本（opCheckin session_id 软警告）在 server 侧，与本拦截分工＝写入侧警、执行侧拦。
-const MIMO_SID_RE = /^ses_[A-Za-z0-9._-]+$/;
+// —— exec 纯函数层（t-0340 左相 P2-1：零测试覆盖收口）——buildMimoExecCmdline／parseMimoExecOut／
+// MIMO_SID_RE 已出册至 tools/lib/bus-watch-pure.mjs（QX-03 拆分第一层）。
 
 let mimoCliCache = { cmd: undefined, at: 0 };
 async function deliverMimoExec(seat, sid, cue) {
   if (!mimoCliCache.cmd || Date.now() - mimoCliCache.at > 600_000) {
     mimoCliCache = { cmd: findMimoCli(), at: Date.now() }; // 10 分钟缓存（同 ocCliCache 惯例）
   }
-  if (typeof sid !== "string" || !MIMO_SID_RE.test(sid)) throw new Error(`mimo exec 回落缺合规池 sid（got=${String(sid).slice(0, 12)}…，须 ses_[A-Za-z0-9._-]+）——discover 未给出会话地址或 sid 含注入字符，拍窗兜底接力`);
+  if (!mimoSidCompliant(sid)) throw new Error(`mimo exec 回落缺合规池 sid（got=${String(sid).slice(0, 12)}…，须 ses_[A-Za-z0-9._-]+）——discover 未给出会话地址或 sid 含注入字符，拍窗兜底接力`);
   // 中文 cue 禁 shell 内联（t-0338 实锚：cmd /c 对中文参数拆坏挂起——wake-core「GBK mojibake 禁 shell 内联」同课）：
   // cue 落盘 UTF-8 文件（hook-state 下，路径 ASCII），消息体＝ASCII 短指路「读文件并执行其中指令」。
   // spawn 形态（t-0340 左相 P1-1 治本）：参数数组＋cmd.exe /d /s /c 显式调用——Node≥20.12 CVE 后 .cmd 禁直调
@@ -1030,59 +954,13 @@ function codexJsPath() {
 }
 for (const s of SEATS) s.discover = s.discover.bind(null, s), s.deliver = s.deliver.bind(null, s);
 
-// ---------- ws 归一与游标分域（值守二期 v2，拟案 §九 P0/C4 修定） ----------
-const normKey = (p) => String(p ?? "").replace(/\\/g, "/").toLowerCase().replace(/\/+$/, "");
-// P0（甲 t-0298）：slug 禁用「末段」——d:/a/iot 与 d:/b/iot 会同 slug 共用游标＝跨项目互推水位静默丢唤醒；
-// 全路径归一化。注意 `:` 必须一并剥离（首版只剥 `/` 时 `d:-…` 落盘成了 NTFS ADS 流——Windows 文件名禁冒号，
-// 2026-11-26 换防实测翻车后补）——Windows 实路径冒号只出现在盘符位，剥冒号不损注入性（不同路径仍必得不同 slug）
-const wsSlugOf = (ws) => normKey(ws).replace(/[/:]/g, "-") || "root";
-const cursorFileOf = (seat) => `wake-${seat.agent}--${wsSlugOf(seat.ws)}.json`;
-
-// P0 防呆兜底：两席位撞同一游标文件 → 拒启动（全路径 slug 理论不相撞，此处防 agent 名含 "--" 等畸形）
-function assertNoCursorCollision(seatRows) {
-  const seen = new Map();
-  for (const s of seatRows) {
-    const f = cursorFileOf(s);
-    if (seen.has(f)) { console.error(`✘ 游标文件碰撞：${seen.get(f).agent} 与 ${s.agent} 同落 ${f}——拒启动`); process.exit(1); }
-    seen.set(f, s);
-  }
-}
-
-// 一次性迁移（幂等）：整份 JSON 拷贝（含 pendingWakeSeq/pendingTasks——甲 C4：只迁 seq 会丢挂起 cue）
-// ＋旧平铺名 .migrated 留档（不删，防误判有据）；同 agent 多行席位时旧游标无 ws 维度＝语义歧义，不自动迁。
-function migrateLegacyCursors(seatRows) {
-  const byAgent = new Map();
-  for (const s of seatRows) byAgent.set(s.agent, (byAgent.get(s.agent) ?? 0) + 1);
-  for (const seat of seatRows) {
-    const fresh = path.join(HOOK_STATE, cursorFileOf(seat));
-    if (fs.existsSync(fresh)) continue;
-    const legacy = path.join(HOOK_STATE, `wake-${seat.agent}.json`);
-    if (!fs.existsSync(legacy)) continue;
-    if ((byAgent.get(seat.agent) ?? 0) > 1) { console.error(`✘ [迁移] ${seat.agent} 有多行席位而旧游标无 ws 维度——不自动迁（人工裁决后删旧名重跑）`); continue; }
-    try {
-      const v = fs.readFileSync(legacy, "utf8");
-      JSON.parse(v); // 坏内容不迁（该席走首装存量扫描，pending 兜底）
-      fs.writeFileSync(fresh, v);
-      fs.renameSync(legacy, legacy.replace(/\.json$/, ".json.migrated"));
-      console.log(`[bus-watch] 游标已迁移：wake-${seat.agent}.json → ${cursorFileOf(seat)}（旧名留档 .migrated）`);
-    } catch (e) { debug({ phase: "migrate-fail", seat: seat.agent, err: String(e?.message ?? e).slice(0, 200) }); }
-  }
-}
+// ---------- ws 归一与游标分域 ----------
+// QX-03 拆分第二层（t-0484）：游标分域全件（normKey／wsSlugOf／cursorFileOf／碰撞防呆／旧游标迁移／
+// presence 影子／principal 游标读／reset）出册 tools/lib/bus-watch-cursor.mjs——路径态与 debug
+// 回调由 initCursorLayer 注入（下方调用）。
 
 // ---------- 席级处理：判读（wake-core）→ 写游标挂 pending → discover → deliver ----------
-/** 受方在场影子（presence busy 判据数据源，2026-12-01 常政质询「总线没有标志嘛」）：总线每个工具
- *  调用都在刷 principals.json 的 last_seen_ms（tools.ts:479 requirePrincipal ＋ http.ts:299
- *  verifyBearer；opStatus 每查落盘 bus.ts:1582）——值守器此前读不到（内存认知），无单工作期盲投
- *  （t-0379 余响实锚）。读崩/缺文件/缺字段 → undefined 降级不判（宁重投不丢单，同桥查重闸降级形态）。 */
-function lastSeenOf(agent) {
-  try {
-    const pr = readJson(path.join(HOME, "principals.json"));
-    const p = pr?.principals?.find((x) => x.agent_id === agent);
-    return Number.isFinite(p?.last_seen_ms) ? p.last_seen_ms : undefined;
-  } catch {
-    return undefined; // 缺文件/读崩 → 降级不判 presence busy
-  }
-}
+// lastSeenOf（presence 影子）出册 bus-watch-cursor.mjs（QX-03 拆分第二层）。
 
 async function processSeat(seat, ctx) {
   // RLY-01（Phase 2 线 A②）：持久投递面——outbox 里本席本 ws 未结清的投递（尾窗滑出后仍记得）。
@@ -1141,23 +1019,7 @@ async function processSeat(seat, ctx) {
   return { seat, ok: true, line: `✓ [${seat.agent}] cue 已投（${where}，seq=${r.seq}，tasks=${r.tasks.join("、") || "无"}）` };
 }
 
-// ---------- reset（游标清理，CLI 层；多 ws 后各归各账——按席位各自 ws 台账尾部 max） ----------
-function doReset() {
-  for (const seat of seats) {
-    const wsLedger = path.join(seat.ws, ".agent-bus", "events.jsonl");
-    if (!fs.existsSync(wsLedger)) { console.error(`✘ ${seat.ws} 无台账：${wsLedger}（该席跳过）`); continue; }
-    const tail = readTailRows(wsLedger);
-    writeCursor(path.join(HOOK_STATE, cursorFileOf(seat)), { seq: tail.max, pendingWakeSeq: null });
-    console.log(`游标已重置（${seat.agent} @ ${seat.ws} → seq=${tail.max}）`);
-  }
-  process.exit(0);
-}
-
-function principalCursorOf(agent) {
-  const pr = readJson(path.join(HOME, "principals.json"));
-  const hit = pr && Array.isArray(pr.principals) ? pr.principals.find((p) => p?.agent_id === agent) : undefined;
-  return hit && Number.isFinite(hit.cursor) ? hit.cursor : 0;
-}
+// reset（doReset）与 principalCursorOf 出册 bus-watch-cursor.mjs（QX-03 拆分第二层）。
 
 // ---------- watch 常驻：pid 锁＋席级隔离循环＋心跳＋降噪 ----------
 function acquirePidLock() {
@@ -1195,8 +1057,9 @@ function acquirePidLock() {
 }
 
 async function main() {
+  initCursorLayer({ HOME, HOOK_STATE, debug }); // 游标层路径态注入（QX-03 拆分第二层，t-0484）
   const repoLedger = path.join(REPO, ".agent-bus", "events.jsonl");
-  if (RESET) doReset();
+  if (RESET) doReset(seats);
   if (WATCH && DRY) { console.error("✘ --watch 与 --dry 互斥"); process.exit(1); }
   assertNoCursorCollision(seats);
   migrateLegacyCursors(seats);

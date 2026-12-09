@@ -38,7 +38,9 @@ function defaultServerDir(): string {
 
 /** 递归收集 .ts/.mjs（目录条目按名排序后深入；rel 传相对路径前缀——排序与哈希键都用它） */
 function collectCodeFiles(dir: string, relBase: string, out: Array<[string, string]>): void {
-  const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const entries = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const e of entries) {
     const full = path.join(dir, e.name);
     const rel = relBase === "" ? e.name : `${relBase}/${e.name}`;
@@ -50,15 +52,41 @@ function collectCodeFiles(dir: string, relBase: string, out: Array<[string, stri
 /**
  * 计算 server 源码指纹；serverDir 可注入，供隔离测试在临时副本上变异。
  * combined 保持历史 src+bin 口径，src/bin 分开供后续分级错配策略使用。
+ *
+ * 指纹域统一（12-09 晚 DSH 插件批）：bundled（发布态）进程报的 src_hash 曾经是
+ * **dist 产物集**的 hash——与源码态 shim 现算的 src 集**结构性永不交汇**（bundle 字节≠
+ * src 字节），叠加 shim「同一错配组合只报一次」，闸退化成「每个 shim 进程第一调必红、
+ * 之后静默放行」＝左相每重开会话点卯第一调必红（「总线错误反复」真根因）。
+ * 治本＝build.mjs 落盘 dist/build-info.json 烙「build 所依据的 src 指纹」，bundled 进程
+ * 报烙值＝「进程跑的码对应的 src 状态」：同码必通、dist 陈旧（src 改了没 rebuild）必红。
+ * 无烙值的旧 dist → fallback 现算 dist 面（旧行为；shim 侧双面兼容）。
+ * `bundledOverride` 供隔离测试进入 bundled 分支（src 形态下模块级 bundled 恒 false）。
  */
-export function codeFingerprints(serverDir = defaultServerDir()): CodeFingerprints {
+export function codeFingerprints(
+  serverDir = defaultServerDir(),
+  bundledOverride?: boolean,
+): CodeFingerprints {
   try {
     const srcHash = createHash("sha256");
     const binHash = createHash("sha256");
     const combinedHash = createHash("sha256");
-    const srcDir = bundled && path.resolve(serverDir) === path.resolve(defaultServerDir())
-      ? path.join(serverDir, "dist")
-      : path.join(serverDir, "src");
+    const isBundled =
+      bundledOverride ?? (bundled && path.resolve(serverDir) === path.resolve(defaultServerDir()));
+    let buildStampHash: string | null = null;
+    let srcDir: string;
+    if (isBundled) {
+      try {
+        const info = JSON.parse(fs.readFileSync(path.join(serverDir, "dist", "build-info.json"), "utf8")) as {
+          src_hash?: unknown;
+        };
+        if (typeof info.src_hash === "string" && info.src_hash !== "") buildStampHash = info.src_hash;
+      } catch {
+        /* 旧 dist 无烙值 */
+      }
+      srcDir = buildStampHash !== null ? path.join(serverDir, "src") : path.join(serverDir, "dist");
+    } else {
+      srcDir = path.join(serverDir, "src");
+    }
     for (const [dir, prefix, target] of [
       [srcDir, "", srcHash],
       [path.join(serverDir, "bin"), "bin/", binHash],
@@ -76,7 +104,7 @@ export function codeFingerprints(serverDir = defaultServerDir()): CodeFingerprin
       }
     }
     return {
-      src: srcHash.digest("hex").slice(0, 12),
+      src: buildStampHash ?? srcHash.digest("hex").slice(0, 12),
       bin: binHash.digest("hex").slice(0, 12),
       combined: combinedHash.digest("hex").slice(0, 12),
     };

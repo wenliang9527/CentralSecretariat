@@ -278,3 +278,9 @@ acc-58（README:143 漏改）→smoke shell:true 四处（实五处）→.tmp �
 - **登记面三处同批：变异表新增＝SUITES＋导出白名单＋锚门实跑三锚齐**：mut-acc75.muts.json 当天只跑了 mut runner 证红，没有进 test-mutation-anchors 的 SUITES（止于 tx01a）也没进导出白名单——本地与 OSS 树**双静默**（锚门根本不知道这张表存在＝守卫形同虚设）。守卫类的注册面分散多处时，「新增件漏登记」不红只哑；**新表新守卫落地时逐处 grep 登记点清单，且当日跑一次锚门确认「它真的在守」。**
 - **快照仓工作树内跑 build＋git add -A＝产物入库翻烙饼**：oss-ci 树里 51 件 server/dist 构建产物被某次陈年同步收进 HEAD（此后每轮 /MIR 删工作树、HEAD 一直背着 28k 行死重）。同步流的家法「/XD server\dist 防翻烙饼」防的是**带出去**，防不了**早就在里面**——审计公共仓要查 `git ls-files` 里的产物/运行态形状，不是只看工作树净。
 - **发布正路实锤（release.yml 不随快照）**：release.yml 只活在主仓且静态锚带 skip 分支；OSS 仓实际发布＝本地 `tools/release-candidate.mjs`（读 server/package.json 单真源，tgz＋SBOM＋SHA256SUMS 三资产）→ `gh release create vX.Y.Z --target <CI 绿 SHA>`。**CHANGELOG 升段留空 Unreleased 段是锚咬的硬规矩（「Unreleased 只出现一次」）**——升段删头必红。
+
+## §37 DSH 插件批（2026-12-09 晚）——指纹域分叉、注册面写穿与 shim 陈旧三形态完整版
+
+- **同一份「码」的两面算出来两个 hash＝结构性死挡**：指纹闸的比对面按进程形态分叉（bundled 报 dist 产物集、源码态 shim 报 src 集）——bundle 字节≠src 字节，**两域永不交汇**，再叠加「同一错配组合只报一次」的防刷屏设计，闸退化成「每个 shim 进程第一调必红、之后静默放行」：左相每重开会话点卯第一笔必红（「很多次总线错误」真根因），而本席 shim 进程长命（首调红过一次）长期无感＝**病在别人脸上，自己看不见**。治本＝build 落盘 build-info.json 烙「build 所依据的 src 指纹」，bundled 进程报烙值——形态无关同值。**课：凡「按形态分域」的校验，先问两域有没有可能永不交汇；防刷屏的一次性放行会把你最需要看见的信号静音。**
+- **测试写穿全局注册面（acc-70③ 单点修后的面级洞）**：acc-65③⑤/71⑦ 真写 applySetup 无 HOME 隔离——快照树跑测试时把**全局 runtime.json 写穿指向快照树副本**（version/净化树 hash 双陈旧）＝全体经稳定 launcher 的会话 shim 系统性跑旧码。定谳手法＝**重放实验**（重跑可疑套件、盯 runtime.json mtime 动不动），一轮 23 pass 即实锤，胜过按时间戳考古。守卫＝文件级 AGENT_BUS_HOME（比逐用例点修稳，新增用例默认被罩），判据＝重放全绿且 mtime 纹丝不动。
+- **shim 陈旧三形态完整版**（补 12-09 续课）：①server 跑旧码（restart 愈）②会话 shim 副本逻辑旧（重铸 launcher＋重开会话愈）③**稳定 launcher 的 runtime 指针被写穿指向异仓副本**（refresh-runtime 愈；本批新形态——指针本身是稳定设计，指错仓比指向旧码更隐蔽：shim 逻辑、version、指纹面三处同时错）。三层各有治法，报错文案要能分辨是哪层。

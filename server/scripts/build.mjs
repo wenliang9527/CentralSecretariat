@@ -1,7 +1,7 @@
 // build.mjs — 将 CLI 与 HTTP 服务打包为可直接运行的 ESM 产物。
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,6 +48,24 @@ try {
 
   fs.cpSync(path.join(serverDir, "templates"), path.join(tmpDir, "templates"), { recursive: true });
   fs.copyFileSync(path.join(serverDir, "src", "shim.mjs"), path.join(tmpDir, "shim.mjs"));
+  // build-info 烙值（12-09 晚 DSH 插件批）：写「build 所依据的 src 指纹」进产物——bundled 进程
+  // /healthz 报它（codefingerprint.ts bundled 分支读），指纹域与源码态 shim 现算的 src 面统一：
+  // 同码必通、dist 陈旧（src 改了没 rebuild）必红。曾经报 dist 产物集 hash＝与 shim 的 src 面
+  // 结构性永不交汇（bundle 字节≠src 字节）＝「总线错误反复」真根因。
+  // node>=22.6 原生 strip-types 直 import .ts（本仓 build 环境基线 node 24）。
+  {
+    const { codeFingerprints } = await import(
+      pathToFileURL(path.join(serverDir, "src", "codefingerprint.ts")).href
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, "build-info.json"),
+      JSON.stringify(
+        { src_hash: codeFingerprints(serverDir).src, built_at: new Date().toISOString() },
+        null,
+        2,
+      ) + "\n",
+    );
+  }
   for (const name of ["dsh-agent-bus-bridge", "dsh-agent-bus-panel"]) {
     const src = path.join(serverDir, "..", "plugins", name);
     const dest = path.join(tmpDir, "plugins", name);

@@ -19,7 +19,13 @@ import http from "node:http";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { codeFingerprint, codeFingerprints } from "../../server/src/codefingerprint.js";
-import { connectShimProcess, rmSyncRobust, startIsolatedBus, tmpRoot, type ShimClientHandle } from "./helpers.js";
+import {
+  connectShimProcess,
+  rmSyncRobust,
+  startIsolatedBus,
+  tmpRoot,
+  type ShimClientHandle,
+} from "./helpers.js";
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const serverDir = path.join(repoRoot, "server");
@@ -33,7 +39,11 @@ function makeTempServer(): string {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc17-src-"));
   fs.cpSync(srcDir, path.join(tmp, "src"), { recursive: true });
   fs.cpSync(path.join(serverDir, "bin"), path.join(tmp, "bin"), { recursive: true });
-  fs.symlinkSync(path.join(serverDir, "node_modules"), path.join(tmp, "node_modules"), process.platform === "win32" ? "junction" : "dir");
+  fs.symlinkSync(
+    path.join(serverDir, "node_modules"),
+    path.join(tmp, "node_modules"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
   return tmp;
 }
 
@@ -58,7 +68,9 @@ function expectedFingerprint(serverRoot = serverDir): string {
   ]) {
     const files: Array<[string, string]> = []; // [绝对路径, 相对路径]
     const collect = (d: string, relBase: string): void => {
-      const entries = fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      const entries = fs
+        .readdirSync(d, { withFileTypes: true })
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
       for (const e of entries) {
         const full = path.join(d, e.name);
         const rel = relBase === "" ? e.name : `${relBase}/${e.name}`;
@@ -79,7 +91,11 @@ function expectedFingerprint(serverRoot = serverDir): string {
 }
 
 test("B1-b 口径一致：ts 实现与文档口径逐字等价（shim 内联同一算法）", () => {
-  assert.equal(codeFingerprint(), expectedFingerprint(), "实现与文档口径（[bin/]name+NUL+文件内容+NUL，排序，sha256 前 12）不符");
+  assert.equal(
+    codeFingerprint(),
+    expectedFingerprint(),
+    "实现与文档口径（[bin/]name+NUL+文件内容+NUL，排序，sha256 前 12）不符",
+  );
 });
 
 test("B1-b2 src/bin 指纹分离：bin 改动不影响 src 主指纹", () => {
@@ -159,11 +175,23 @@ test("B1-d 旧上游拦截判据：healthz 无 code_hash ⇒ 必须判为旧代�
   // 起一个「旧版」假 healthz（无 code_hash），验证判据
   const srv = http.createServer((_req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ name: "agent-bus", version: "0.1.0", schema_version: 1, pid: 1, port: FAKE_OLD_PORT, status: "ready" }));
+    res.end(
+      JSON.stringify({
+        name: "agent-bus",
+        version: "0.1.0",
+        schema_version: 1,
+        pid: 1,
+        port: FAKE_OLD_PORT,
+        status: "ready",
+      }),
+    );
   });
   await new Promise<void>((r) => srv.listen(FAKE_OLD_PORT, "127.0.0.1", r));
   try {
-    const info = (await fetch(`http://127.0.0.1:${FAKE_OLD_PORT}/healthz`).then((r) => r.json())) as Record<string, unknown>;
+    const info = (await fetch(`http://127.0.0.1:${FAKE_OLD_PORT}/healthz`).then((r) => r.json())) as Record<
+      string,
+      unknown
+    >;
     assert.equal(typeof info.code_hash, "undefined", "旧上游没有 code_hash 字段");
     // shim 的判定：无该字段 ⇒ 返回"旧代码"错误（不是放行）
     const isOldUpstream = typeof info.code_hash !== "string";
@@ -181,7 +209,10 @@ test("B1-e2 新上游放行判据：code_hash 与本地一致 ⇒ 可转发", as
   });
   await new Promise<void>((r) => srv.listen(FAKE_NEW_PORT, "127.0.0.1", r));
   try {
-    const info = (await fetch(`http://127.0.0.1:${FAKE_NEW_PORT}/healthz`).then((r) => r.json())) as Record<string, unknown>;
+    const info = (await fetch(`http://127.0.0.1:${FAKE_NEW_PORT}/healthz`).then((r) => r.json())) as Record<
+      string,
+      unknown
+    >;
     assert.equal(info.code_hash, mine, "新上游应回同一 code_hash");
     assert.equal(info.code_hash === mine, true, "一致 ⇒ 放行（不拦截）");
   } finally {
@@ -241,7 +272,12 @@ test("B1-g shim 指纹每次现算（行为）：改内容立即拦、只改 mti
     fs.writeFileSync(target, orig + "\n// shim-probe\n", "utf8");
     const mismatched = await call();
     assert.equal(mismatched.isError, true, "临时源码内容变化 → 同一 shim 进程下一调用立即拦下");
-    assert.match(mismatched.content[0]!.text, /磁盘源码不一致/);
+    assert.match(
+      mismatched.content[0]!.text,
+      /总线代码指纹不一致/,
+      "错配必须用分型前缀（12-09 晚笔 2：不再挂「总线启动中」误导前缀）",
+    );
+    assert.match(mismatched.content[0]!.text, /不是同一份/, "错配文案新形状（「磁盘源码不一致」旧形状已改）");
 
     fs.writeFileSync(target, orig, "utf8");
     fs.utimesSync(target, saved.atime, saved.mtime);
@@ -254,7 +290,7 @@ test("B1-g shim 指纹每次现算（行为）：改内容立即拦、只改 mti
     dirty = true;
     const mismatchedAgain = await call();
     assert.equal(mismatchedAgain.isError, true, "错配→匹配→再次错配必须重新阻断");
-    assert.match(mismatchedAgain.content[0]!.text, /磁盘源码不一致/);
+    assert.match(mismatchedAgain.content[0]!.text, /总线代码指纹不一致/);
     fs.writeFileSync(target, orig, "utf8");
     fs.utimesSync(target, saved.atime, saved.mtime);
     dirty = false;
@@ -279,7 +315,11 @@ test("B1-h 变异还原不再假红：改内容→改回（mtime 必已变）→
     const orig = fs.readFileSync(target, "utf8");
     const st = fs.statSync(target);
     try {
-      fs.writeFileSync(target, orig.replace("export function codeFingerprint", "export function codeFingerprintMUT"), "utf8");
+      fs.writeFileSync(
+        target,
+        orig.replace("export function codeFingerprint", "export function codeFingerprintMUT"),
+        "utf8",
+      );
       assert.notEqual(codeFingerprint(tempServer), before, "变异后指纹必须变（变异真被感知）");
       fs.writeFileSync(target, orig, "utf8");
       const stAfter = fs.statSync(target);
@@ -297,4 +337,76 @@ test("B1-h 变异还原不再假红：改内容→改回（mtime 必已变）→
   } finally {
     fs.rmSync(tempServer, { recursive: true, force: true });
   }
+});
+
+// ---- 12-09 晚 DSH 插件批：指纹域统一（build-info 烙值）＋shim 双面兼容 ----
+// 真根因：bundled 上游曾报 dist 产物集 hash，源码态 shim 现算 src 面——两域结构性永不交汇
+// （bundle 字节≠src 字节），叠加「同一错配只报一次」＝每个 shim 进程第一调必红（左相每重开
+// 会话点卯第一调必红的「总线错误反复」）。治本＝build 落盘 dist/build-info.json 烙 build 时
+// src 指纹，bundled 进程报烙值；shim 双面比对任一命中放行。
+
+test("B1-i bundled 烙值语义：报出的 src_hash＝build-info 烙值（build 时 src 状态，非 dist 产物集 hash）", () => {
+  const tempServer = makeTempServer();
+  try {
+    fs.mkdirSync(path.join(tempServer, "dist"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tempServer, "dist", "build-info.json"),
+      JSON.stringify({ src_hash: "baadf00d1234", built_at: "2026-12-09T00:00:00Z" }),
+      "utf8",
+    );
+    const fp = codeFingerprints(tempServer, true);
+    assert.equal(fp.src, "baadf00d1234", "bundled 进程必须报烙值＝「进程跑的码对应的 src 状态」");
+  } finally {
+    fs.rmSync(tempServer, { recursive: true, force: true });
+  }
+});
+
+test("B1-j bundled 陈旧 build：烙值≠磁盘现算 src ⇒ 报陈旧烙值（shim 拦截方向正确——旧码被照亮）", () => {
+  const tempServer = makeTempServer();
+  try {
+    fs.mkdirSync(path.join(tempServer, "dist"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tempServer, "dist", "build-info.json"),
+      JSON.stringify({ src_hash: "dead0000beef", built_at: "2026-12-01T00:00:00Z" }),
+      "utf8",
+    );
+    const bundledFp = codeFingerprints(tempServer, true);
+    const diskSrc = codeFingerprints(tempServer).src; // 非 bundled＝src 面现算
+    assert.equal(bundledFp.src, "dead0000beef", "陈旧烙值原样报出（不静默漂移到现算值）");
+    assert.notEqual(bundledFp.src, diskSrc, "陈旧 build 的 src_hash ≠ 磁盘 src ⇒ shim 必拦（旧码不再漏网）");
+  } finally {
+    fs.rmSync(tempServer, { recursive: true, force: true });
+  }
+});
+
+test("B1-k bundled 旧 dist 无烙值 ⇒ fallback 现算 dist 产物集（12-09 前行为，shim 双面兼容）", () => {
+  const tempServer = makeTempServer();
+  try {
+    fs.mkdirSync(path.join(tempServer, "dist"), { recursive: true });
+    fs.writeFileSync(path.join(tempServer, "dist", "bus.mjs"), "console.log('bundle');\n", "utf8");
+    const fp = codeFingerprints(tempServer, true);
+    const h = createHash("sha256");
+    h.update("bus.mjs\0", "utf8");
+    h.update(fs.readFileSync(path.join(tempServer, "dist", "bus.mjs")));
+    h.update("\0", "utf8");
+    assert.equal(fp.src, h.digest("hex").slice(0, 12), "无烙值旧 dist 回落 dist 面（旧行为）");
+  } finally {
+    fs.rmSync(tempServer, { recursive: true, force: true });
+  }
+});
+
+test("B1-m shim 双面比对与文案分型在场＋build 烙值落盘在场（防未来被删）", () => {
+  const shimText = fs.readFileSync(path.join(srcDir, "shim.mjs"), "utf8");
+  assert.ok(
+    shimText.includes("upSrcHash === mine.src || (mine.dist !== null && upSrcHash === mine.dist)"),
+    "shim 必须双面比对（src 面＋dist 兼容面任一命中）",
+  );
+  assert.ok(shimText.includes("总线代码指纹不一致"), "错配必须用分型前缀（不再挂「总线启动中/未运行」）");
+  assert.ok(
+    shimText.includes("npm --prefix"),
+    "错配文案必须给可执行 restart 命令（npm --prefix <serverDir> 形态）",
+  );
+  assert.ok(shimText.includes("bus setup --ide"), "错配文案必须含 shim 陈旧自愈路径");
+  const buildText = fs.readFileSync(path.join(serverDir, "scripts", "build.mjs"), "utf8");
+  assert.ok(buildText.includes("build-info.json"), "build 必须落盘烙值（bundled 指纹域统一的前提）");
 });

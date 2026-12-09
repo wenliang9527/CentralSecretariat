@@ -136,13 +136,35 @@ function codeFingerprintsLocal() {
         }
       }
     }
+    // dist 兼容面（12-09 晚 DSH 插件批）：build-info 烙值之前的旧 bundled 上游报的是 dist
+    // 产物集 hash（codefingerprint.ts 旧 bundled 分支）——shim 双面比对任一命中即放行，
+    // 灭「同码死挡」（同仓同码、仅指纹域不同＝每个 shim 进程第一调必红的真根因）。
+    let dist = null;
+    try {
+      const distDir = path.join(serverDir, "dist");
+      const distHash = createHash("sha256");
+      const distFiles = [];
+      collectCodeFilesLocal(distDir, "", distFiles);
+      distFiles.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+      if (distFiles.length > 0) {
+        for (const [full, rel] of distFiles) {
+          distHash.update(`${rel}\0`, "utf8");
+          distHash.update(fs.readFileSync(full));
+          distHash.update("\0", "utf8");
+        }
+        dist = distHash.digest("hex").slice(0, 12);
+      }
+    } catch {
+      /* 无 dist（源码安装形态）→ dist=null，不参与比对 */
+    }
     return {
       src: srcHash.digest("hex").slice(0, 12),
       bin: binHash.digest("hex").slice(0, 12),
+      dist,
       combined: combinedHash.digest("hex").slice(0, 12),
     };
   } catch {
-    return { src: "unknown", bin: "unknown", combined: "unknown" };
+    return { src: "unknown", bin: "unknown", dist: null, combined: "unknown" };
   }
 }
 
@@ -274,9 +296,18 @@ function dropUpstream() {
   upstream = null;
 }
 
-function errResult(message) {
+function errResult(message, kind = "down") {
+  // 分型前缀（12-09 晚 DSH 插件批）：「总线启动中/未运行」只描述 down 态——挂在指纹失配
+  // 上会把排查引向「总线没起」（重开 bus/找 CLI 全是死胡同，DSH 会话实锚：连跑两条命令
+  // 退出码 1 后乱摸文件）。
+  const prefix =
+    kind === "down"
+      ? "总线启动中/未运行，请重试或运行 bus up："
+      : kind === "mismatch"
+        ? "总线代码指纹不一致："
+        : "";
   return {
-    content: [{ type: "text", text: `总线启动中/未运行，请重试或运行 bus up：${message}` }],
+    content: [{ type: "text", text: prefix + message }],
     isError: true,
   };
 }
@@ -419,16 +450,24 @@ async function checkUpstreamCode(port) {
     );
   }
   const mine = codeFingerprintsLocal(); // 每次现算：shim 永远反映盘上源码，不随进程寿命烙死
-  const srcMatch = upSrcHash !== null ? upSrcHash === mine.src : upHash === mine.combined;
+  // 双面比对（12-09 晚 DSH 插件批）：新 bundled 上游报 build-info 烙值＝「build 时 src 面」
+  // →与 mine.src 同域必可比；旧 bundled 上游报 dist 产物集 hash→与 mine.dist 兼容面比。
+  // 任一命中即放行——同仓同码不再因指纹域分叉死挡。
+  const srcMatch =
+    upSrcHash !== null
+      ? upSrcHash === mine.src || (mine.dist !== null && upSrcHash === mine.dist)
+      : upHash === mine.combined;
   if (!srcMatch) {
     const noticeKey = `${upSrcHash ?? upHash}:${mine.src}`;
     if (lastMismatchNotice === noticeKey) return null; // 同一错配组合不重复阻断（避免死循环）
     lastMismatchNotice = noticeKey;
+    const distFace = mine.dist !== null ? `，磁盘 dist=${mine.dist}` : "";
     return (
-      `上游总线源码与磁盘源码不一致（上游 ${upSrcHash !== null ? "src_hash" : "code_hash"}=${upSrcHash ?? upHash}，磁盘 src=${mine.src}）。\n` +
-      `总线是独立长命进程，大概率跑着旧代码：新工具/新参数会失效。\n` +
-      `处置：先在终端运行 bus restart 重启总线再重试；若 restart 后仍报（上游已与盘上一致），\n` +
-      `则是本侧 shim 陈旧——重开当前 IDE 会话（或杀该 shim 进程）即愈。`
+      `上游跑的码与磁盘源码不是同一份（上游 ${upSrcHash !== null ? "src_hash" : "code_hash"}=${upSrcHash ?? upHash}，磁盘 src=${mine.src}${distFace}）。\n` +
+      `总线是共享长命进程，大概率跑着旧代码：新工具/新参数会失效。\n` +
+      `处置（按序）：① 本席未改 server 时勿自行 restart（AGENTS ⑤ 纪律）——报告常政或总线值守，\n` +
+      `在其终端运行：npm --prefix ${serverDir} run restart；\n` +
+      `② 若 restart 后仍报＝本侧 shim 陈旧——退出该 IDE 运行 bus setup --ide <ide> 重铸后重开会话即愈。`
     );
   }
   lastMismatchNotice = "";
@@ -455,7 +494,7 @@ function makeFactory() {
         let port = currentPort();
         if (await healthz(port)) {
           const mismatch = await checkUpstreamCode(port);
-          if (mismatch !== null) return errResult(mismatch);
+          if (mismatch !== null) return errResult(mismatch, "mismatch");
           try {
             const client = await getUpstream(port);
             return await client.callTool({ name, arguments: { client_cwd: process.cwd(), ...args } });

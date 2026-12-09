@@ -963,28 +963,54 @@ window.__ModuleLoader__.load({
           })
         }
 
-        // ④ 外部实例写入污染（R-A7）——**真数据风险**，不只是噪音
+        // ④ 外名册身份行写入（R-A7）——近窗新鲜入侵才是处置项（检单勘正：主流成因＝自测脚本
+        // 「隔离 home＋真仓 workspace」注入，非外部实例；dup 与 ghost 成因不同勿混讲）
         var pr = snapObj && snapObj.pollution
         if (pr && pr.ghost_count) {
-          out.push({
-            key: 'pollution',
-            title: '外来代写入 ' + pr.ghost_count + ' 行（非本 home）',
-            tip: '这些事件 agent_id 不在本机名册，且 seq/event_id 与既有行冲突（典型 event_id=e1 反复出现）——'
-              + '另一个 AGENT_BUS_HOME 也在写这个工作区。危害：启动重放去重会折叠历史段，不只是占地方。'
-              + '本面板只读，不清理、不阻断（append-only 是铁律）。'
-              + (pr.ghost_agents && pr.ghost_agents.length
-                  ? '\n涉及身份 ' + pr.ghost_agents.length + ' 个：' + pr.ghost_agents.slice(0, 8).join('、') + ' 等'
-                  : ''),
-          })
+          // 近窗分级（12-09 晚 DSH 插件批）：只有**24h 内**的 ghost 才是「新鲜入侵」进红区；
+          // 历史测试身份残留（append-only 永远在账）降为注记——每次开面板红同一批数字＝报警疲劳。
+          // P2-2（左相检单）：直接用装配层 ghost_stale，前端不重算（缺字段旧载荷回落兼容一行）。
+          var ghostRecent = pr.ghost_recent != null ? pr.ghost_recent : pr.ghost_count
+          var ghostStale = pr.ghost_stale != null ? pr.ghost_stale : pr.ghost_count - ghostRecent
+          if (ghostRecent > 0) {
+            out.push({
+              key: 'pollution',
+              title: '外来代写入 ' + pr.ghost_count + ' 行（24h 内 ' + ghostRecent + '）',
+              tip: '这些事件的 agent_id 不在本机名册（principals.issued[]）。常见来源＝用「隔离 home＋真仓'
+                + 'workspace」跑的自测脚本（冒烟/验收，tools/smoke-fresh-install.mjs 已修为双隔离）与本机'
+                + '手工试卯；「另一个 AGENT_BUS_HOME 常驻实例并发写」只是可能性之一（本仓已实证主流成因'
+                + '全部为自测注入，非外部实例——行数读数随台账漂移，判据不依赖具体数值）。'
+                + '\n与 event_id 重复（dup_event_ids）成因不同勿混谈：dup 才涉及重放折叠，本批 ghost 行不折叠。'
+                + '\n近窗（24h）' + ghostRecent + ' 行＝新鲜入侵需处置；其余 ' + ghostStale + ' 行为历史残留（见下方注记）。'
+                + '本面板只读，不清理、不阻断（append-only 是铁律）。'
+                + (pr.ghost_agents && pr.ghost_agents.length
+                    ? '\n涉及身份 ' + pr.ghost_agents.length + ' 个：' + pr.ghost_agents.slice(0, 8).join('、') + ' 等'
+                    : ''),
+            })
+          } else {
+            out.push({
+              key: 'pollution-stale',
+              sev: 'note',
+              title: '历史外名册身份残留 ' + pr.ghost_count + ' 行（近窗零新增）',
+              tip: 'agent_id 不在本机名册的历史行（自测脚本注入与手工试卯遗留，append-only 不可清理）。'
+                + '近窗 24h 零新增＝无新鲜入侵，仅为账面事实陈述，无需处置。'
+                + (pr.ghost_agents && pr.ghost_agents.length
+                    ? '\n涉及身份 ' + pr.ghost_agents.length + ' 个：' + pr.ghost_agents.slice(0, 8).join('、') + ' 等'
+                    : ''),
+            })
+          }
         }
 
-        // ⑤ 磁盘 vs 内存丢行（§3.4）——与 pollution **分开**（成因不同，处置不同）
+        // ⑤ 磁盘 vs 内存丢行（§3.4）——与 pollution **分开**（成因不同，处置不同）。
+        // 12-09 晚降级为注记：tip 自证「已知缺陷、非面板丢、非 IDE 未连接」＝无需处置的
+        // 已知限制，放红区每次都红同一行＝报警疲劳（与 pollution-stale 同批）。
         var df = snapObj && snapObj.diff
         if (df && df.dropped) {
           out.push({
             key: 'dropped',
-            title: '磁盘 vs 内存丢 ' + df.dropped + ' 行',
-            tip: '磁盘为准；总线重放去重丢行（§3.4 缺陷），不是面板丢的，也不是该 IDE 未连接。'
+            sev: 'note',
+            title: '磁盘 vs 内存差 ' + df.dropped + ' 行（§3.4 已知，磁盘为准）',
+            tip: '磁盘为准；总线重放去重丢行（§3.4 缺陷），不是面板丢的，也不是该 IDE 未连接。已知限制，无需处置。'
               + '\n行数：磁盘 ' + df.disk_rows + ' / 内存 ' + df.mem_rows,
           })
         }
@@ -1024,15 +1050,25 @@ window.__ModuleLoader__.load({
         // ══ 组一：需处置（C 期核心，方案 §4.2④）══════════════════════════════
         // 全屏**唯一**有朱色的地方。其余地方一律不红——六处告警散点收拢到这里。
         // 空则整区不渲染（KEYuser 空态无假占位，方案 §4.3「空区不占位」）。
+        // sev 分档（12-09 晚 DSH 插件批）：sev:'note'＝账面事实陈述（历史残留/已知限制），
+        // 不进朱区——挪到本组尾部灰字「注记」；朱区只留真正需要动手的项。
         (function () {
           var todo = buildTodo(court, props.snap)
+          var red = todo.filter(function (t) { return t.sev !== 'note' })
+          var notes = todo.filter(function (t) { return t.sev === 'note' })
           if (!todo.length) return null
           return h('div', { className: 'abp-group abp-todo' },
-            group('需处置', todo.length + ' 项'),
-            todo.map(function (t, i) {
+            red.length ? group('需处置', red.length + ' 项') : null,
+            red.map(function (t, i) {
               return h('div', { key: t.key, className: 'abp-todoRow', title: t.tip, style: { cursor: 'help' } },
                 h('span', { className: 'abp-todoBar' }),
                 h('span', { className: 'abp-todoText' }, t.title))
+            }),
+            notes.length ? h('div', { className: 'abp-secHead', style: { marginTop: red.length ? '8px' : '0' } },
+              '注记', h('span', { className: 'abp-dim', style: { fontWeight: 400, marginLeft: '6px' } }, notes.length + ' 项·账面事实，无需处置')) : null,
+            notes.map(function (t, i) {
+              return h('div', { key: t.key, className: 'abp-dim', title: t.tip, style: { cursor: 'help', fontSize: 'var(--fs1)', lineHeight: 1.6 } },
+                '· ' + t.title)
             }))
         })(),
 
@@ -1365,19 +1401,18 @@ window.__ModuleLoader__.load({
               h('span', { className: 'abp-dim', style: { fontSize: 'var(--fs1)', marginLeft: 'auto' } }, '共 ' + lv.total + ' 单')),
           )
         })(),
-        // ── M4/B5：外来代写入污染（R-A7）──
-        // 依据（t-0030 实测）：events.jsonl 164 行里 32 行是 event_id=e1/seq=1 的幽灵，
-        // agent 全不在 principals——别的 AGENT_BUS_HOME 也在往同一工作区写。
-        // 危害不是占地方：event_id 撞车会让启动重放去重**折叠历史段**。
-        // 立场：保留「不隐藏」但折叠成一行，不再让 32 条幽灵铺满起居注。
-        // 收成**一行**（本轮）：原先 3 段说明文字常驻，是这一屏最长的静默文本块；
-        // 详细口径挂 title，正文只留一条告警行——真要看的人悬停即得，不看的人不被挡。
+        // ── M4/B5：外来代写入（R-A7）──
+        // 依据（12-09 晚左相检单勘正）：主流成因＝自测脚本「隔离 home＋真仓 workspace」注入
+        // （冒烟已修双隔离＋清场断言），非「别的 AGENT_BUS_HOME 并发写」——归因勘正在 title，
+        // 正文串为 C 期登记形态（info-preserved 改轨锚）不动。
         (function () {
           var pr = props.snap && props.snap.pollution
           if (!pr || !pr.ghost_count) return null
-          var tip = '这些事件带的 agent_id 不在本机名册，且 seq/event_id 与既有行冲突（典型：event_id=e1 反复出现）——'
-            + '另一个 AGENT_BUS_HOME 也在写这个工作区。危害是启动重放去重会折叠历史段，不只是占地方。'
-            + '本面板只读，不清理、不阻断（append-only 是铁律；别的实例写过来本实例拦不住）。'
+          var tip = '这些事件带的 agent_id 不在本机名册。常见来源＝「隔离 home＋真仓 workspace」的自测脚本'
+            + '（冒烟/验收）与本机手工试卯；「另一个 AGENT_BUS_HOME 并发写」只是可能性之一（本仓已实证'
+            + '主流成因全部为自测注入，非外部实例）。与 event_id 重复（dup）成因不同：dup 才涉及重放折叠，'
+            + 'ghost 行不折叠。本面板只读，不清理、不阻断（append-only 是铁律；别的实例写过来本实例拦不住）。'
+            + (pr.ghost_recent != null && pr.ghost_recent > 0 ? '\n近窗（24h）' + pr.ghost_recent + ' 行新鲜入侵，详见「需处置」。' : '')
             + (pr.ghost_agents && pr.ghost_agents.length
                 ? '\n涉及身份：' + pr.ghost_agents.slice(0, 8).join('、') + (pr.ghost_agents.length > 8 ? ' 等 ' + pr.ghost_agents.length + ' 个' : '')
                 : '')

@@ -478,9 +478,14 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     const maxTaskNumSeen = { v: 0 }; // 任务号抬底素材（恢复期同口径，t-0169 双号撞车自愈）
     // S2/B6：外来代写入检测（R-A7）——只报不改。
     //
-    // 依据（2026-11-16 实测）：工作区 events.jsonl 164 行里 32 行是 event_id=e1/seq=1 的幽灵，
-    // agent_id 全不在本 home 的 principals —— 另一个 AGENT_BUS_HOME 的总线实例也在往同一工作区追加
-    // （bus.lock 是 per-home 的，对副家无效）。危害不是占空间：event_id 撞车会让重放去重**折叠历史段**。
+    // 依据（2026-11-16 首测 cursor-4562 批；2026-12-09 晚左相检单全量勘正）：外名册身份行的
+    // **主流成因＝自测脚本「隔离 home ＋ 真仓 workspace」的注入**（冒烟/验收把真仓根当
+    // workspace_root，隔离 home 的身份落到真仓台账＝不在本 home 名册；当日 seq=1 指纹 44/44
+    // 全对上 ghost 身份——行数/身份数为当日读数随台账漂移，检测判据只认名册比对不依赖
+    // 具体数值，t-0502 P2-B），「另一个 AGENT_BUS_HOME 常驻实例并发写」只是可能性之一
+    // （bus.lock per-home，副家写入拦不住）。危害分两事：event_id 撞车会折叠重放历史段
+    // （dup_event_ids，A10 治本前历史行 e1×5/e1133×2）；ghost 本身是外名册身份行（与 dup
+    // 成因不同，展示层须分开讲）。
     //
     // 立场：只统计并写 reconcileWarnings，**不删行、不改台账**（append-only 是铁律），
     // 也不阻断写入（别的实例直接写盘，本实例拦不住）。

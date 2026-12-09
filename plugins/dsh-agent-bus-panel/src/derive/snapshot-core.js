@@ -4,7 +4,13 @@
 import { TERMINAL, countEvents } from "./core.js";
 import { parseTaskLevel, isHandoffIntent, deriveLevelStats } from "./intent.js";
 import { deriveTasks, buildTree, flattenTree } from "./task-tree.js";
-import { runAssertions, healthOf, deriveSealRejections, deriveDualCheck, deriveHeartbeat } from "./assertions.js";
+import {
+  runAssertions,
+  healthOf,
+  deriveSealRejections,
+  deriveDualCheck,
+  deriveHeartbeat,
+} from "./assertions.js";
 import { deriveCourt, deriveChronicle } from "./court.js";
 
 // ── 汇总快照 ──────────────────────────────────────────────────────────────
@@ -29,7 +35,10 @@ export function deriveSnapshot(events, opts = {}) {
   const detail = opts.detail === true;
   const snapshot = {
     task_count: tasks.size,
-    tree: flattenTree(tree).map(({ task, level }) => ({ level, ...(detail ? pickTaskDetail(task) : pickTaskLite(task)) })),
+    tree: flattenTree(tree).map(({ task, level }) => ({
+      level,
+      ...(detail ? pickTaskDetail(task) : pickTaskLite(task)),
+    })),
     orphans: tree.orphans.map((t) => t.task_id),
     assertions,
     health: healthOf(assertions),
@@ -168,23 +177,40 @@ function pickTask(t) {
 /**
  * B5/M4：外来代写入污染（R-A7）。
  *
- * 依据（2026-11-16 实测）：events.jsonl 164 行里 32 行是 `event_id=e1 / seq=1` 的幽灵，
- * agent_id 全都不在 principals 名册（cursor-4562、cursor-0763… 还在持续新增）。
- * 成因：另一个 AGENT_BUS_HOME 的总线实例也在往同一工作区追加（bus.lock 是 per-home 的）。
+ * 依据（2026-11-16 首测 cursor-4562 批；**2026-12-09 晚左相检单全量勘正**）：本仓 ghost 行/身份的
+ * 主流成因＝**自测脚本「隔离 home ＋ 真仓 workspace」的注入**——冒烟/验收把真仓根当
+ * workspace_root，隔离 home 的身份落到真仓台账＝不在本 home 名册（当日 seq=1 指纹 44/44 全对上：
+ * per-home×workspace 计数器每次首写必从 1 起，常驻外部实例的 seq 应连续增长）；「另一个
+ * AGENT_BUS_HOME 常驻实例并发写」只是可能性之一（bus.lock per-home，副家写入拦不住）。
+ * 行数/身份数（当时实测 99 行/44 身份）随台账追加漂移——判据只认名册比对，不依赖具体数值
+ * （t-0502 P2-B：写死数字会漂成错账）。
+ * 手工试卯（cursor-58e4/cursor-5162/myide 系）为次要来源。
  *
- * 危害不是占空间：**event_id 撞车会让启动重放去重折叠历史段**（三省六部提案 Y5 已实证 6 条）。
+ * 危害分两事，**成因不同勿混讲**：① dup_event_ids＝event_id 撞车，会让启动重放去重折叠历史段
+ * （三省六部提案 Y5 实证 6 条；现存 5 组全是 A10 治本前历史行，与 ghost 无关）；② ghost 本身
+ * ＝外名册身份行，主流成因见上。
  *
  * 本函数只统计、不清理、不阻断——append-only 是铁律，且别的实例写过来本实例拦不住。
  *
+ * 近窗分级（12-09 晚 DSH 插件批）：历史测试/演练临时身份的残留行**永远在账**（append-only
+ * 不可清理）——全量报「需处置」＝每次开面板都红同一批数字＝报警疲劳（警示疲劳课同源：终态
+ * 历史行不追）。故分近窗/陈年两档：`ghost_recent`（recentWindowMs 内）才是值得处置的
+ * 「新鲜入侵」；`ghost_stale` 是历史残留，视图层折叠为注记。**治本在写入侧**（冒烟脚本
+ * workspace 双隔离，tools/smoke-fresh-install.mjs P1-3 已修＋清场断言），判据分级只是展示面。
+ *
  * @param {object[]} events
  * @param {Set<string>} rosterIds 本机名册（principals.issued[].agent_id）
- * @returns {{ghost_count:number, ghost_agents:string[], dup_event_ids:number, total:number}}
+ * @param {{nowMs?:number, recentWindowMs?:number}} [opts] 注入时钟/近窗（测试隔离）
+ * @returns {{ghost_count:number, ghost_recent:number, ghost_stale:number, ghost_agents:string[], dup_event_ids:number, total:number}}
  */
-export function derivePollution(events, rosterIds) {
+export function derivePollution(events, rosterIds, opts = {}) {
+  const recentWindowMs = opts.recentWindowMs ?? 24 * 60 * 60 * 1000;
+  const nowMs = opts.nowMs ?? Date.now();
   const seen = new Set();
   let dupEventIds = 0;
   const ghosts = new Set();
   let ghostCount = 0;
+  let ghostRecent = 0;
   for (const ev of events) {
     if (seen.has(ev.event_id)) dupEventIds += 1;
     else seen.add(ev.event_id);
@@ -193,11 +219,15 @@ export function derivePollution(events, rosterIds) {
       if (!rosterIds.has(ev.agent_id)) {
         ghostCount += 1;
         ghosts.add(ev.agent_id);
+        const ts = typeof ev.ts === "string" ? Date.parse(ev.ts) : NaN;
+        if (!Number.isNaN(ts) && nowMs - ts <= recentWindowMs) ghostRecent += 1;
       }
     }
   }
   return {
     ghost_count: ghostCount,
+    ghost_recent: ghostRecent,
+    ghost_stale: ghostCount - ghostRecent,
     ghost_agents: [...ghosts].sort(),
     dup_event_ids: dupEventIds,
     total: events.length,
@@ -289,9 +319,7 @@ export function deriveDiscipline(tasks, opts = {}) {
     // open_offenders（与 D1 同批 2026-11-20）：需处置卡只收在途缺口；历史欠账读数不隐账。
     const openOffenders = bad.filter((t) => !TERMINAL.has(t.status)).map((t) => t.task_id);
     const dm = opts.decisionMarkers;
-    const dmNote = dm === undefined
-      ? ""
-      : `；decision 首行 ${dm.marked}/${dm.scanned} 份带标记`;
+    const dmNote = dm === undefined ? "" : `；decision 首行 ${dm.marked}/${dm.scanned} 份带标记`;
     emit(
       "D2",
       "复核档位标记",
@@ -328,7 +356,14 @@ export function deriveDiscipline(tasks, opts = {}) {
   {
     const es = list.filter((t) => isHandoffIntent(t.intent));
     const bad = es.filter((t) => !/\[御批:已准/.test(t.intent) || !/\[准奏:/.test(t.intent));
-    emit("D4", "E 级承接单文法", es.length > 0, bad, `${bad.length}/${es.length} 条承接单文法不全`, "无承接单");
+    emit(
+      "D4",
+      "E 级承接单文法",
+      es.length > 0,
+      bad,
+      `${bad.length}/${es.length} 条承接单文法不全`,
+      "无承接单",
+    );
   }
 
   return out;

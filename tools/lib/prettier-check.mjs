@@ -16,12 +16,17 @@ const PRETTIER = path.join(ROOT, "node_modules", "prettier", "bin", "prettier.cj
 
 // 与根 package.json format:check 的 glob 保持一致（单真源：这里定义，script 引用本脚本）。
 const GLOBS = [
+  // 产物目录排除（0.3.0 快照三面实咬）：server/dist、panel/dist 是构建产物（esbuild 单行/长行），
+  // 不该进格式门——门扫的是源不是产物。
+  "!server/dist/**",
+  "!plugins/zcode-bus-panel/panel/dist/**",
   "server/src/**/*.ts",
   "server/bin/**/*.ts",
   "tests/**/*.ts",
   "tools/**/*.mjs",
   "packages/**/*.mjs",
   "plugins/**/*.mjs",
+  "!plugins/zcode-bus-panel/panel/dist/**",
   "eslint.config.mjs",
 ];
 

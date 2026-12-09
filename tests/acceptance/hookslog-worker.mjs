@@ -7,7 +7,15 @@ const lines = Number(linesArg ?? 1000);
 const maxBytes = Number(maxBytesArg ?? 100 * 1024);
 const hooks = new HooksLog(home, { maxBytes, keep: 3 });
 for (let i = 1; i <= lines; i++) {
-  hooks.append({ ts: new Date().toISOString(), agent_id: writerId, event: "p1_signal", tool: "native", renewed: false, inject_bytes: 0, seq: i });
+  hooks.append({
+    ts: new Date().toISOString(),
+    agent_id: writerId,
+    event: "p1_signal",
+    tool: "native",
+    renewed: false,
+    inject_bytes: 0,
+    seq: i,
+  });
 }
 console.log(`worker ${writerId} done: ${lines} lines`);
 process.exit(0);

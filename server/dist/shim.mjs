@@ -21,7 +21,10 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { z } from "zod";
 
-const { values } = parseArgs({ args: process.argv.slice(2), options: { agent: { type: "string" }, port: { type: "string" } } });
+const { values } = parseArgs({
+  args: process.argv.slice(2),
+  options: { agent: { type: "string" }, port: { type: "string" } },
+});
 
 /**
  * import 安全守卫（P2 双 schema 一致性断言依赖动态 import 本文件，提案 §5.2 复审 §2.2 定案 A）：
@@ -50,18 +53,32 @@ const tokens = (loadJson("tokens.json") ?? { tokens: {} }).tokens ?? {};
 // #12 v2 双读：tokens.json（`<ide>:<name>` 键）优先 → 旧形态 issued[].token 退回（未迁移 home）。
 // 零 init 自铸：有 --agent 而无身份 → 占位 entry（token=null），首次工具调用时 /bootstrap 自铸。
 const entry = (() => {
-  const base = values.agent ? issued.find((i) => i.name === values.agent || i.agent_id === values.agent) : issued[0];
+  const base = values.agent
+    ? issued.find((i) => i.name === values.agent || i.agent_id === values.agent)
+    : issued[0];
   if (!base) {
     if (!values.agent) return null; // 无 --agent 又无任何身份 → 无从自铸，启动期硬错（下方）
     // bus-<ide> 惯例推导 ide（bus-cursor→cursor；非惯例名 ide=name——agent_id 前缀取前 4 字符，deploy 同款）
-    return { name: values.agent, ide: (/^bus-(.+)$/.exec(values.agent) || [])[1] ?? values.agent, agent_id: null, token: null };
+    return {
+      name: values.agent,
+      ide: (/^bus-(.+)$/.exec(values.agent) || [])[1] ?? values.agent,
+      agent_id: null,
+      token: null,
+    };
   }
   const t = tokens[`${base.ide}:${base.name}`]?.token;
-  const token = typeof t === "string" && t !== "" ? t : typeof base.token === "string" && base.token !== "" ? base.token : null;
+  const token =
+    typeof t === "string" && t !== ""
+      ? t
+      : typeof base.token === "string" && base.token !== ""
+        ? base.token
+        : null;
   return { name: base.name, ide: base.ide, agent_id: base.agent_id, token };
 })();
 if (!importOnly && !entry) {
-  console.error(`[shim] 未找到 token 且未传 --agent：先运行 bus init --ide <ide> --name <name>（或部署配置里带上 --agent）`);
+  console.error(
+    `[shim] 未找到 token 且未传 --agent：先运行 bus init --ide <ide> --name <name>（或部署配置里带上 --agent）`,
+  );
   process.exit(2);
 }
 
@@ -87,7 +104,9 @@ function currentPort() {
 const { createHash } = await import("node:crypto");
 
 function collectCodeFilesLocal(dir, relBase, out) {
-  const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const entries = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const e of entries) {
     const full = path.join(dir, e.name);
     const rel = relBase === "" ? e.name : `${relBase}/${e.name}`;
@@ -144,7 +163,9 @@ function healthz(port) {
 }
 
 // ---- 后台拉起 bus up（一次性；真互斥由 bus.lock/A7 保证——双 shim 同时代码也只可能产出一个实例） ----
-const busEntry = process.env["AGENT_BUS_ENTRY"] ?? (bundled ? path.join(serverDir, "dist", "bus.mjs") : path.join(serverDir, "bin", "bus.ts"));
+const busEntry =
+  process.env["AGENT_BUS_ENTRY"] ??
+  (bundled ? path.join(serverDir, "dist", "bus.mjs") : path.join(serverDir, "bin", "bus.ts"));
 const tsxCli = path.join(serverDir, "node_modules", "tsx", "dist", "cli.mjs");
 const busUpArgs = bundled && !process.env["AGENT_BUS_ENTRY"] ? [busEntry, "up"] : [tsxCli, busEntry, "up"];
 let spawning = false;
@@ -215,7 +236,9 @@ async function ensureToken(port) {
         if (typeof j.token === "string" && j.token !== "") {
           entry.token = j.token;
           entry.agent_id = typeof j.agent_id === "string" ? j.agent_id : entry.agent_id;
-          console.error(`[shim] 零 init 自铸成功（/bootstrap → agent_id=${entry.agent_id}）——身份已落盘，后续会话直接复用`);
+          console.error(
+            `[shim] 零 init 自铸成功（/bootstrap → agent_id=${entry.agent_id}）——身份已落盘，后续会话直接复用`,
+          );
         }
       } else {
         console.error(`[shim] /bootstrap 自铸被拒（HTTP ${r.status}）`);
@@ -225,7 +248,9 @@ async function ensureToken(port) {
     }
   }
   if (!entry.token) {
-    throw new Error(`身份自铸失败（/bootstrap 未换回 token）——检查总线日志，或运行 bus init --ide <ide> --name ${entry.name}`);
+    throw new Error(
+      `身份自铸失败（/bootstrap 未换回 token）——检查总线日志，或运行 bus init --ide <ide> --name ${entry.name}`,
+    );
   }
 }
 
@@ -250,7 +275,10 @@ function dropUpstream() {
 }
 
 function errResult(message) {
-  return { content: [{ type: "text", text: `总线启动中/未运行，请重试或运行 bus up：${message}` }], isError: true };
+  return {
+    content: [{ type: "text", text: `总线启动中/未运行，请重试或运行 bus up：${message}` }],
+    isError: true,
+  };
 }
 // 身份自铸失败 ≠ 总线没起（前缀「总线启动中」会误导排查方向）——原样可读透传
 const identityErr = (message) => ({ content: [{ type: "text", text: message }], isError: true });
@@ -271,16 +299,85 @@ async function waitReady(timeoutMs = 6000) {
 // zod 对未知键静默剥除，漏改＝该参数（如 as_tag）经 shim 时被静默丢弃。
 // 一致性由 tests/acceptance 的双 schema 一致性断言钉住（断言失败必须真红）。
 const schemas = {
-  bus_status: z.object({ since: z.number().int().nonnegative().optional(), presence: z.boolean().optional(), skill: z.enum(["brief", "full"]).optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
-  bus_delegate: z.object({ to: z.string(), intent: z.string(), preset: z.enum(["simple", "review", "chain"]).optional(), context_ref: z.string().optional(), ttl: z.number().optional(), parent_id: z.string().optional(), workspace_root: z.string().optional(), as_tag: z.string().optional(), cross_project: z.boolean().optional(), review_tier: z.enum(["L0-self", "L1-lead", "L2-second"]).optional(), verdict_required: z.boolean().optional(), auto_next: z.boolean().optional(), reviewer: z.object({ to: z.string(), tier: z.enum(["L0-self", "L1-lead", "L2-second"]).optional() }).optional(), acceptance: z.array(z.string()).optional() }),
-  bus_claim: z.object({ task_id: z.string(), lease_ms: z.number().int().positive().max(3_600_000).optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
-  bus_progress: z.object({ task_id: z.string(), summary: z.string().optional(), artifact_ref: z.string().optional(), files_touched: z.array(z.string()).optional(), status: z.enum(["blocked"]).optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
-  bus_complete: z.object({ task_id: z.string(), result_ref: z.string(), summary: z.string().optional(), verdict: z.enum(["pass", "revise", "reject"]).optional(), findings: z.array(z.object({ level: z.enum(["P0", "P1", "P2"]), text: z.string(), ref: z.string().optional() })).optional(), next: z.union([z.object({ kind: z.literal("review") }), z.object({ kind: z.literal("rework"), intent: z.string().optional() })]).optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
-  bus_fail: z.object({ task_id: z.string(), reason: z.string(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
-  bus_cancel: z.object({ task_id: z.string(), reason: z.string().optional(), workspace_root: z.string().optional(), as_tag: z.string().optional() }),
+  bus_status: z.object({
+    since: z.number().int().nonnegative().optional(),
+    presence: z.boolean().optional(),
+    skill: z.enum(["brief", "full"]).optional(),
+    workspace_root: z.string().optional(),
+    as_tag: z.string().optional(),
+  }),
+  bus_delegate: z.object({
+    to: z.string(),
+    intent: z.string(),
+    preset: z.enum(["simple", "review", "chain"]).optional(),
+    context_ref: z.string().optional(),
+    ttl: z.number().optional(),
+    parent_id: z.string().optional(),
+    workspace_root: z.string().optional(),
+    as_tag: z.string().optional(),
+    cross_project: z.boolean().optional(),
+    review_tier: z.enum(["L0-self", "L1-lead", "L2-second"]).optional(),
+    verdict_required: z.boolean().optional(),
+    auto_next: z.boolean().optional(),
+    reviewer: z
+      .object({ to: z.string(), tier: z.enum(["L0-self", "L1-lead", "L2-second"]).optional() })
+      .optional(),
+    acceptance: z.array(z.string()).optional(),
+  }),
+  bus_claim: z.object({
+    task_id: z.string(),
+    lease_ms: z.number().int().positive().max(3_600_000).optional(),
+    workspace_root: z.string().optional(),
+    as_tag: z.string().optional(),
+  }),
+  bus_progress: z.object({
+    task_id: z.string(),
+    summary: z.string().optional(),
+    artifact_ref: z.string().optional(),
+    files_touched: z.array(z.string()).optional(),
+    status: z.enum(["blocked"]).optional(),
+    workspace_root: z.string().optional(),
+    as_tag: z.string().optional(),
+  }),
+  bus_complete: z.object({
+    task_id: z.string(),
+    result_ref: z.string(),
+    summary: z.string().optional(),
+    verdict: z.enum(["pass", "revise", "reject"]).optional(),
+    findings: z
+      .array(z.object({ level: z.enum(["P0", "P1", "P2"]), text: z.string(), ref: z.string().optional() }))
+      .optional(),
+    next: z
+      .union([
+        z.object({ kind: z.literal("review") }),
+        z.object({ kind: z.literal("rework"), intent: z.string().optional() }),
+      ])
+      .optional(),
+    workspace_root: z.string().optional(),
+    as_tag: z.string().optional(),
+  }),
+  bus_fail: z.object({
+    task_id: z.string(),
+    reason: z.string(),
+    workspace_root: z.string().optional(),
+    as_tag: z.string().optional(),
+  }),
+  bus_cancel: z.object({
+    task_id: z.string(),
+    reason: z.string().optional(),
+    workspace_root: z.string().optional(),
+    as_tag: z.string().optional(),
+  }),
   // 点卯制 P2 当值三工具（提案 §5.1）——与 tools.ts 同步
   bus_seats: z.object({}),
-  bus_checkin: z.object({ seat: z.string(), tag: z.string().optional(), takeover: z.boolean().optional(), workspace: z.string().optional(), acting: z.boolean().optional(), session_id: z.string().optional() }),
+  bus_checkin: z.object({
+    seat: z.string(),
+    tag: z.string().optional(),
+    takeover: z.boolean().optional(),
+    workspace: z.string().optional(),
+    acting: z.boolean().optional(),
+    session_id: z.string().optional(),
+  }),
   bus_checkout: z.object({ tag: z.string() }),
   // 在飞租约诊断视图（E2 EV-09 御批落地面 2026-11-25）——与 tools.ts 同步
   bus_lease_table: z.object({ task_id: z.string().optional(), all_workspaces: z.boolean().optional() }),
@@ -339,7 +436,9 @@ async function checkUpstreamCode(port) {
     const binKey = `${upBinHash}:${mine.bin}`;
     if (lastBinMismatchNotice !== binKey) {
       lastBinMismatchNotice = binKey;
-      console.error(`[shim] 上游 bin 指纹=${upBinHash} 与磁盘 bin=${mine.bin} 不一致；CLI 可能仍是旧版本，工具转发继续（择机 bus restart 即可）。`);
+      console.error(
+        `[shim] 上游 bin 指纹=${upBinHash} 与磁盘 bin=${mine.bin} 不一致；CLI 可能仍是旧版本，工具转发继续（择机 bus restart 即可）。`,
+      );
     }
   } else {
     lastBinMismatchNotice = "";

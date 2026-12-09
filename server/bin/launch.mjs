@@ -15,7 +15,9 @@ export function launch(entry, argv = process.argv.slice(2), distEntry) {
     try {
       tsx = require.resolve("tsx/package.json");
     } catch {
-      console.error("[agent-bus] dist 产物缺失，且当前安装未包含开发依赖 tsx。请重新安装或运行 npm run build。");
+      console.error(
+        "[agent-bus] dist 产物缺失，且当前安装未包含开发依赖 tsx。请重新安装或运行 npm run build。",
+      );
       process.exit(1);
     }
     nodeArgs = [path.join(path.dirname(tsx), "dist", "cli.mjs"), entry, ...argv];

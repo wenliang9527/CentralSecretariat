@@ -21,7 +21,7 @@ jobs:
           fetch-depth: 0 # format:check 增量模式读 git 工作树改动面（porcelain 需要 history 可用）
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
@@ -30,12 +30,7 @@ jobs:
       - name: lint（eslint，白名单过渡存量降 warn）
         run: npm run lint
       - name: format:check（prettier，基线白名单外必须过）
-        run: |
-          node --version
-          npx prettier --version
-          npx prettier --check server/src/bus/types.ts || true
-          git config core.autocrlf || echo "autocrlf unset"
-          npm run format:check
+        run: npm run format:check
       - name: test:coverage（c8 V8 coverage，四核心文件 per-file 阈值门）
         run: npm run test:coverage
         env:
@@ -57,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22, 24]
+        node-version: [22, 26]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -90,7 +85,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
@@ -112,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22, 24]
+        node-version: [22, 26]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -146,7 +141,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
       - name: 导出快照并跑全矩阵（仅主仓）
         if: hashFiles('tools/export-oss.mjs') != ''
         shell: bash

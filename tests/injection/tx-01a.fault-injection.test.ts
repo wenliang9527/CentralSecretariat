@@ -83,9 +83,13 @@ function group(
 /** 临时 home／工作区底座：两名册身份（已 joined＝不额外产生 agent.joined 事件，事件数可预测）。 */
 function mkHome(tmp: string): { home: string; ws: string; wKey: string } {
   const home = path.join(tmp, "home");
-  const ws = path.join(tmp, "ws");
+  const ws0 = path.join(tmp, "ws");
   fs.mkdirSync(home, { recursive: true });
-  fs.mkdirSync(ws, { recursive: true });
+  fs.mkdirSync(ws0, { recursive: true });
+  // macOS realpath 归一（0.3.0 CI 实咬）：darwin 的 $TMPDIR 在 /var/folders＝/private/var 符号链接，
+  // runtime 载入时 resolveRealpathOrResolve 会归一到 /private 形态——写盘若用原 /var 字符串，
+  // 观测集两形态并存→WORKSPACE_AMBIGUOUS 假红。Windows realpathSync 无害（wKey 已 toLowerCase）。
+  const ws = fs.realpathSync(ws0);
   const wKey = ws.replaceAll("\\", "/").toLowerCase();
   const hash = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
   const principal = (id: string) => ({

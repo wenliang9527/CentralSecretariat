@@ -268,3 +268,7 @@ acc-58（README:143 漏改）→smoke shell:true 四处（实五处）→.tmp �
 - **取证姿势：raw V8 coverage（NODE_V8_COVERAGE）先于理论**：URL 拼写已归一（排除「路径不同」假设）→ `--no-experimental-strip-types` 不变样（排除「原生 strip 抢载」假设）→ 函数名指纹定性（`__export`/`__copyProps`＝CJS interop 形；`__name`＋小首块＝ESM 形）。**dump 一进程一文件、一条目一编译——同 URL 两个形状＝同源被编译两次，直接看比猜快；每轮假设都可用一次 5 秒级 forensic 实验证伪。**
 - **挡门豁免只该存在于真源**：`continue-on-error` 从未进过主仓 ci.yml（`git log -S` 零命中），只活在 oss-ci 部署副本＝r5「副本改动非正源」的活证据反过来读——**部署副本 lag 真源时，真源的正解（挡门）不会自动生效；恢复挡门＝重新导出镜像推送，不是改副本**。
 - **跨「哨件读账」必须水合外置载荷**：payload>512B 时 events.jsonl 行内只留 `payload_ref`（store.ts:122）——判据只读 inline payload＝所有外置单系统性漏报（kimi-watch 盲区病，12-09 清账修复）。**凡按事件载荷判「发给谁/是什么」的哨，一律走 readPayloadRef 同判据（含越界防护），勿各自手拼 path.join。**
+- **门要决定论（CI 首跑实锚追记）**：coverage 门撤豁免首跑，门本体（80/80/70）在 ubuntu 全过，红的却是套件集里两个**时序敏感用例**——16 套件并行在 2 核 runner 上是竞态温床。**coverage 门改串行（--test-concurrency=1）：门红必须只可能意味着真退化，墙钟可以慢。**
+- **时序敏感断言要结构成立**：12⑤「三个 writer 都有保留行」在三 worker 无间歇爆发写下是**调度运气**（2 核偏斜下快 writer 整体滚出 keep:3 保留窗，CI 两代同红、本地恒绿）；worker 分 10 拍各歇 50ms——三 writer 全程同窗、末拍必落最新段，断言从运气变结构。**写并发断言先问「什么调度下它必真」。**
+- **豁免的掩蔽面比想象深**：continue-on-error 时代连「步内测试红」都被吞（12⑤ 在 ubuntu 红了两代无人知）。撤豁免后现形的红先做历史归因（旧跑同步骤日志 grep 同用例名）再动手——分清「我引入的」与「豁免掩蔽的存量」。
+- **SIGKILL 后的 rm 竞态**：总线子进程收到 SIGKILL 到真死之间仍有临终写盘（心跳/state 落盘），恰落 rmSync 扫描窗＝ENOTEMPTY。**helpers 增 rmSyncRobust（async 退避重试）——清场上限是「等死透」，不是「删一次」。**

@@ -24,7 +24,7 @@ test("章程在场锚：§2 拆分纪律 bullet 行内四语义齐（按行断�
   assert.match(src, /^v1\.12（2026-12-02，右相执笔/m, "版本史 v1.12 行在场（含时长阈值舍弃留痕）");
 });
 
-test("SKILL 在场锚：接手方 B ②′ 收单先估行内两拍语义齐＋工具行两拍＋版本标记 v3.7.0（投影载体）", () => {
+test("SKILL 在场锚：接手方 B ②′ 收单先估行内两拍语义齐＋工具行两拍＋版本标记 v3.8.0（投影载体）", () => {
   const src = readFileSync(path.join(REPO, "server", "templates", "skill-body.md"), "utf8");
   const line = src.split("\n").find((l) => l.includes("**接手方 B**"));
   assert.ok(line, "接手方 B 流程行在场");
@@ -35,7 +35,7 @@ test("SKILL 在场锚：接手方 B ②′ 收单先估行内两拍语义齐＋�
   const toolRow = src.split("\n").find((l) => l.startsWith("| `bus_progress"));
   assert.ok(toolRow, "bus_progress 工具行在场");
   assert.ok(toolRow.includes("两拍"), "工具行两拍语义在场（回退单拍即红——t-0408 P2-3）");
-  assert.match(src, /skill-body-v3.7.0/, "版本标记 v3.7.0（条款变更须 bump 让 stub 下发新正文）");
+  assert.match(src, /skill-body-v3.8.0/, "版本标记 v3.8.0（条款变更须 bump 让 stub 下发新正文）");
 });
 
 test("skills stub 锚：触发头、两拍工具行和真源版本标记一致", () => {

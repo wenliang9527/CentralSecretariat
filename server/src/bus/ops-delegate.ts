@@ -303,6 +303,12 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
       }
     }
     if (!args.intent || typeof args.intent !== "string") throw new BusError("VALIDATION_ERROR", "缺少 intent", { field: "intent" });
+    // 会话级定向 A（拟案 v1，2026-12-09 御批「准 A」）：to_session＝目标会话 session_tag（软警告
+    // 形，人可读）。非空串校验；**不做**存在性硬校验（目标会话可以还没点卯——tag 原值落账回显，
+    // 宁缺毋错；与 to_sid 的 sid 反查硬解析分形）。
+    if (args.to_session !== undefined && (typeof args.to_session !== "string" || args.to_session.trim() === "")) {
+      throw new BusError("VALIDATION_ERROR", "to_session 须为非空 session_tag（如 session-tag-demo）", { field: "to_session", got: args.to_session });
+    }
     // 复核标记↔review_tier 双向闸 v2（2026-11-27 御批立项；t-0321 左相 L1 检【须改】五条全吸收；
     // v4 t-0322 裁点3-1：豁免判定收回到 args.intent 完整文法——拼接扫描面放宽时曾把豁免面一起
     // 放宽（御批塞 acceptance 也能开闸），与敏感门只看 intent 的口径不一致，一行改两闸归一）：
@@ -386,6 +392,7 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
       delegator: p.agent_id,
       delegatee: target.agent_id,
       ...(targetSid !== undefined ? { to_sid: targetSid } : {}), // P-s3-c2 补账：目标会话真据落账（t-0172 实弹缺口）
+      ...(args.to_session !== undefined ? { to_session: args.to_session } : {}), // 会话级定向 A：tag 形软警告落账（与 to_sid 硬绑分形，勿互相写）
       lease_epoch: 0,
       active_files: [],
       ttl: ttlMs,
@@ -436,7 +443,7 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
       ...(sessionTag !== undefined ? { session_tag: sessionTag } : {}),
       ...(sessionId !== undefined && sessionId !== null ? { session_id: sessionId } : {}),
       ...(chainCfg !== null ? { chain: chainCfg } : {}),
-      payload: { intent: args.intent, ...(args.context_ref !== undefined ? { context_ref: args.context_ref } : {}), ...(args.acceptance !== undefined && args.acceptance.length > 0 ? { acceptance: args.acceptance.slice() } : {}), to: target.agent_id, ...(targetSid !== undefined ? { to_sid: targetSid } : {}), ttl_ms: ttlMs, depth, ...(parentId !== undefined ? { parent_id: parentId } : {}), ...(args.cross_project === true ? { cross_project: true } : {}), ...(args.review_tier !== undefined ? { review_tier: args.review_tier } : {}), ...(args.verdict_required === true ? { verdict_required: true } : {}), ...(chainCfg !== null ? { chain: chainCfg } : {}) },
+      payload: { intent: args.intent, ...(args.context_ref !== undefined ? { context_ref: args.context_ref } : {}), ...(args.acceptance !== undefined && args.acceptance.length > 0 ? { acceptance: args.acceptance.slice() } : {}), to: target.agent_id, ...(targetSid !== undefined ? { to_sid: targetSid } : {}), ...(args.to_session !== undefined ? { to_session: args.to_session } : {}), ttl_ms: ttlMs, depth, ...(parentId !== undefined ? { parent_id: parentId } : {}), ...(args.cross_project === true ? { cross_project: true } : {}), ...(args.review_tier !== undefined ? { review_tier: args.review_tier } : {}), ...(args.verdict_required === true ? { verdict_required: true } : {}), ...(chainCfg !== null ? { chain: chainCfg } : {}) },
     });
     // ── RLY-01 三段式·第 2 段：事件已落盘 → prepared 升 pending（步骤 2）───────────────────
     // 崩在本行之前 → 启动对账见「有 task.created 但 outbox 仍 prepared」→ 补升 pending（不回滚

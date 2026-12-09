@@ -89,7 +89,7 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
 
   function opStatus(rt2: Runtime, p: Principal, args: StatusArgs, info?: ClientInfoSelfReport): StatusResult {
     void rt2;
-    sessionTagOf(rt, p, args.as_tag, args.workspace_root); // as_tag 校验链（提案 §5.2）：提供了就必须是本 agent 活跃当值 tag；status 不发事件，仅校验
+    const myTag = sessionTagOf(rt, p, args.as_tag, args.workspace_root); // as_tag 校验链（提案 §5.2）：提供了就必须是本 agent 活跃当值 tag；status 不发事件，仅校验（会话级定向 A：捕获 tag 供 pending_for_session 判）
     // M-e：≥2 个已观测工作区且未传参 → 不硬失败，取全局计数并带 ambiguous:true（其余工具仍硬失败）
     const observed = [...new Set(p.workspace_roots)];
     let ambiguous = false;
@@ -210,6 +210,17 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
     const pending = pendingScopeGlobal
       ? [...rt.ws.values()].reduce((acc, w) => acc + countPending(w), 0)
       : countPending(rt.ws.get(scopeKeys[0]!)!);
+    // 会话级定向 A（拟案 v1，2026-12-09 御批「准 A」）：定向给**当前会话**的 pending 单计数——
+    // count 级不泄 task_id（D7 暴露阶梯不破）；目标会话看 >0 即知「有本会话定向单」，
+    // 其他 tag/无 as_tag（宁缺毋错）＝无键。
+    let pendingForSession = 0;
+    if (myTag !== undefined) {
+      for (const k of scopeKeys) {
+        const w = rt.ws.get(k);
+        if (w === undefined) continue;
+        for (const t of w.tasks.values()) if (t.status === "ready" && t.to_session === myTag) pendingForSession += 1;
+      }
+    }
 
     const warnings = visibleWarningsOf(scopeKeys, p.agent_id);
     const stall = stallWarningsOf(p, scopeKeys, nowMs); // 停滞告警（#3）：无人认领超时＋租约临期
@@ -223,6 +234,7 @@ export function wireSkeletonOps(deps: SkeletonDeps) {
       seq: globalSeqNow,
       new: newCount,
       pending,
+      ...(pendingForSession > 0 ? { pending_for_session: pendingForSession } : {}),
       task_status: taskStatusOf(holding, pending),
       ...(holding.length > 0 ? { holding } : {}),
       ...(rowsCapped.length > 0 ? { delegated_updates: objectizeLedgerRows(rowsCapped) } : {}),

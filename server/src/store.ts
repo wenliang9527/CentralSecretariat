@@ -214,6 +214,12 @@ export interface Task {
    *  zc-demo 时读作「派给右相」，t-0172 实弹），投递路由也拿不到会话级锚。无 sid 形状 to 不写
    *  （宁缺毋错，旧行逐字节兼容）。 */
   to_sid?: string;
+  /** 会话级定向 A·软警告版（拟案 v1，常政 2026-12-09 御批「准 A」）：to_session＝目标会话的
+   *  session_tag（人可读 duty/pool 主键，如 session-tag-demo）。**软语义**：他会话认领不拒、
+   *  回执带 session_target_warning（转达/注记单「谁收到谁能办」的合理代收保留）；与 to_sid
+   *  （P-s3-c2 硬绑，CLAIM_SESSION_MISMATCH 拒）分形并存——tag 形软、sid 形硬，互不覆盖。
+   *  纯加字段不升 SCHEMA_VERSION（参议 §4 定案先例）。 */
+  to_session?: string;
   lease_owner?: string;
   lease_expires?: number; // epoch ms
   /**

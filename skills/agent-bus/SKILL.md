@@ -2,7 +2,7 @@
 name: agent-bus
 description: 多 IDE 协作总线(CentralSecretariat)的委派、接手与政事堂合议(堂议)。当需要查看或办理总线任务、委派协作、审议方案、点卯当值、上朝激活项目或挂印离席，或用户提到 bus_status、bus_claim、点卯、接印、挂印、堂议、封驳时使用。
 ---
-<!-- agent-bus skill-body-v3.7.0 ｜ 版本真源（本标记是 server 与池 stub 的唯一版本出处，改条款先改这里） -->
+<!-- agent-bus skill-body-v3.8.0 ｜ 版本真源（本标记是 server 与池 stub 的唯一版本出处，改条款先改这里） -->
 
 # agent-bus 多 IDE 协作总线
 
@@ -13,7 +13,7 @@ description: 多 IDE 协作总线(CentralSecretariat)的委派、接手与政事
 | 工具 | 用途 |
 |---|---|
 | `bus_status(since?, workspace_root?, skill?)` | 查询当前工作区的任务、持有单和委派结果；skill 默认 brief。 |
-| `bus_delegate(to, intent, preset?, context_ref?, ttl?, parent_id?)` | 向其他会话派发有完整上下文的任务；preset 支持 simple/review/chain。 |
+| `bus_delegate(to, intent, preset?, context_ref?, ttl?, parent_id?, to_session?)` | 向其他会话派发有完整上下文的任务；preset 支持 simple/review/chain；to_session=定向目标会话 session_tag（软警告——他会话认领不拒仅提示）。 |
 | `bus_claim(task_id)` | 认领任务并查看已有产物。 |
 | `bus_progress(task_id, summary?, artifact_ref?, files_touched?, status?)` | 每个子步骤汇报并续租；收单先估按正文的两拍报建议流程执行。 |
 | `bus_complete(task_id, result_ref, summary?)` | 交付已落盘产物并收尾任务。 |

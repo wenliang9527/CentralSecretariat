@@ -240,6 +240,11 @@ export interface DelegateArgs {
   /** 批 1（v4 §3.2/㉚）：验收判据（≤3 条、条条可检）。原文随单贯穿到每一张接续单意图里，
    *  并写明「裁决只对这几条负责」。 */
   acceptance?: string[];
+  /** 会话级定向 A·软警告版（拟案 v1，2026-12-09 御批「准 A」）：目标会话的 session_tag
+   *  （人可读，duty/pool 主键）。**软语义**：他会话认领不拒、回执带 session_target_warning
+   *  「确认代收继续，或放行另席会话认领」；payload/骨架回显＝错投面认领前可见。
+   *  与 to=session_id 直达形（P-s3-c2 硬绑）分形并存；不传＝账级（向后兼容零破坏）。 */
+  to_session?: string;
 }
 export interface ClaimArgs {
   task_id: string;
@@ -351,6 +356,10 @@ export interface SkeletonDigest {
 }
 
 export interface DetailDigest extends Omit<SkeletonDigest, "delegated_updates"> {
+  /** 会话级定向 A（拟案 v1，2026-12-09 御批「准 A」）：定向给**当前会话**（as_tag 解析）的
+   *  pending 单计数——count 级不泄 task_id（D7 暴露阶梯不破），仅非零时出字段（SK 体量纪律）。
+   *  **bus_status 专属**。其他 tag／无 as_tag（宁缺毋错）＝无键。 */
+  pending_for_session?: number;
   /** 我委派的在飞单中间态（#4·租约与中间态批 v2 §三；常政裁定「无变化不带字段」）。
    *  **bus_status 专属**（D7 预算——见 SkeletonDigest 注记）。判据＝(cursor, now] 区间有 task.*
    *  动静＋我委派＋曾被认领（lease_epoch>0）＋非终态；bootstrap（cursor 落后 watermark）退化为
@@ -441,6 +450,10 @@ export interface ClaimResult {
   artifacts: { n: number; kind: string; path: string }[];
   last_artifact: { n: number; kind: string; path: string } | null;
   state_digest: SkeletonDigest;
+  /** 会话级定向 A·软警告（2026-12-09 御批「准 A」）：本单带 to_session 且认领会话 tag 与之
+   *  不等时随回执提示（**claim 仍成立**——「确认代收继续，或放行另席会话认领」）；认领事件
+   *  payload 落 session_target_mismatch:true 审计面。同会话/无 as_tag/账级单＝无此键。 */
+  session_target_warning?: { target_session: string; claimer_session: string };
 }
 export interface ProgressResult {
   ok: true;

@@ -1,4 +1,4 @@
-<!-- agent-bus skill-body-v3.7.0 ｜ 版本真源（本标记是 server 与池 stub 的唯一版本出处，改条款先改这里） -->
+<!-- agent-bus skill-body-v3.8.0 ｜ 版本真源（本标记是 server 与池 stub 的唯一版本出处，改条款先改这里） -->
 # agent-bus 多 IDE 协作总线(v3.2·政事堂五席制;三省六部=战时休眠;SKILL stub 化正文)
 
 一会话一身份(shim 自动带 `--agent bus-<tool>`);总线没运行时首次调用会后台自动拉起,稍候重试。**首次调用必须显式传 `workspace_root`(当前 cwd 绝对路径,正斜杠)**——不传且尚无已知工作区时报「尚无已知工作区」。`bus_status` 默认下发 brief，显式 `skill:"full"` 取本正文(每 agent 每版本各一次);池内 SKILL.md 只留触发头+工具表+闸指针。
@@ -8,7 +8,7 @@
 | 工具 | 用途 |
 |---|---|
 | `bus_status(since?, workspace_root?)` | **开始工作先调这个**;拉增量事件+待办+委派结果详情,顺带续约自己全部租约;DT 含 **stall_warnings**(停滞告警:名下定向单无人认领超 10 分钟=唤醒链疑似失效/租约临期=长活将断租——见字即处理或转呈);返回体 `skill` 块=条款正文下发(首轮/版本变更轮有,同版本轮无) |
-| `bus_delegate(to, intent, context_ref?, ttl?, parent_id?)` | 委派:`to`=对方 **agent_id**,`intent`=给接手方的完整上下文;返回 `task_id` |
+| `bus_delegate(to, intent, context_ref?, ttl?, parent_id?, to_session?)` | 委派:`to`=对方 **agent_id**,`intent`=给接手方的完整上下文;`to_session`=定向目标会话 session_tag(**软警告**——他会话认领不拒仅提示,骨架 pending_for_session 可见);返回 `task_id` |
 | `bus_claim(task_id)` | 原子认领;返回任务上下文+已有产物列表(接手从最大 n 续号);**lease_ms** 可选(≤3600s,缺省600s)——认领即定租约时长,三续约点跟随(bus_status/progress),长审单类设大防静默断租 |
 | `bus_progress(task_id, summary?, artifact_ref?, files_touched?, status?)` | **每完成一个子步骤调用**(顺带续约 600s 租约);**认领任务后立即调用一次**(报预计耗时,起租);预计静默超 5 分钟的长任务(长审单/长文档)每 5 分钟续约一次(600s TTL 安全余量,10 分钟是上限不是目标——章程 §5.2 执行口径);`status:"blocked"` 主动让出(**收单先估**拆分建议走**两拍**:先一拍 progress 落建议正文——blocked 拍不读 summary,单拍正文零残留;再 blocked 拍发信号——报毕自领,裁决权在派单方,沉默即继续;章程 §2 拆分纪律) |
 | `bus_complete(task_id, result_ref, summary?)` | 完成收尾(result_ref=已落盘文件绝对路径;server 校验文件真实存在);链内单带 next 时返回体含 `next_task`(总线代建/幂等命中的接续单号回传) |

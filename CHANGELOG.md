@@ -12,7 +12,16 @@
 
 ## [Unreleased]
 
-清账批（2026-12-09，挂账盘点卷 §七）。
+清账批（2026-12-09，挂账盘点卷 §七）＋会话级定向 A（同日御批「准 A」）。
+
+### Added
+
+- **会话级定向 A·软警告版**（拟案 v1 落地）：`bus_delegate` 新增可选 `to_session`（目标会话
+  session_tag，不传＝账级零破坏）。他会话认领**不拒**、回执带 `session_target_warning`「确认
+  代收继续，或放行另席会话认领」，认领事件落 `session_target_mismatch` 审计标记；`bus_status`
+  骨架新增 `pending_for_session` 计数（count 级不泄 task_id）；kimi-wake 命中单带 `to_session`
+  时按 duty tag 优先注入目标会话（无条目回退账级）。与 `to=<session_id>` 直达形（P-s3-c2 硬绑）
+  分形并存：tag 形软、sid 形硬。acc-75 八用例＋变异锚四发（mut-acc75）＋skill-body v3.8.0。
 
 ### Fixed
 

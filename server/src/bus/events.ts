@@ -203,6 +203,9 @@ export function wireEvents(deps: EventsDeps) {
           // 批 0：重放恢复（emit 同步触发本函数，漏恢复会让字段在 set 后立刻被无字段版覆盖——
           // 与 cross_project/review_tier 同款纪律，见上方注释）
           ...(payload.verdict_required === true ? { verdict_required: true } : {}),
+          // 会话级定向 A：重放恢复（同款三面纪律——Task 字面量＋emit payload＋此处，漏一处＝
+          // 重放后台账读作账级单，软警告闸永久失明）
+          ...(payload.to_session !== undefined ? { to_session: payload.to_session as string } : {}),
           // 批 1（v4 §3.3.2/⑳）：链字段重放恢复——**顶层优先、payload 兜底**（payload 会外置，
           // 外置文件缺失时顶层仍可读；delegator 取顶层 chain_owner，旧行无此键照旧取 ev.agent_id）。
           ...(ev.chain !== undefined

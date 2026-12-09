@@ -152,6 +152,14 @@ export function wireOpsTask(deps: OpsTaskDeps) {
         throw new BusError("CLAIM_SESSION_MISMATCH", `该单是会话级直达单（to_sid=${task.to_sid}），你当前会话（${claimerSid}）不是目标会话——装机级 agent_id 相同不代表会话相同；目标会话已弃用时由委派方 bus_cancel 后以 to=新会话 session_id 重派${sidInfo !== undefined ? `。另：你有 duty/池双份会话记录（实况见 sid_record_conflict 字段；两席各用各的会话属正常，本提示只在你确认只用一个会话时有意义——若 duty 记录已过期，重新点卯刷齐后再试）` : ""}`, { task_id: task.task_id, to_sid: task.to_sid, claimer_sid: claimerSid, ...(sidInfo !== undefined ? { sid_record_conflict: sidInfo } : {}) });
       }
     }
+    // 会话级定向 A·软警告（拟案 v1，2026-12-09 御批「准 A」）：to_session（tag 形）单的他会话
+    // 认领**不拒**、随回执提示「确认代收继续，或放行另席会话认领」——转达/注记单的合理代收保留，
+    // 目标会话死掉的单可被他席会话救走（对比：to_sid sid 形＝P-s3-c2 硬绑，上方已拒）。
+    // 同会话/无 as_tag（宽限态，宁缺毋错）/账级单＝无提示。
+    let sessionTargetWarning: { target_session: string; claimer_session: string } | undefined;
+    if (task.to_session !== undefined && sessionTag !== undefined && sessionTag !== task.to_session) {
+      sessionTargetWarning = { target_session: task.to_session, claimer_session: sessionTag };
+    }
     if (task.status !== "ready" && task.status !== "blocked") {
       throw new BusError("TASK_NOT_CLAIMABLE", `任务当前不可认领（status=${task.status}${task.lease_owner ? `，holder=${task.lease_owner}` : ""}；lease 过期/blocked 让出后即可接手）`, {
         task_id: task.task_id,
@@ -198,7 +206,7 @@ export function wireOpsTask(deps: OpsTaskDeps) {
       ...(sessionTag !== undefined ? { session_tag: sessionTag } : {}),
       // P-s3-a：认领事件随行操作会话真据（同 opDelegate 反查模式；未解析不写）
       ...(sessionTag !== undefined ? (() => { const sid = sessionOfTag(rt, sessionTag, ctx.key, p.agent_id); return sid ? { session_id: sid } : {}; })() : {}),
-      payload: { epoch: task.lease_epoch, lease_expires_ms: task.lease_expires!, prev_status: prev, lease_ms: task.lease_ms, ...(chainExempt ? { chain_exempt: true } : {}), ...(chainSidUnresolved ? { claimer_sid_unresolved: true } : {}) },
+      payload: { epoch: task.lease_epoch, lease_expires_ms: task.lease_expires!, prev_status: prev, lease_ms: task.lease_ms, ...(chainExempt ? { chain_exempt: true } : {}), ...(chainSidUnresolved ? { claimer_sid_unresolved: true } : {}), ...(sessionTargetWarning !== undefined ? { session_target_mismatch: true } : {}) },
     });
     // ── RLY-01 ack（方案卷 §五·RLY-01 步骤 4）：认领即结清该单投递 ───────────────────────
     // 语义＝「已被接手，不必再唤醒任何人」。ack 后到终态前不再投（方案卷验收门「不设 24h 这类
@@ -213,6 +221,7 @@ export function wireOpsTask(deps: OpsTaskDeps) {
       artifacts,
       last_artifact: artifacts.at(-1) ?? null,
       state_digest: buildSK(p, [ctx.key]),
+      ...(sessionTargetWarning !== undefined ? { session_target_warning: sessionTargetWarning } : {}),
     };
   }
 

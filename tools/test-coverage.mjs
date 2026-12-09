@@ -7,14 +7,20 @@
 // 核心文件 include 面（安全/持久化域）：
 //   src/store/base.ts / segments.ts / snapshot.ts（持久化域）＋ src/bus/sensitive-gate.ts（安全域）
 // 阈值单一真源（t-0480 左相必改 4）：THRESHOLDS 常量是唯一字面量——头注与 args 都引用它。
-// 首期档 lines 70／functions 65／branches 70 是**低于方案卷的临时档**（左相复核判「首期可收」，
-// 附三条硬条件）。2026-12-09 右相按 t-0480 提额路径执行：补 base.ts／sensitive-gate 微测
-// ＋tx-01a 入组后提至 **75/78/71**（实测 per-file min：lines 76.07／funcs 80／branches 72.72，
-// 各留余量）。方案卷目标 80/80/70 的 lines 80 尚差一步——segments.ts replay 主循环在 c8
-// 合并中覆盖丢失（tsx 对主仓 tests 相对 import 的 .js→.ts 映射产生双模块实例；微测直链
-// base.js 同病，已迁 server/tests/ 单链解），tx-01a 进程的 segments 覆盖亦未汇入（同族）。
-// 清完合并问题＋segments 归档面补测后 lines 80 可达，另候旨。
-const THRESHOLDS = { lines: 75, functions: 78, branches: 71 };
+// 提额沿革：首期 70/65/70（临时档）→ 75/78/71（t-0480，微测补面）→ **80/80/70**（2026-12-09
+// 右相治本合并丢失后兑现方案卷目标）。
+//
+// **合并丢失治本（12-09 右相，双轮确定性实锚）**：根 package.json 曾无 "type" 字段＝根树默认
+// CJS 语境——根树测试（tests/**）import server src 时，tsx 按导入方语境把目标编译成 **CJS 形**
+// （esbuild __export/__copyProps interop 助手），server 内部链则编译成 **ESM 形**＝同 URL 出现
+// 两种函数块形状的覆盖条目，c8 对同 URL 异形条目合并对不齐＝覆盖**非确定性丢失**（segments
+// 实测 72.58~76.07 逐轮漂移；子进程真实 replay 覆盖整段吞掉；ubuntu CI 上 sensitive-gate
+// 59 vs 本地 96 同根因）。治本＝根 package.json 补 `"type": "module"`（根树 .js 载荷面只有
+// packages/wake-core，自带嵌套 type:module，零波及）——治本后每 URL 单形条目，两轮全量门
+// 逐字节一致，per-file min：lines 89.51（segments）／funcs 88.88（snapshot）／branches 81.81
+// （snapshot），80/80/70 各留 ≥8.8 点余量。早前「微测迁 server/tests 单链」是该病的点状缓解
+// （导入方语境翻 ESM），根级 type 修复后不再依赖套件迁徙。
+const THRESHOLDS = { lines: 80, functions: 80, branches: 70 };
 // 退出码：任一核心文件任一指标未达阈值即非 0。报告落 $TMPDIR（coverage-summary.json
 // ＋lcov.info＋html），CI 侧作为 artifact 上传。
 import { spawnSync } from "node:child_process";

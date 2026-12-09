@@ -10,6 +10,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { setupAccEnv, cleanupAccEnv, T0, type AccEnv } from "./helpers.js";
 import { writeJsonAtomic, saveConfig } from "../../server/src/store.js";
 import { BusError } from "../../server/src/bus.js";
@@ -278,10 +280,11 @@ test("P1-1 守卫锚点：resolve_ws_auto=false 显式关＋infer 默认开 → 
 // 「无残留标记」做成机械检查比要求人细心可靠。一行 git grep，零命中才算过。
 // （本用例自身注释不含标记词、grep 排除本文件——守门不得自咬。）
 test("P1-2 守门：全仓源码零变异残留标记", () => {
-  const { execSync } = require("node:child_process");
+  // ESM 直 import（根 package.json type:module 后裸 require/__dirname 不再由 tsx CJS 编译兜底）
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   let out = "";
   try {
-    out = execSync('git grep -n -i -E "mutated|mutant" -- server tests plugins packages tools ":(exclude)tests/acceptance/acc-25.resolution.test.ts"', { encoding: "utf8", cwd: path.resolve(__dirname, "..", "..") });
+    out = execSync('git grep -n -i -E "mutated|mutant" -- server tests plugins packages tools ":(exclude)tests/acceptance/acc-25.resolution.test.ts"', { encoding: "utf8", cwd: repoRoot });
   } catch (e) {
     const err = e as { status?: number; stdout?: string };
     // git grep 无命中时 exit 1＋空输出＝通过；有命中时 exit 0＋命中行

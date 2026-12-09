@@ -1,6 +1,7 @@
 {
   "name": "central-secretariat",
   "private": true,
+  "type": "module",
   "description": "CentralSecretariat 多 IDE 协作总线——根级统一入口（各包依赖仍需在子目录安装）",
   "scripts": {
     "typecheck": "npm --prefix server run typecheck",

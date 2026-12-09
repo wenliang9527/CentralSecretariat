@@ -12,6 +12,28 @@
 
 ## [Unreleased]
 
+清账批（2026-12-09，挂账盘点卷 §七）。
+
+### Fixed
+
+- **coverage 门非确定性红治本**：根 `package.json` 补 `"type": "module"`——根树 CJS 语境曾令 tsx
+  对 server src 编出 CJS/ESM 双形覆盖条目，c8 同 URL 异形合并失灵（segments 72.58~76.07 逐轮
+  漂移、子进程 replay 覆盖被吞、ubuntu CI sensitive-gate 59 vs 本地 96 同根因）。治本后两轮
+  逐字节一致（汇总 91.88/96.61/88.36，per-file min lines 89.51）。
+- **kimi-watch 外置载荷盲区**：created 行 payload>512B 外置成 `payload_ref` 时判据读空＝外置单
+  系统性漏报；改为 `readPayloadRef` 水合（与 server/plugin 同一越界判据）。
+
+### Changed
+
+- **coverage 阈值 75/78/71 → 80/80/70**（方案卷目标兑现；per-file 余量 ≥8.8 点）。
+- coverage CI 挡门恢复：oss-ci 部署副本的 `continue-on-error` 豁免经快照重导出镜像清除
+  （主仓真源从未有过豁免）。
+
+### Docs
+
+- panel 视图层拆分限界考据卷（考据-panel限界-DSH宿主加载器-20261209.md（内部过程卷，不随开源快照））：宿主
+  ModuleLoader 单 bundle 硬约束实锚，维持现状销案，build-time 拆分列候旨升级路径。
+
 ## [0.3.0] - 2026-12-09
 
 Phase 3 工程化批（五单交叉施工×交叉复核×右相终核，链 6554593→e2d73c7）＋御批两件（24875aa）。

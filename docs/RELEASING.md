@@ -1,0 +1,125 @@
+# 发布流程（RELEASING）
+
+> 本卷给维护者：从主仓到公开快照、GitHub Release、npm 的完整发布链。
+> 公开仓的 CI 只做验证，**发布在本地完成**——`release.yml` 不随快照，`gh release` 与 `npm publish` 都由维护者执行。
+
+## 0. 前置
+
+- Node ≥ 22.5；工作树干净；`npm ci` 已装。
+- npm 已登录官方源：`npm whoami --registry=https://registry.npmjs.org/` 应回账号名。
+  （本机默认 registry 可能是镜像；发布必须显式 `--registry=https://registry.npmjs.org/`。）
+- 最近一次 `main` 的 CI 七 job 全绿；有在飞检单先收口。
+
+## 1. 升段
+
+版本号**单真源**＝`server/package.json`（代码运行时读包，不另写字面量）：
+
+- `server/package.json` 与 `server/package-lock.json`（`version` 两处）同步 bump；
+- `CHANGELOG.md`：保留空的 `## [Unreleased]` 段（这是锚，只出现一次），新增 `## [X.Y.Z] - YYYY-MM-DD`；
+- 本轮检单/方案卷入库；提交信息写清版本与主内容。
+
+## 2. 本地门禁
+
+```bash
+npm test                 # 全量矩阵（30 套件；Windows 全套，非 Windows 走 POSIX profile）
+npm run format:check     # prettier
+npm run docs:check       # 死链扫描
+```
+
+三项全绿再进下一步。失败时先修，不要先生成快照。
+
+## 3. 重导快照
+
+```bash
+rm -rf export/oss-snapshot      # 导出器拒绝覆写，先删
+node tools/export-oss.mjs
+```
+
+判据：末行出现「扫描门 PASS（零命中）」。导出器会做净化替换与导出期死链剥除；
+公开索引 `docs/README.md` 自动裁掉「内部引用」行与空节。
+
+## 4. 镜像到公开快照仓
+
+```bash
+MSYS2_ARG_CONV_EXCL="*" robocopy export/oss-snapshot export/oss-ci /MIR /XD .git
+cd export/oss-ci
+git add -A
+git commit -m "vX.Y.Z：<一句话>（主仓 <主仓短 SHA>）"
+git push origin main
+```
+
+`/XD .git` 不可省——裸 `/MIR` 会把公开仓的 `.git` 换掉（origin/history/tags 全失）。
+
+## 5. 等 CI 绿
+
+```bash
+gh run list -L 3                         # 找到本次 SHA 的 run
+gh run watch <run-id> --exit-status      # 七 job 全绿才算过
+```
+
+七 job：`snapshot` / `test (22)` / `test (24)` / `macos (22)` / `macos (24)` / `lint-format-coverage` / `crossplatform`。
+
+## 6. 生成发布候选三资产
+
+```bash
+npm --prefix server run build            # 确保 dist 与源码同步
+node tools/release-candidate.mjs         # 默认输出 artifacts/release-candidate
+```
+
+得到：`<pkg>-X.Y.Z.tgz`、`sbom.spdx.json`、`SHA256SUMS`、`candidate.json`。
+核对 `candidate.json` 的 `version` 与 `sha256`；tgz 的 `package.json` 应已去掉 `private`。
+
+## 7. GitHub Release
+
+```bash
+gh release create vX.Y.Z \
+  --target <CI 绿的全哈希> \
+  -t "vX.Y.Z —— <标题>" \
+  -F <release-notes.md> \
+  artifacts/release-candidate/<pkg>-X.Y.Z.tgz \
+  artifacts/release-candidate/sbom.spdx.json \
+  artifacts/release-candidate/SHA256SUMS
+```
+
+- `--target` 只吃**全哈希**，短 SHA 会 422；
+- tag 与 CHANGELOG 的 `[X.Y.Z]` 对齐；
+- Release notes 建议直接摘 CHANGELOG 该节。
+
+## 8. npm 发布（推荐，与 Release 同版本）
+
+```bash
+npm publish artifacts/release-candidate/<pkg>-X.Y.Z.tgz \
+  --registry=https://registry.npmjs.org/ --access public
+```
+
+- **不要**从源码树 `npm publish`（`server/package.json` 是 `private:true`，会撞 EPRIVATE）；
+- 必须发 candidate tarball（sha256/SBOM 已审计）。
+
+### 判据（唯一可信）
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" \
+  "https://registry.npmjs.org/@<scope>%2F<pkg>/X.Y.Z"   # 期望 200
+```
+
+- `npm view` 可能命中客户端缓存，**不作为判据**；
+- 首次 publish 后 registry 有传播窗（大包 5~15 分钟）；
+- 重发报 `409 Cannot publish over previously staged version` ＝**已受理，不是失败**——
+  等传播即可，**不要升版重发**；
+- 403/OTP 类错误＝token 未开 Bypass 2FA 或需 `npm login`，先修凭据。
+
+## 9. 发布后
+
+- `gh release view vX.Y.Z` 核对三资产与 target；
+- 挂账卷/记忆补记本轮发布线；
+- 公开仓 About 的 description/topics 变更**不在**快照里，用 `gh repo edit` 直接设置。
+
+## 附：常见失败
+
+| 现象 | 含义 | 处置 |
+|---|---|---|
+| CI 七 job 任一红 | 快照树有问题 | 主仓修 → 重导 → 重推（勿直接改 oss-ci） |
+| `gh release create` 422 | `--target` 用了短 SHA | 换全哈希 |
+| npm `EPRIVATE` | 从源码树发布了 | 改发 candidate tgz |
+| npm 409 staged | 已受理、传播中 | 等 5~15 分钟，勿升版 |
+| npm 版本端点仍 404 超过 30 分钟 | 极少数「幽灵暂存」（npm/cli#9889） | 升 patch 重发，并记录被烧掉的版本号 |

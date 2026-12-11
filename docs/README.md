@@ -25,3 +25,4 @@
 | 已知限制 | [已知限制.md](已知限制.md) |
 | 设计决策 | [设计决策记录.md](设计决策记录.md) |
 | 工程教训 | [lessons.md](lessons.md) |
+| 发布流程 | [RELEASING.md](RELEASING.md) |

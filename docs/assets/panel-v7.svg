@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" role="img" aria-label="V7 值房界面结构示意（数据为演示）">
+  <rect width="1200" height="700" fill="#0f1115"/>
+  <text x="24" y="34" fill="#e6e6e6" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="18" font-weight="600">V7 值房 · 结构示意（数据为演示）</text>
+  <text x="24" y="56" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">左：卷宗 · 中：当前卷 · 右：本机全局事实（不随项目切换）</text>
+
+  <!-- left sidebar -->
+  <rect x="24" y="76" width="230" height="584" rx="6" fill="#14171d" stroke="#2a2f3a"/>
+  <text x="40" y="102" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">卷宗（1）</text>
+  <rect x="36" y="114" width="206" height="46" rx="4" fill="#1d222b" stroke="#3a4150"/>
+  <text x="48" y="134" fill="#e6e6e6" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="13" font-weight="600">demo-project</text>
+  <text x="48" y="151" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">128 任务 · 512 事件</text>
+  <text x="40" y="186" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">+ 休眠支部 5 个（G-idle）</text>
+  <text x="40" y="208" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">+ 已折叠 2 个（§3.5）</text>
+
+  <!-- tabs -->
+  <rect x="270" y="76" width="606" height="36" rx="4" fill="#14171d" stroke="#2a2f3a"/>
+  <text x="284" y="99" fill="#e6e6e6" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12" font-weight="600">V7 值房</text>
+  <text x="356" y="99" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">V1 任务树</text>
+  <text x="432" y="99" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">V2 回放</text>
+  <text x="508" y="99" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">V3 封驳战时 · 休眠</text>
+  <text x="640" y="99" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">V4 覆奏双检战时 · 休眠</text>
+  <text x="806" y="99" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">V5 心跳</text>
+
+  <!-- notice line -->
+  <text x="284" y="136" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">注记 2 项·账面事实（当前无待办）</text>
+  <line x1="270" y1="148" x2="876" y2="148" stroke="#2a2f3a"/>
+
+  <!-- section: 当值 -->
+  <text x="284" y="174" fill="#e6e6e6" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="13" font-weight="600">当值</text>
+  <text x="340" y="174" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">全局 · 本卷 seats.json</text>
+  <circle cx="292" cy="194" r="4" fill="#5fb36b"/>
+  <text x="302" y="198" fill="#b8bdc7" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">编制健康（3 席在册，去职 1）</text>
+  <text x="292" y="220" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">数据源：P2 server duty.json · P2 duty 表为权威</text>
+
+  <!-- seats table -->
+  <rect x="284" y="234" width="576" height="1" fill="#2a2f3a"/>
+  <text x="284" y="254" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">席位</text>
+  <text x="372" y="254" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">封号 / 身份</text>
+  <text x="492" y="254" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">IDE</text>
+  <text x="560" y="254" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">状态</text>
+  <text x="616" y="254" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">最后动作</text>
+  <text x="700" y="254" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">持有任务</text>
+  <rect x="284" y="262" width="576" height="1" fill="#2a2f3a"/>
+  <text x="284" y="284" fill="#d6d9de" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">右相</text>
+  <text x="372" y="284" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">demo-a</text>
+  <text x="492" y="284" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">zcode 2 区</text>
+  <circle cx="566" cy="280" r="4" fill="#5fb36b"/>
+  <text x="616" y="284" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">1 分钟前</text>
+  <text x="700" y="284" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">—</text>
+  <text x="284" y="308" fill="#d6d9de" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">左相</text>
+  <text x="372" y="308" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">demo-b</text>
+  <text x="492" y="308" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">dsh 3 区</text>
+  <circle cx="566" cy="304" r="4" fill="#5fb36b"/>
+  <text x="616" y="308" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">20 分钟前</text>
+  <text x="700" y="308" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">—</text>
+  <text x="284" y="332" fill="#d6d9de" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">御史</text>
+  <text x="372" y="332" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">demo-c</text>
+  <text x="492" y="332" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">kimi 2 区</text>
+  <circle cx="566" cy="328" r="4" fill="#5fb36b"/>
+  <text x="616" y="332" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">2 天前</text>
+  <text x="700" y="332" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">—</text>
+
+  <!-- project pool -->
+  <text x="284" y="372" fill="#e6e6e6" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="13" font-weight="600">项目池</text>
+  <text x="344" y="372" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">4 个分堂 · 池席按项目绑定</text>
+  <rect x="284" y="384" width="576" height="64" rx="4" fill="#14171d" stroke="#2a2f3a"/>
+  <text x="298" y="404" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">池中书</text>
+  <text x="360" y="404" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">池参议</text>
+  <text x="422" y="404" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">池章京甲</text>
+  <text x="496" y="404" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">池章京乙</text>
+  <text x="570" y="404" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">池访客</text>
+  <text x="298" y="426" fill="#5fb36b" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">● 可路由</text>
+  <text x="360" y="426" fill="#5fb36b" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">● 可路由</text>
+  <text x="422" y="426" fill="#b0893f" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">● 形状异常</text>
+  <text x="496" y="426" fill="#b0893f" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">● 无 session</text>
+  <text x="570" y="426" fill="#5fb36b" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">● 可路由</text>
+
+  <!-- right column -->
+  <rect x="896" y="76" width="280" height="584" rx="6" fill="#14171d" stroke="#2a2f3a"/>
+  <text x="912" y="102" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">全 局</text>
+  <text x="912" y="122" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">席位与编制是本机事实，与你在看哪一卷无关</text>
+  <circle cx="918" cy="146" r="4" fill="#5fb36b"/>
+  <text x="928" y="150" fill="#9fd3a6" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12" font-weight="600">✓ 健康</text>
+  <text x="978" y="150" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">S2 红 0　绿 1　N/A 4</text>
+  <text x="912" y="176" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">A1 御批可回放</text>
+  <rect x="1000" y="164" width="34" height="16" rx="3" fill="#1d222b" stroke="#3a4150"/>
+  <text x="1008" y="176" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="10">静音</text>
+  <text x="912" y="198" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">A2 封驳不超轮</text>
+  <text x="912" y="220" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">A3 修复不超轮</text>
+  <text x="912" y="242" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">A4 双检双签</text>
+  <rect x="1000" y="230" width="34" height="16" rx="3" fill="#1d222b" stroke="#3a4150"/>
+  <text x="1008" y="242" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="10">静音</text>
+  <text x="912" y="264" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">A5 深度不越界</text>
+  <line x1="912" y1="280" x2="1160" y2="280" stroke="#2a2f3a"/>
+  <text x="912" y="302" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">磁盘 vs 内存</text>
+  <text x="912" y="322" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">行数 512 / 505（丢 7）</text>
+  <text x="912" y="342" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">身份 12 / 12（丢 0）</text>
+  <text x="912" y="362" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">丢失＝重放去重（§3.4），以磁盘为准</text>
+  <line x1="912" y1="378" x2="1160" y2="378" stroke="#2a2f3a"/>
+  <text x="912" y="400" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">数据健康</text>
+  <text x="912" y="420" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">分段 3 段 / 128 任务</text>
+  <text x="912" y="440" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">外置载荷 40 解析 / 0 缺失</text>
+
+  <text x="24" y="684" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">示意：仅表达布局与信息层级，不含真实身份/路径/数据。</text>
+</svg>

@@ -131,17 +131,13 @@ server 即可全矩阵。
 - README 的「任务零丢失」不作承诺：2026-11-23 左相检勘记录三账共 8 单终态且从未被认领、另有 2 单在途，事件跨度 9.2 天；自造探针单已剔除。这是历史核验背景，不是当前保证。
 - `bus_lease_table` 是第 11 个工具；此前 README「与 `bus_status` 等十工具并列」是维护者计数口径，已从用户简介迁出。
 
-## 远端与 CI（净化快照发布流）
+## 远端与 CI（发布流）
 
-- 本仓工作树**不直推远端**（docs 过程卷/reference/ 等不可外推面）——对外形态唯一出口＝
-  `node tools/export-oss.mjs` 净化快照（文本净化＋泄露扫描门 FAIL 即止＋CI workflow 带过）。
-  远端 `wenliang9527/CentralSecretariat`（**private**）＝「不开源但有 CI」形态；公开须常政明示。
-- 发布流（2026-12-01 首跑跑通）：改真源 → 重跑导出（`--out` 新目录；已有目录被进程握住删不掉
-  时换目录而非硬磕）→ 快照仓 commit → `git push --force-with-lease origin main`（护栏拦
-  裸 --force；新 git 仓无 tracking 基线，先 `git fetch` 再推）→ `gh run watch` 看 Actions。
-- CI 步骤序铁律：**npm ci 先于任何 npx 工具调用**——无 node_modules 时裸 `npx tsc` 按包名
-  解析会装同名废弃包 tsc@2.0.4（首跑两腿全红于此，2026-12-01）。
-- 快照是快照语义：单 root commit、无历史延续；force-with-lease 覆盖是常规操作非事故。
+- 对外形态唯一出口＝净化快照：`node tools/export-oss.mjs`（净化替换＋泄露扫描门 FAIL 即止＋CI workflow 带过）→ `robocopy ... /MIR /XD .git` 镜像到 `export/oss-ci` → `git push origin main`。
+- 公开仓 `wenliang9527/CentralSecretariat` 已转 PUBLIC（2026-12-09）；主仓工作树仍**不直推**远端（docs 过程卷/reference 等不可外推面）。
+- **完整发布链**（升段→本地门禁→快照→镜像→CI 七 job→三资产→GitHub Release→npm）见 [docs/RELEASING.md](docs/RELEASING.md)。
+- CI 步骤序铁律：**npm ci 先于任何 npx 工具调用**——无 node_modules 时裸 `npx tsc` 按包名解析会装同名废弃包 tsc@2.0.4（首跑两腿全红于此，2026-12-01）。
+- 镜像必须带 `/XD .git`——裸 `/MIR` 会把公开仓的 `.git` 换掉（origin/history/tags 全失）。
 
 ## 测试敏感区
 

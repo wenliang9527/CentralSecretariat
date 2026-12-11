@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="460" viewBox="0 0 560 460" role="img" aria-label="右栏断言结构示意（数据为演示）">
+  <rect width="560" height="460" fill="#0f1115"/>
+  <text x="20" y="30" fill="#e6e6e6" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16" font-weight="600">右栏「全 局」· 结构示意</text>
+  <text x="20" y="50" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">静音中的 RED 不染朱；「观察中」用静音 pill 标出</text>
+
+  <rect x="20" y="66" width="520" height="360" rx="6" fill="#14171d" stroke="#2a2f3a"/>
+  <circle cx="40" cy="90" r="4" fill="#5fb36b"/>
+  <text x="50" y="94" fill="#9fd3a6" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="13" font-weight="600">✓ 健康</text>
+  <text x="106" y="94" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">S2 红 0　绿 1　N/A 4</text>
+  <line x1="36" y1="108" x2="524" y2="108" stroke="#2a2f3a"/>
+
+  <!-- A1 row -->
+  <text x="40" y="134" fill="#d6d9de" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">✗ A1 御批可回放</text>
+  <text x="196" y="134" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">无 [堂议]/[合议]/[廷议] 承诺单</text>
+  <rect x="420" y="122" width="40" height="18" rx="3" fill="#1d222b" stroke="#3a4150"/>
+  <text x="430" y="135" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="10">静音</text>
+  <rect x="466" y="122" width="46" height="18" rx="3" fill="#1d222b" stroke="#3a4150"/>
+  <text x="474" y="135" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="10">观察中</text>
+  <text x="40" y="154" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">S1 静音 + RED：名字、静音、观察中三项直挂 .s，gap 6px</text>
+
+  <line x1="36" y1="166" x2="524" y2="166" stroke="#2a2f3a"/>
+  <text x="40" y="190" fill="#d6d9de" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">A2 封驳不超轮</text>
+  <text x="196" y="190" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">无 [堂议#N]/[合议#N]/[廷议#N] 呈报</text>
+
+  <line x1="36" y1="206" x2="524" y2="206" stroke="#2a2f3a"/>
+  <text x="40" y="230" fill="#d6d9de" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">A3 修复不超轮</text>
+  <text x="196" y="230" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">无 [翠奏修复] 任务</text>
+
+  <line x1="36" y1="246" x2="524" y2="246" stroke="#2a2f3a"/>
+  <text x="40" y="270" fill="#d6d9de" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">A4 双检双签</text>
+  <text x="196" y="270" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">无可判定的双检</text>
+  <rect x="420" y="258" width="40" height="18" rx="3" fill="#1d222b" stroke="#3a4150"/>
+  <text x="430" y="271" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="10">静音</text>
+
+  <line x1="36" y1="286" x2="524" y2="286" stroke="#2a2f3a"/>
+  <text x="40" y="310" fill="#d6d9de" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">A5 深度不越界</text>
+  <text x="196" y="310" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">实测最大 depth=1（预算 3，硬顶 4）</text>
+
+  <line x1="36" y1="326" x2="524" y2="326" stroke="#2a2f3a"/>
+  <text x="40" y="350" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">磁盘 vs 内存</text>
+  <text x="180" y="350" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">行数 512 / 505（丢 7）· 丢失＝重放去重（§3.4），以磁盘为准</text>
+  <text x="40" y="376" fill="#8a8f98" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">数据健康</text>
+  <text x="180" y="376" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">分段 3 段 / 128 任务 · 外置载荷 40 解析 / 0 缺失</text>
+  <text x="20" y="446" fill="#6f7682" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="11">示意：仅表达布局与信息层级，不含真实身份/路径/数据。</text>
+</svg>

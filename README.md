@@ -13,6 +13,8 @@
 
 新手先按「点卯」报到；总线常用词见 [术语表](docs/术语表-v1.md)。
 
+> **平台**：Windows 一等公民（宿主注入面按 Windows 实证）；Linux 总线核心可用（POSIX 值守已落地）；macOS 核心＋shim 有 CI，宿主桌面注入面未实测。详见 [已知限制 §4](docs/已知限制.md)。
+
 </div>
 
 ## 📖 这是什么
@@ -48,6 +50,14 @@ graph LR
 
 > 任务交互四家协议同级；唤醒通道各异（zcode＝面板 widget 直投，kimi＝Stop-hook cue，DSH＝桥插件轮询注入，其余＝值守器）。
 
+<details>
+<summary>📷 界面示意（点开；数据为演示）</summary>
+
+![V7 值房结构示意](docs/assets/panel-v7.svg)
+![右栏断言结构示意](docs/assets/panel-right.svg)
+
+</details>
+
 > **⚠️ 上手前务必先读 [SECURITY.md](SECURITY.md)**（token=认证、端口勿出回环、台账明文）。本仓为内部主线的**净化快照**：git 历史自导出时新起，不含内部过程卷——技术决策见 [docs/设计决策记录.md](docs/设计决策记录.md)，跨机器/跨人有效的工程教训见 [docs/lessons.md](docs/lessons.md)。
 
 ## 🚀 快速开始
@@ -59,6 +69,31 @@ npm install -g @wenliang9527/agent-bus
 bus setup --ide <你的IDE> --workspace <项目根绝对路径> --dry-run
 bus setup --ide <你的IDE> --workspace <项目根绝对路径> --yes --with-agents
 bus quickstart
+```
+
+`bus quickstart` 成功时末三行形如：
+
+```text
+[quickstart] ✓ completed task=t-0001
+[quickstart] 步骤：bus_status → bus_delegate → bus_claim → bus_progress → bus_complete → delegator_status
+[quickstart] 临时环境已清理：是
+```
+
+### 第一次点卯：选哪个席？
+
+| 你的场景 | 建议席位 | 说明 |
+|---|---|---|
+| 单人用一个 IDE 干活 | **池章京甲** | 项目内执行席，直接领活 |
+| 项目入口/分拣/协调 | 池中书 | 接安排、拆活、协调池席 |
+| 只做项目内自查/组织复核 | 池参议 | 省审；不替代跨源 L1 独立复核 |
+| 临时来帮一次 | 池访客 | 到场领活、走人离席 |
+
+不确定就选**池章京甲**：先跑通最小闭环。
+
+装完在项目里新开会话，第一句可以直接说：
+
+```text
+你是本项目的池中书。先调用 bus_status（workspace_root=项目根绝对路径），然后点卯；之后按需认领任务。
 ```
 
 `bus setup` 写入稳定 launcher 与 runtime 指针，IDE 配置不直接绑定 npm 包目录；升级或更换 npm prefix 后运行 `bus refresh-runtime`。`npx` 走临时缓存目录，真实写入会被拒绝，只允许 `--dry-run` 预览。
@@ -121,6 +156,8 @@ cd server && npm test                # 验收全套（用例数以 npm test 末�
 | 常用总线术语（朝廷词与白话） | [术语表-v1](docs/术语表-v1.md) |
 | 设计决策精选（ADR） | [docs/设计决策记录](docs/设计决策记录.md) |
 | 跨会话工程教训册 | [docs/lessons](docs/lessons.md) |
+| 版本变更 | [CHANGELOG](CHANGELOG.md) |
+| 发布流程（维护者） | [RELEASING](docs/RELEASING.md) |
 | 参与贡献 | [CONTRIBUTING](CONTRIBUTING.md)（变异证红纪律＋行尾铁律） |
 
 </details>

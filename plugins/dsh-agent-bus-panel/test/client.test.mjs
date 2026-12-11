@@ -2033,3 +2033,93 @@ test("U12 V8 最近投递标「已投」、待补投标「待补」（两段状�
   const pendBlock = src.slice(src.indexOf("pend.count > 0"), src.indexOf("pend.count > 0") + 400);
   assert.ok(!pendBlock.includes("abp-pill-red"), "待补投是设计内状态，不得占用朱色（§3.1 朱的纪律）");
 });
+
+// ── U 批三段（12-11，U4/U5/U8/U9）────────────────────────────────────────────
+
+test("U8 缺口卡：offenders 全量随行（不再截前 6）＋chips 可点跳 V1", () => {
+  const src = fs.readFileSync(CLIENT, "utf8");
+  assert.ok(src.includes("tasks: d.open_offenders.slice()"), "缺口卡必须随行全量 offenders（原先 tip 截前 6）");
+  assert.ok(!src.includes("open_offenders.slice(0, 6)"), "不得再有「前 6」截断");
+  assert.ok(src.includes("'\\n涉及在途（全部 ' + d.open_offenders.length + ' 条"), "tip 必须点明全部条数");
+  assert.ok(src.includes("if (t.tasks && t.tasks.length)"), "todoItem 必须渲染 tasks chips");
+  // 落点必须是 V1（不是 V6）
+  const tasksBlock = src.slice(src.indexOf("if (t.tasks && t.tasks.length)"), src.indexOf("if (t.tasks && t.tasks.length)") + 700);
+  assert.ok(tasksBlock.includes("props.onSelect(tid, 'V1')"), "缺口 chips 必须跳 V1 任务树");
+  assert.ok(tasksBlock.includes("stopPropagation"), "点击必须阻断冒泡（否则连带展开/收起）");
+});
+
+test("U8 缺口卡渲染：title 报全量条数（10 条不截断）", () => {
+  const { mod } = loadClient();
+  const snap = mkSnap();
+  // 10 条在途缺口（超原「前 6」截断）
+  snap.discipline = [{
+    id: "D1", name: "意图必写", verdict: "RED", detail: "缺 [旨意:]",
+    offenders: ["t-9001", "t-9002"], open_offenders: ["t-9001", "t-9002", "t-9003", "t-9004", "t-9005", "t-9006", "t-9007", "t-9008", "t-9009", "t-9010"],
+  }];
+  const court = { ...mkCourt(), duty: { source: "p2", p1: { entries: [] }, p2: { entries: [] } }, pools: [] };
+  const tree = mod.__ViewCourt({
+    court, snap, showForeign: false, onToggleForeign: () => {},
+    showDormant: false, onToggleDormant: () => {},
+    onSelect: () => {},
+  });
+  // 缺口行的 title 含「在途 10 条」；展开前的 tip（title 属性）也必须是全量口径
+  const json = JSON.stringify(tree);
+  assert.ok(json.includes("在途 10 条缺标"), "缺口卡必须报全部 10 条（不截 6）");
+  assert.ok(json.includes("全部 10 条"), "tip 必须点明「全部 10 条」口径");
+});
+
+test("U5 案 A：V1 顶部有返回面包屑，memo 比较器纳入 returnTab/onReturn", () => {
+  const src = fs.readFileSync(CLIENT, "utf8");
+  assert.ok(src.includes("var s17 = React.useState(null)  // returnTab"), "必须持有来源 tab 状态");
+  assert.ok(src.includes("abp-back abp-backInline"), "V1 必须有面包屑按钮");
+  assert.ok(src.includes("if (tab !== toTab) setReturnTab(tab)"), "跳转时必须记来源（同 tab 不记）");
+  assert.ok(src.includes("&& prev.returnTab === next.returnTab"), "memo 必须比 returnTab（否则面包屑不出现）");
+  assert.ok(src.includes("&& prev.onReturn === next.onReturn"), "memo 必须比 onReturn");
+  assert.ok(src.includes("function tabLabel(id)"), "tab id→中文名映射必须在（不编造）");
+  // t-0512 P2-①：onReturn 必须 useCallback 稳定引用——内联闭包会让 memo 恒判不等，
+  // returnTab/ws 两臂等于白加（左相实弹）。
+  assert.ok(src.includes("var onReturnToSource = React.useCallback(function () {"), "onReturn 必须 useCallback 包装");
+  assert.ok(src.includes("onReturn: onReturnToSource,"), "必须传稳定引用而非内联闭包");
+  assert.ok(!src.includes("onReturn: function () { setTab(returnTab"), "不得再用内联闭包（memo 会被击穿）");
+  // t-0512 P2-②：tab 条显式切走必须清来源（否则 V7→V1→V6→V1 残留错标签）
+  assert.ok(src.includes("function onTabSwitch(nextTab) {"), "必须有统一的切 tab 入口");
+  assert.ok(src.includes("setReturnTab(null)\n        setTab(nextTab)"), "切 tab 必须清来源");
+  assert.ok(src.includes("onTab: onTabSwitchStable"), "MiddleColumn 必须接稳定版切 tab 入口");
+});
+
+test("U4 行级工作区标注：ws_keys 用 isWorkEvent（排除 agent.joined）＋V7 角标＋memo 比 ws", async () => {
+  const src = fs.readFileSync(CLIENT, "utf8");
+  const courtSrc = fs.readFileSync(path.resolve(HERE, "..", "src", "derive", "court.js"), "utf8");
+  const coreSrc = fs.readFileSync(path.resolve(HERE, "..", "src", "derive", "core.js"), "utf8");
+  assert.ok(courtSrc.includes("const wsKeys = new Map()"), "派生层必须统计工作区集合");
+  // t-0512 P1 勘正：isBusinessEvent 含 agent.joined（core.js:55），归属判断必须用 isWorkEvent
+  assert.ok(coreSrc.includes("export function isWorkEvent(ev)"), "core.js 必须新增 isWorkEvent");
+  assert.ok(/export function isWorkEvent[\s\S]{0,300}?return k\.startsWith\("task\."\)/.test(coreSrc), "isWorkEvent 只认 task.*");
+  assert.ok(courtSrc.includes("if (isWorkEvent(ev)) {"), "ws_keys 必须用 isWorkEvent（不是 isBusinessEvent）");
+  assert.ok(!/if \(isBusinessEvent\(ev\)\) \{[\s\S]{0,400}?set\.add\(wk\)/.test(courtSrc), "不得再用 isBusinessEvent 判归属（含 joined＝区数虚增）");
+  // t-0512 P1 行为锚（左相两轮咬我的同一形态：只查源码字面会被判据退化绕过）：
+  // 直调 isWorkEvent 断言 agent.joined 必须 false——这是「区数虚增」的根判据。
+  const coreMod = await import("file:///" + path.resolve(HERE, "..", "src", "derive", "core.js").replaceAll("\\", "/"));
+  assert.equal(coreMod.isWorkEvent({ kind: "task.created" }), true, "task.* 是干活事件");
+  assert.equal(coreMod.isWorkEvent({ kind: "task.progress" }), true, "task.progress 是干活事件");
+  assert.equal(coreMod.isWorkEvent({ kind: "agent.joined" }), false, "★agent.joined 不是干活事件（含它＝区数虚增，t-0512 P1 原缺陷）");
+  assert.equal(coreMod.isWorkEvent({ kind: "bus.started" }), false, "bus.started 是信号不是干活");
+  assert.equal(coreMod.isWorkEvent({}), false, "无 kind 一律 false");
+  assert.equal(coreMod.isBusinessEvent({ kind: "agent.joined" }), true, "对照组：isBusinessEvent 仍含 joined（它服务于活跃度计数，不改）");
+  assert.ok(courtSrc.includes("ws_keys: id === undefined ? [] : Array.from(wsKeys.get(id) ?? []).sort()"), "ws_keys 必须排序下发");
+  assert.ok(src.includes("var keys = c.ws_keys || []"), "V7 必须消费 ws_keys");
+  assert.ok(src.includes("abp-wsMark"), "角标样式与类名必须在");
+  assert.ok(src.includes("keys.length === 1 && inCur"), "单区且本区时不出角标（省视觉噪音）");
+  assert.ok(src.includes("&& prev.ws === next.ws"), "memo 必须比 ws（否则切区角标不更新）");
+  assert.ok(!/court\.court\.filter\([^)]*workspace/.test(src), "不得改成按工作区过滤（席位是全局编制，过滤会造假象）");
+});
+
+test("U9 窄屏右栏：销账为已治——补防回退锚（760/520 两档压成可横滚紧凑带）", () => {
+  const src = fs.readFileSync(CLIENT, "utf8");
+  const m760 = src.slice(src.indexOf("@media (max-width: 760px)"), src.indexOf("@media (max-width: 520px)"));
+  assert.ok(/\.abp-right\{[^}]*max-height:112px/.test(m760), "760px 档右栏必须压到 112px");
+  assert.ok(/\.abp-right\{[^}]*overflow:auto/.test(m760), "760px 档右栏必须可滚");
+  assert.ok(/\.abp-mid\{order:1/.test(m760), "760px 档中栏必须 order:1 优先");
+  const m520 = src.slice(src.indexOf("@media (max-width: 520px)"));
+  assert.ok(/\.abp-right\{max-height:88px\}/.test(m520), "520px 档右栏必须压到 88px");
+});

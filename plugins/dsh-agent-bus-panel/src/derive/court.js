@@ -1,6 +1,6 @@
 // court.js — V7 值房（朝堂表／分组）＋V6 起居注。
 // 自 derive.js 抽件（2026-12-04 外审批拆分件③·右相自营；行为零变化＝字面搬运）。
-import { TERMINAL, isBusinessEvent } from "./core.js";
+import { TERMINAL, isBusinessEvent, isWorkEvent } from "./core.js";
 
 // ── V7 值房（政事堂五席都是谁 + 谁在干什么）───────────────────────────────
 
@@ -34,12 +34,34 @@ export function deriveCourt(courtRows, events, tasks, nowMs = Date.now()) {
   const lastAt = new Map(); // agent_id -> ms
   const lastName = new Map(); // agent_id -> 最后一条 progress summary
   const actionCount = new Map(); // agent_id -> 业务事件数
+  // U4（12-11 UI 批）：该身份**有业务事件的**工作区集合。
+  // 为什么要有它：/court 是跨工作区汇总（身份与 seq 空间本就全局），读者在 V7 看到某席时
+  // 分不清「这行动作是哪个区的」。加这个字段供界面做**行级标注**（如「2 区」角标），
+  // 而不是做「只看本卷」过滤——过滤会造出「切到 keyuser 只剩 2 席」的假象（席位是全局编制）。
+  const wsKeys = new Map(); // agent_id -> Set<workspace_root>
   for (const ev of events) {
     const id = ev?.agent_id;
     if (typeof id !== "string") continue;
     const ms = Date.parse(ev.ts ?? "") || 0;
     if (ms > 0 && ms > (lastAt.get(id) ?? 0)) lastAt.set(id, ms);
-    if (isBusinessEvent(ev)) actionCount.set(id, (actionCount.get(id) ?? 0) + 1);
+    if (isBusinessEvent(ev)) {
+      actionCount.set(id, (actionCount.get(id) ?? 0) + 1);
+    }
+    // U4：工作区归属只看**干活事件**（t-0512 P1 勘正）——原先误用 isBusinessEvent，
+    // 而它把 agent.joined 也算进来（core.js:55 明写），于是「只在 A 区点卯过、之后全在
+    // B 区干活」的席位会被算成两区都有动作，区数虚增（左相实测 45/54 身份受影响）。
+    // 归属判断要的是「在该区干过活」，故用 isWorkEvent（只认 task.*）。
+    if (isWorkEvent(ev)) {
+      const wk = typeof ev.workspace_root === "string" ? ev.workspace_root : "";
+      if (wk !== "") {
+        let set = wsKeys.get(id);
+        if (!set) {
+          set = new Set();
+          wsKeys.set(id, set);
+        }
+        set.add(wk);
+      }
+    }
     if (ev.kind === "task.progress" && typeof ev.payload?.summary === "string" && ev.payload.summary !== "") {
       if (ms >= (lastAt.get(id) ?? 0)) {
         lastName.set(id, { at: ev.ts, summary: ev.payload.summary, task_id: ev.task_id });
@@ -115,6 +137,9 @@ export function deriveCourt(courtRows, events, tasks, nowMs = Date.now()) {
       action_count: id === undefined ? 0 : (actionCount.get(id) ?? 0),
       last_words: id === undefined ? undefined : lastName.get(id),
       holding,
+      // U4：该身份有业务事件的工作区（去重、排序后下发，供界面行级标注）。
+      // 空数组＝没有业务事件（从未出现/只有 joined），界面不渲染角标。
+      ws_keys: id === undefined ? [] : Array.from(wsKeys.get(id) ?? []).sort(),
     };
   });
 }

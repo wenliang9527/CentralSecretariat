@@ -47,12 +47,34 @@ export const SIGNAL_KINDS = new Set([
   "task.lease_expired",
 ]);
 
-/** 是否业务事件（task.* 或 agent.joined） */
+/**
+ * 是否业务事件（task.* 或 agent.joined）。
+ *
+ * ⚠ 做**归属判断**（「某身份在哪些工作区干过活」这类）请用 isWorkEvent——
+ * 本函数含 agent.joined，会把「只在某区点卯过」算成「在该区有动作」（t-0512 P1 实弹）。
+ * 本函数服务的是**活跃度计数**（顶栏 business 数），那个口径下 joined 该算。
+ */
 export function isBusinessEvent(ev) {
   const k = ev?.kind;
   if (typeof k !== "string") return false;
   if (SIGNAL_KINDS.has(k)) return false;
   return k.startsWith("task.") || k === "agent.joined";
+}
+
+/**
+ * 是否「干活」事件（t-0512 P1）：只认 task.*，**排除 agent.joined**。
+ *
+ * 为什么要与 isBusinessEvent 分开：`agent.joined` 是**连接信号**（点卯/接入时发一次），
+ * 它证明「该身份曾连到这个工作区」，不证明「它在这个工作区干过活」。
+ * 事件计数用它没问题（顶栏要的是活跃度）；但「某身份在哪些工作区有动作」这类
+ * **归属判断**必须排除它——否则一个只在 A 区点卯过、之后全在 B 区干活的席位，
+ * 会被算成「两区都有动作」，区数虚增（左相 t-0512 实测 45/54 身份受影响）。
+ */
+export function isWorkEvent(ev) {
+  const k = ev?.kind;
+  if (typeof k !== "string") return false;
+  if (SIGNAL_KINDS.has(k)) return false;
+  return k.startsWith("task.");
 }
 
 /**

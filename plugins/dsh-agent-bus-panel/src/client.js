@@ -52,6 +52,12 @@ window.__ModuleLoader__.load({
       { id: 'V8', label: '总线桥' },
     ]
 
+    /** tab id → 中文名（U5 面包屑用；查不到就回落 id 本身，不编造）。 */
+    function tabLabel(id) {
+      for (var i = 0; i < TABS.length; i++) if (TABS[i].id === id) return TABS[i].label
+      return id || ''
+    }
+
     /**
      * B4/P5：按章程判据推断战时模式是否开启。
      *
@@ -204,6 +210,14 @@ window.__ModuleLoader__.load({
         'padding:2px 9px;font-size:var(--fs1);color:var(--ink2);cursor:pointer;font-family:inherit;' +
         'white-space:nowrap;margin-right:2px}' +
       '.abp-back:hover{color:var(--ink1);border-color:var(--ink3)}' +
+      // U5 案 A（12-11 UI 批）：视图内面包屑——复用 .abp-back 形状，但**含中文**，
+      // 故字号升到 fs2（丁10/乙6 门：fs1 11px 不得载 CJK），并留出右侧间距与区段头对齐。
+      '.abp-backInline{font-size:var(--fs2);margin-right:8px;flex:0 0 auto}' +
+      // U4（12-11 UI 批）：行级「N 区」角标——墨阶描边小标，含数字不载中文（fs1 可）；
+      // away（动作都不在当前工作区）用虚线边区分，仍不占朱（非需处置信号）。
+      '.abp-wsMark{font-family:var(--ff-mono);font-size:var(--fs1);color:var(--ink3);' +
+        'border:1px solid var(--rule-2);border-radius:2px;padding:0 3px;margin-left:4px;white-space:nowrap}' +
+      '.abp-wsMark.away{border-style:dashed;color:var(--ink2)}' +
       // 手动刷新（t-0119）：与 .abp-back 同族外观，但语义是「拉一次」不是「走开」——
       // 故常态给 ink2、悬停升 ink1，不加语义色（它不承载"需处置"信号，同池席徽纪律）。
       '.abp-refresh{border:1px solid var(--rule-2);background:transparent;border-radius:4px;' +
@@ -637,6 +651,14 @@ window.__ModuleLoader__.load({
           // query 会在「同词重复提交」时漏判。
           && prev.query === next.query
           && prev.onQueryChange === next.onQueryChange
+          // U5 案 A（12-11 UI 批）：V1 的返回面包屑由这两个 prop 驱动——
+          // 漏比则「从 V7 跳进来」后面包屑不出现（父层 state 变了但子树 bailout），
+          // 与 U2 的 memo 漏 query 是同一类缺陷，故一并纳入。
+          && prev.returnTab === next.returnTab
+          && prev.onReturn === next.onReturn
+          // U4（12-11 UI 批）：V7 的「N 区」角标依赖当前工作区——切区时必须重渲染，
+          // 否则角标仍按旧区判断「含不含本区」。同属「受控 prop 漏比」家族（U2/U5 同源）。
+          && prev.ws === next.ws
           // V8 只收 bridge 一个 prop（其余键对它是 undefined）：漏比 bridge ＝ 挂载后
           // 数据永不刷新，切走再切回才能看到新桥况。
           && prev.bridge === next.bridge
@@ -973,7 +995,11 @@ window.__ModuleLoader__.load({
             title: d.id + ' ' + d.name + ' 在途 ' + d.open_offenders.length + ' 条缺标（' + d.detail + '）',
             tip: '章程「必写」条款检查：在途任务未过。处理：在对应 intent 或 plans/<slug>-decision.md 首行补标记；'
               + '终态历史行不可改写，欠账不追（读数仍留纪律区）。'
-              + '\n涉及在途（前 6）：' + d.open_offenders.slice(0, 6).join('、'),
+              + '\n涉及在途（全部 ' + d.open_offenders.length + ' 条，点任一单号跳任务树）：',
+            // U8（12-11 UI 批）：原先 tip 只列「前 6」——超 6 条时读者拿不到全量，只能去台账 grep。
+            // 数据源 open_offenders 本就是全量（snapshot-core.js:281），只是渲染截断；改为全量随行，
+            // 由 todoItem 渲染成可点单号 chips（落点 V1 任务树）。
+            tasks: d.open_offenders.slice(),
           })
         }
 
@@ -1155,6 +1181,21 @@ window.__ModuleLoader__.load({
               }, g)
             })))
           }
+          // U8（12-11 UI 批）：缺口卡的在途单号全量渲染为可点 chips，点击跳 V1 任务树并选中该单。
+          // 与 ghosts 同一套视觉语法（abp-ghostId），但落点不同：ghosts→V6 起居注过滤，tasks→V1。
+          if (t.tasks && t.tasks.length) {
+            body.push(h('div', { key: 'tasks', className: 'abp-ghostIds' }, t.tasks.map(function (tid) {
+              return h('span', {
+                key: tid,
+                className: 'abp-ghostId',
+                title: '点击：跳到任务树并选中 ' + tid,
+                onClick: function (ev) {
+                  if (ev && ev.stopPropagation) ev.stopPropagation()
+                  if (typeof props.onSelect === 'function') props.onSelect(tid, 'V1')
+                },
+              }, tid)
+            })))
+          }
         }
         return h('div', { key: t.key }, head, body)
       }
@@ -1324,7 +1365,23 @@ window.__ModuleLoader__.load({
                 h('td', null,
                   h('div', { className: 'abp-mono', style: { fontSize: 'var(--fs2)' } }, c.name || c.agent_id),
                   c.name ? h('div', { className: 'abp-dim abp-mono', style: { fontSize: 'var(--fs1)' } }, c.agent_id) : null),
-                h('td', { className: 'abp-dim', style: { fontSize: 'var(--fs1)' } }, c.ide || '-'),
+                h('td', { className: 'abp-dim', style: { fontSize: 'var(--fs1)' } }, c.ide || '-',
+                  // U4（12-11 UI 批）：行级工作区角标——该身份有业务事件的工作区数。
+                  // 只在 >1 区或「不含当前工作区」时出角标（1 区且就是本区＝无需标注，省视觉噪音）。
+                  // 用墨阶淡色，不占朱（它不是需处置信号）。
+                  (function () {
+                    var keys = c.ws_keys || []
+                    if (!keys.length) return null
+                    var cur = props.ws
+                    var inCur = cur ? keys.indexOf(cur) >= 0 : false
+                    if (keys.length === 1 && inCur) return null
+                    var names = keys.map(function (k) { return k.replace(/^.*\//, '') })
+                    return h('span', {
+                      className: cls('abp-wsMark', !inCur && 'away'),
+                      title: '该身份有动作的工作区（' + keys.length + ' 个）：\n' + names.join('\n')
+                        + (inCur ? '\n（含当前工作区）' : '\n（均非当前工作区——这行的动作发生在别处）'),
+                    }, keys.length + '区')
+                  })()),
                 h('td', null, presenceCell(c)),
                 h('td', { className: 'abp-dim', style: { fontSize: 'var(--fs1)' } }, fmtAgo(c.last_seen_at)),
                 h('td', null, holdCell(c)),
@@ -1570,6 +1627,19 @@ window.__ModuleLoader__.load({
         null,
         // D 期：区段语法统一——每个视图开头一个宋体区段头，与 V7 的「需处置/当值/台账读数」同语法。
         h('div', { className: 'abp-viewHead' },
+          // U5 案 A（12-11 UI 批）：从别的 tab 跳进来时给一条返回面包屑——单层、轻量、可点。
+          // 放在区段头左侧（读者第一眼看到「我还能回去」），不新起一行。
+          props.returnTab
+            ? h('button', {
+                type: 'button',
+                className: 'abp-back abp-backInline',
+                title: '返回「' + tabLabel(props.returnTab) + '」（从那里点任务单号跳来的）',
+                onClick: function (ev) {
+                  if (ev && ev.stopPropagation) ev.stopPropagation()
+                  if (typeof props.onReturn === 'function') props.onReturn()
+                },
+              }, '← ' + tabLabel(props.returnTab))
+            : null,
           h('span', { className: 't' }, '任务树'),
           h('span', { className: 's' }, rows.length + ' / ' + snap.tree.length + ' 单' + (query ? '（已过滤）' : ''))),
         h(FilterBox, {
@@ -2124,6 +2194,8 @@ window.__ModuleLoader__.load({
               setChronoQuery(agentId || '')
               props.onTab('V6')
             },
+            // U4（12-11 UI 批）：行级「N 区」角标需要知道当前工作区（判断该身份动作是否在本区）
+            ws: props.ws,
           }) : null
         } else if (tab === 'V8') {
           // V8 总线桥是**跨工作区**的（桥只绑一个会话，与哪个工作区在看无关）
@@ -2134,6 +2206,8 @@ window.__ModuleLoader__.load({
             courtIndex: props.courtIndex,
             // U2（12-11 UI 批）：V6 起居注受控过滤词（其余视图忽略这两个 prop）。
             query: chronoQuery, onQueryChange: setChronoQuery,
+            // U5 案 A（12-11 UI 批）：V1 的返回面包屑（其余视图忽略）。
+            returnTab: props.returnTab, onReturn: props.onReturn,
           }) : null
         }
       }
@@ -2229,6 +2303,9 @@ window.__ModuleLoader__.load({
       // 为什么不在按钮上直接写时间：按钮是动作位，时间是可核对的事实位；分开渲染才不会被
       // 误读成「上次点击」而非「上次真正拿到数据」。失败轮不更新（成功才代表数据新鲜）。
       var s16 = React.useState(null)  // lastSyncAt (ms)
+      // U5 案 A（12-11 UI 批）：从别的 tab 跳进 V1 时记住来源，V1 顶部出「← 回值房」面包屑。
+      // 只记来源不记历史栈——单层返回足够（读者是「点进去看一眼再回来」，不是浏览历史）。
+      var s17 = React.useState(null)  // returnTab
       var wsList = s0[0], setWsList = s0[1]
       var activeKey = s1[0], setActiveKey = s1[1]
       var err = s3[0], setErr = s3[1]
@@ -2243,6 +2320,7 @@ window.__ModuleLoader__.load({
       var refreshTick = s14[0], setRefreshTick = s14[1]
       var refreshing = s15[0], setRefreshing = s15[1]
       var lastSyncAt = s16[0], setLastSyncAt = s16[1]
+      var returnTab = s17[0], setReturnTab = s17[1]
       /** 池折叠切换：在收起清单里增删该 workspace_key（不可变更新，保 memo 引用比较有效） */
       var onTogglePool = React.useCallback(function (wsKey) {
         setHiddenPools(function (prev) {
@@ -2452,8 +2530,38 @@ window.__ModuleLoader__.load({
       /** 选中任务；从 V7 点进来时同时跳到 V1 任务树，否则用户会停在朝堂看不到详情 */
       function onSelectTask(taskId, toTab) {
         setSelected(taskId || null)
-        if (toTab) setTab(toTab)
+        // U5 案 A（12-11 UI 批）：跳走时记住来源 tab，V1 顶部出一条「← 回值房」面包屑。
+        // 原先点持有任务单号直接切走 V7，读者丢失「刚才在看谁」的上下文；给一条返回路径，
+        // 比把详情塞进 V7 抽屉（需抽 useTaskDetail＋破 memo）成本低得多。
+        if (toTab) {
+          if (tab !== toTab) setReturnTab(tab)
+          setTab(toTab)
+        }
       }
+
+      /**
+       * 切 tab（U5 案 A，t-0512 P2-②）：**任何显式切 tab 都要清返回来源**。
+       * 原实现只在面包屑点击时清，于是 V7→V1（面包屑出现）→ 点 tab 条切 V6 → 再回 V1，
+       * 面包屑仍挂着「← 回值房(V7)」——那是陈旧的来源，读者点它会被送回一个自己已经离开的上下文。
+       * 语义：面包屑只表示「我是从哪被推进 V1 的」，一旦用户自己换了 tab，这条线索就失效。
+       */
+      function onTabSwitch(nextTab) {
+        setReturnTab(null)
+        setTab(nextTab)
+      }
+      // 稳定引用：onTabSwitch 经 MiddleColumn → V7 的 onTab 使用；若每次渲染新建，
+      // 任何含它的 memo 比较都会恒判不等（与 onReturn 同源问题）。
+      var onTabSwitchStable = React.useCallback(onTabSwitch, [])
+
+      /**
+       * 面包屑回退动作（U5 案 A，t-0512 P2-①）：必须 useCallback 稳定引用。
+       * 原先写成内联闭包 → 每次渲染都是新函数 → memo 比较器 `prev.onReturn === next.onReturn`
+       * 恒为 false → V1–V6 全部恒判不等，本批加的 returnTab/ws 两臂等于白加（memo 完全失效）。
+       */
+      var onReturnToSource = React.useCallback(function () {
+        setTab(returnTab || 'V7')
+        setReturnTab(null)
+      }, [returnTab])
 
       /**
        * 返回对话。机制同常用语插件（dsh-quick-send client.js:975-1000）：
@@ -2626,13 +2734,16 @@ window.__ModuleLoader__.load({
           // 中：视图（V7 朝堂与 V8 总线桥都是全局的，不依赖 snap；其余视图需要 snap）
           snap || (tab === 'V7' && court) || (tab === 'V8' && bridge)
             ? h(MiddleColumn, {
-                snap: snap, tab: tab, selected: selected, onTab: setTab, onSelect: onSelectTask,
+                snap: snap, tab: tab, selected: selected, onTab: onTabSwitchStable, onSelect: onSelectTask,
                 court: court, showForeign: showForeign, onToggleForeign: setShowForeign,
                 showDormant: showDormant, onToggleDormant: setShowDormant,
                 hiddenPools: hiddenPools, onTogglePool: onTogglePool,
                 courtIndex: courtIndex, bridge: bridge,
                 // B3/P1：详情按需拉取所需（列表只带精简字段）
                 apiBase: API, ws: activeKey,
+                // U5 案 A（12-11 UI 批）：V1 返回面包屑的来源与回退动作
+                returnTab: returnTab,
+                onReturn: onReturnToSource,
               })
             : h('div', { className: 'abp-col abp-mid' }, h('div', { className: 'abp-pane' },
                 h('div', { className: 'abp-empty' }, activeKey ? (loading ? '加载中…' : '无数据') : '请选择工作区'))),

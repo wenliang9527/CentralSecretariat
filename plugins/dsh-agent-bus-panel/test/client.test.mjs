@@ -2123,3 +2123,105 @@ test("U9 窄屏右栏：销账为已治——补防回退锚（760/520 两档压
   const m520 = src.slice(src.indexOf("@media (max-width: 520px)"));
   assert.ok(/\.abp-right\{max-height:88px\}/.test(m520), "520px 档右栏必须压到 88px");
 });
+
+test("U14 三层标题语法归一：块头走 secBlock（.t/.s 两槽），三层靠字号分档不靠画线", () => {
+  const src = fs.readFileSync(CLIENT, "utf8");
+  // ①三层标题类名齐备且各司其职
+  assert.ok(/\.abp-viewHead \.t\{[^}]*font-size:var\(--fs3\)/.test(src), "卷页级标题 fs3");
+  assert.ok(/\.abp-groupHead \.t\{[^}]*font-size:var\(--fs3\)/.test(src), "组级标题 fs3（与卷页同档）");
+  assert.ok(/\.abp-secHead\{[^}]*font-size:var\(--fs2\)/.test(src), "块级标题 fs2（低一档，不抢戏）");
+  // ②块级也有 .t/.s 两槽（U14 核心：原先裸字符串/裸节点三形）
+  assert.ok(/\.abp-secHead \.t\{/.test(src), "块头必须有 .t 槽");
+  assert.ok(/\.abp-secHead \.s\{/.test(src), "块头必须有 .s 槽");
+  // ③块级不画竖线不画下划线（那是卷页/组级的视觉标记，块级再画就抢戏）
+  const secRule = /\.abp-secHead\{([^}]*)\}/.exec(src);
+  assert.ok(secRule, "缺 .abp-secHead 规则");
+  assert.ok(!/border-left/.test(secRule[1]), "块头不得画左竖线（与组头抢戏）");
+  assert.ok(!/border-bottom/.test(secRule[1]), "块头不得画下划线（与组头抢戏）");
+  // ④helper 存在且是模块级（八视图共用，不是某视图内私有）
+  assert.ok(src.includes("function secBlock(title, sub, extra)"), "secBlock helper 必须在");
+  // ⑤归一度：secBlock 调用数应占绝大多数；直接写 secHead 的只允许少数正当例外
+  const direct = (src.match(/className: 'abp-secHead'/g) || []).length;
+  const viaHelper = (src.match(/secBlock\(/g) || []).length;
+  assert.ok(viaHelper >= 15, "至少 15 处块头应走 secBlock（实测 19 处调用），当前 " + viaHelper);
+  assert.ok(direct <= 4, "直接写 secHead 的应只剩少数例外（定义处/带 style/带 title），当前 " + direct);
+});
+
+// t-0514 P1-①（左相实弹）：字面锚拦不住「整体回退」——把 secBlock 改成裸透传
+// （`h('div',{className:'abp-secHead'}, title, sub, extra)` ＝ U14 前写法）后，
+// 上面那条 U14 用例的五个断言点**全部仍然满足**，393 条全绿。
+// 因为字面锚只验「CSS 规则在不在」「helper 名在不在」「调用数够不够」，而 M9 变的是**返回值**。
+// 正解＝真渲染 V7，问**产出结构**：块头必须有 .t 槽、不得裸文本直塞。
+test("U14 行为锚：真渲染下块头必须有 .t 槽、无裸文本，且副标题真进 .s", () => {
+  const { mod } = loadClient();
+  const tree = mod.__ViewCourt({
+    court: mkCourt(), snap: mkSnap(),
+    showForeign: false, onToggleForeign: () => {},
+    showDormant: false, onToggleDormant: () => {},
+    onSelect: () => {}, onTab: () => {}, onFilterChronicle: () => {},
+  });
+  const heads = [];
+  (function walk(n) {
+    if (!n || typeof n !== "object") return;
+    if (Array.isArray(n)) return n.forEach(walk);
+    const cn = (n.props && n.props.className) || "";
+    if (typeof cn === "string" && cn.split(/\s+/).includes("abp-secHead")) { heads.push(n); return; }
+    if (n.props) walk(n.props.children);
+  })(tree);
+  assert.ok(heads.length >= 3, "夹具下至少 3 个块头，当前 " + heads.length);
+  let withS = 0;
+  for (const hd of heads) {
+    const kids = (Array.isArray(hd.props.children) ? hd.props.children : [hd.props.children])
+      .filter((x) => x !== null && x !== undefined && x !== false);
+    const classes = kids.map((x) => (typeof x === "string" ? "<裸文本>" : (x.props && x.props.className) || String(x.type)));
+    assert.ok(!classes.includes("<裸文本>"), "块头不得裸文本直塞（U14 要治的原病）：" + JSON.stringify(classes));
+    assert.ok(classes.includes("t"), "块头必须有 .t 槽：" + JSON.stringify(classes));
+    if (classes.includes("s")) withS++;
+  }
+  assert.ok(withS >= 3, "注记/当值明细/席位/纪律标记都带副标题，带 .s 的块头应 ≥3，当前 " + withS);
+});
+
+// t-0519 P1（左相实弹 + 自陈报错数字）：断言行把「名字/静音/观察中」三子项包在一层
+// **无名 inline span** 里，`.s` 只剩 1 个直接子项 → flex `gap` 无从生效（父 6px→子 0px）。
+// 修法是把第二参改传数组；本锚真渲染右栏，直接数 `.s` 的直接子项与类别——
+// 间距/层级类修复一律看产出树，不靠对着 CSS 推演（t-0514/t-0519 两轮同栽）。
+test("t-0519 断言行 .s 直挂：静音 RED 行的 pill 必须是 .s 直接子项（flex gap 才生效）", () => {
+  const { mod } = loadClient();
+  assert.equal(typeof mod.__RightColumn, "function", "必须导出 __RightColumn 供结构断言");
+  const tree = mod.__RightColumn({ snap: fakeSnap() });
+  const heads = [];
+  (function walk(n) {
+    if (!n || typeof n !== "object") return;
+    if (Array.isArray(n)) return n.forEach(walk);
+    // 函数组件节点要真展开——右栏里的 AssertionRow 是嵌套组件，不展开就看不到它的输出。
+    if (typeof n.type === "function") return walk(n.type(n.props));
+    const cn = (n.props && n.props.className) || "";
+    if (typeof cn === "string" && cn.split(/\s+/).includes("abp-secHead")) { heads.push(n); return; }
+    if (n.props) walk(n.props.children);
+  })(tree);
+  const flat = (x) => (Array.isArray(x) ? x.flatMap(flat) : [x]);
+  const a1 = heads.find((hd) => {
+    const kids = flat(hd.props.children).filter(Boolean);
+    const t = kids.find((k) => k && k.props && k.props.className === "t");
+    return t && textOf(t).includes("A1");
+  });
+  assert.ok(a1, "夹具里必须有 A1 断言行（静音 RED）");
+  const kids = flat(a1.props.children).filter((x) => x !== null && x !== undefined && x !== false);
+  const s = kids.find((k) => k && k.props && k.props.className === "s");
+  assert.ok(s, "断言行必须有 .s 槽");
+  // React 渲染会把嵌套 children 数组摊平；桩 h 不摊，这里按 React 语义摊平后再数直接子项。
+  const sKids = flat(s.props.children).filter((x) => x !== null && x !== undefined && x !== false);
+  assert.equal(sKids.length, 3, "静音 RED 行的 .s 必须直接挂 3 项（名字/静音/观察中），当前 " + sKids.length + "——包一层无名 span 则 flex gap 失效（t-0519 原缺陷）");
+  assert.equal(textOf(sKids[0]), "御批可回放", ".s 第 1 个直接子项必须是名字");
+  assert.equal(sKids[1].props.className, "abp-pill-silent", ".s 第 2 个直接子项必须是「静音」pill");
+  assert.equal(sKids[2].props.className, "abp-pill-red", ".s 第 3 个直接子项必须是「观察中」pill");
+});
+
+// t-0514 P2-③（左相）：行尾污染此前只靠 U5/U7 两条「恰好 CR 敏感」的正则撞红＝运气。
+// 补一条专用守卫，让 CRLF 污染必然被抓（不依赖任何别的锚的写法）。
+test("行尾守卫：client.js 必须全 LF（防编辑器/脚本把整文件转 CRLF）", () => {
+  const buf = fs.readFileSync(CLIENT);
+  let cr = 0;
+  for (const b of buf) if (b === 13) cr++;
+  assert.equal(cr, 0, `client.js 出现 ${cr} 个 CR——整文件被转成 CRLF（曾致两条正则锚失效）`);
+});

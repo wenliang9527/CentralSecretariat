@@ -334,6 +334,15 @@ window.__ModuleLoader__.load({
       // 同层级信息两套字体语法。现统一「区段标题=宋」，字号保持 fs2 不抢组头 fs3 的戏。
       '.abp-secHead{font-size:var(--fs2);font-weight:600;color:var(--ink2);margin:0 0 5px;' +
         'display:flex;gap:6px;align-items:center;font-family:var(--ff-serif)}' +
+      // U14（12-11 UI 批）：块级标题结构归一——与 viewHead/groupHead 同构的「.t 标题 + .s 补充」。
+      // 原先 secHead 直接塞裸字符串或裸节点，21 处三种写法；这里把两个槽位定成规则，
+      // 由 sec() helper 统一产出。**不加竖线、不加下划线**——那是卷页级/组级的视觉标记，
+      // 块级再画就与组头抢戏（三层该靠字号分档：fs3 → fs3 → fs2）。
+      '.abp-secHead .t{flex:0 0 auto}' +
+      // t-0514 P1-②：`.s` 内间距用 6px 而非 4px——父提交里这些子项是 secHead 的**直接** flex 子项，
+      // 全吃 secHead 的 gap:6px；归结构后它们进了 `.s`，若 `.s` 用 4px 就会把每处副标题内部间距
+      // 收紧 2px（左相实弹量出 pill 间距 6→4）。取 6px 与原视觉零差。
+      '.abp-secHead .s{display:flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0}' +
       '.abp-divider{height:1px;background:var(--rule);margin:9px 0}' +
       '.abp-intent{font-size:var(--fs2);line-height:1.5;white-space:pre-wrap;word-break:break-word;' +
         'color:var(--ink2)}' +
@@ -532,6 +541,26 @@ window.__ModuleLoader__.load({
       var d = new Date(ms)
       function p2(n) { return (n < 10 ? '0' : '') + n }
       return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds())
+    }
+
+    /**
+     * 块头（U14，12-11 UI 批）：块级区段的标题，与 group() 同构但低一档。
+     *
+     * 为什么要这个 helper：原先 21 处 secHead 有三种写法（裸字符串／裸节点／块头即数据），
+     * 同一层级三种结构，改样式要改 21 处。这里统一成「.t 标题 + .s 补充」两槽：
+     *   · title：字符串或节点（节点形如「✓ 健康」，需要语义色时传节点）
+     *   · sub：补充信息（badge／计数／说明），可省
+     *   · extra：除 title/sub 外的附加节点（少数块头把数据本身当标题，如 parent=xxx）
+     *
+     * **只归结构不改视觉**：字号/字体/间距全由 .abp-secHead 的 CSS 管，
+     * 三层仍靠 fs3（卷页/组）→ fs2（块）分档；块级不画竖线不画下划线（不与组头抢戏）。
+     * 放模块级（非某视图内）＝八个视图都能用，不必各自复制一份。
+     */
+    function secBlock(title, sub, extra) {
+      return h('div', { className: 'abp-secHead' },
+        h('span', { className: 't' }, title),
+        sub ? h('span', { className: 's' }, sub) : null,
+        extra || null)
     }
 
     /**
@@ -874,13 +903,15 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { className: 'abp-sec' },
-        h(
-          'div',
-          { className: 'abp-secHead' },
+        secBlock(
           h('span', { className: tone }, icon + ' ' + a.id),
-          h('span', null, a.name),
-          silent ? h('span', { className: 'abp-pill-silent' }, '静音') : null,
-          a.verdict === 'RED' && silent ? h('span', { className: 'abp-pill-red' }, '观察中') : null,
+          // t-0519：第二参必须传数组，不能包一层无名 span——.s 的 flex gap 只作用于
+          // **直接子项**，包一层 inline span 后 gap 打不进去（pill 会与名字贴住）。
+          [
+            h('span', null, a.name),
+            silent ? h('span', { className: 'abp-pill-silent' }, '静音') : null,
+            a.verdict === 'RED' && silent ? h('span', { className: 'abp-pill-red' }, '观察中') : null,
+          ].filter(Boolean),
         ),
         h('div', { className: 'abp-dim', style: { fontSize: 'var(--fs2)', lineHeight: 1.45 } }, a.detail),
         a.offenders && a.offenders.length
@@ -1220,8 +1251,11 @@ window.__ModuleLoader__.load({
               return todoItem(t, false)
             }),
             notes.length ? h('div', { className: 'abp-secHead', style: { marginTop: red.length ? '8px' : '0' } },
-              '注记', h('span', { className: 'abp-dim', style: { fontWeight: 400, marginLeft: '6px' } },
-                notes.length + ' 项·账面事实' + (red.length ? '，无需处置' : '（当前无待办）'))) : null,
+              h('span', { className: 't' }, '注记'),
+              // t-0514 P1-②：`.s` 内保留原 marginLeft:6px——父提交这里是「flex gap 6 + marginLeft 6 = 12px」，
+              // 归结构时若丢掉 marginLeft 会收紧到 6px（左相实弹量出）。结构归一不该带视觉变化。
+              h('span', { className: 's' }, h('span', { className: 'abp-dim', style: { fontWeight: 400, marginLeft: '6px' } },
+                notes.length + ' 项·账面事实' + (red.length ? '，无需处置' : '（当前无待办）')))) : null,
             notes.map(function (t) {
               return todoItem(t, true)
             }))
@@ -1275,9 +1309,7 @@ window.__ModuleLoader__.load({
             var entries = duty.source === 'p1' ? duty.p1.entries : duty.source === 'p2' ? duty.p2.entries : []
             var srcLabel = duty.source === 'p1' ? 'P1 文件态 on-duty.json' : duty.source === 'p2' ? 'P2 server duty.json' : '无'
             return h('div', { className: 'abp-sec', style: { marginBottom: '0' } },
-              h('div', { className: 'abp-secHead' },
-                h('span', null, '当值明细'),
-                h('span', { className: 'abp-badge' }, '数据源：' + srcLabel),
+              secBlock('当值明细', h('span', { className: 'abp-badge' }, '数据源：' + srcLabel),
                 entries.length ? null : h('span', { className: 'abp-dim', style: { fontWeight: 400 } }, '（空）')),
               h('div', { className: 'abp-dim', style: { fontSize: 'var(--fs1)', marginBottom: '3px', lineHeight: 1.5 } }, duty.note),
               entries.length
@@ -1339,7 +1371,7 @@ window.__ModuleLoader__.load({
         // ── 当值·席位（C 期并入「当值」组：方案 §4.3 只有五档，席位属「谁在当值」）──
         // 这一组回答「谁在干什么」——**唯一随工作区变化的组**（last_words 来自本区台账）。
           h('div', { className: 'abp-sec' },
-            h('div', { className: 'abp-secHead' }, h('span', null, '席位'), h('span', { className: 'abp-badge' }, rows.length + ' 在岗' + (dormant.length ? ' · ' + dormant.length + ' 离场' : '') + (archivedRows.length ? ' · ' + archivedRows.length + ' 已归档' : ''))),
+            secBlock('席位', h('span', { className: 'abp-badge' }, rows.length + ' 在岗' + (dormant.length ? ' · ' + dormant.length + ' 离场' : '') + (archivedRows.length ? ' · ' + archivedRows.length + ' 已归档' : ''))),
           // 口径说明收成一行可展开提示：原实现是一整段 3 行小字常驻在表上方，
           // 口径说明降为 title（方案 §五 硬纪律：说明不是正文，正文只留结论）。
           // 原文「席位来自 seats.json（V0–V10）· 章京由 [章京:] 标记派生 · 在线为推断」整句移进 title——
@@ -1447,7 +1479,7 @@ window.__ModuleLoader__.load({
           var pools = court.pools || []
           if (!pools.length) return null
           return h('div', { className: 'abp-sec abp-pool' },
-            h('div', { className: 'abp-secHead' }, h('span', null, '项目池'), h('span', { className: 'abp-badge' }, pools.length + ' 个分堂 · 池席按项目绑定')),
+            secBlock('项目池', h('span', { className: 'abp-badge' }, pools.length + ' 个分堂 · 池席按项目绑定')),
             // 口径说明降为 title（方案 §五 硬纪律），信息全保留
             h('div', { className: 'abp-note' },
               h('span', {
@@ -1524,8 +1556,7 @@ window.__ModuleLoader__.load({
           if (!disc || !disc.length) return null
           var reds = disc.filter(function (d) { return d.verdict === 'RED' })
           return h('div', { className: 'abp-sec', style: { marginBottom: '8px' } },
-            h('div', { className: 'abp-secHead' },
-              h('span', null, '纪律标记'),
+            secBlock('纪律标记',
               reds.length
                 ? h('span', { className: 'abp-badge' }, reds.length + ' 项有缺口（见「需处置」）')
                 : h('span', { className: 'abp-dim', style: { fontWeight: 400 } }, '✓ 全过')),
@@ -1557,8 +1588,7 @@ window.__ModuleLoader__.load({
           if (!lv) return null
           var c = lv.counts
           return h('div', { className: 'abp-sec', style: { marginBottom: '8px' } },
-            h('div', { className: 'abp-secHead' },
-              h('span', null, '委托级分布'),
+            secBlock('委托级分布',
               h('span', { className: 'abp-badge' }, 'F 占比 ' + lv.f_ratio + '%'),
               lv.missing
                 ? h('span', { className: 'abp-pill-silent', title: '缺 [务级:] 标记的单按 A 级计（免复核但触发宽松）；单列出来是为了看见「忘写」，不是重复计数' }, '缺标记 ' + lv.missing + ' 条（按 A 计，单列）')
@@ -1746,8 +1776,7 @@ window.__ModuleLoader__.load({
           return h(
             'div',
             { key: g.parent_id, className: 'abp-sec' },
-            h('div', { className: 'abp-secHead' },
-              h('span', { className: 'abp-mono' }, 'parent=' + g.parent_id),
+            secBlock(h('span', { className: 'abp-mono' }, 'parent=' + g.parent_id),
               h('span', { className: g.all_works_terminal ? 'abp-green' : 'abp-dim' },
                 'W ' + g.works_terminal + '/' + g.works_total + (g.all_works_terminal ? '' : ' 未全终态'))),
             (g.checks || []).map(function (c) {
@@ -1862,7 +1891,7 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'abp-divider' }),
           h('div', { className: 'abp-sec' },
-            h('div', { className: 'abp-secHead' }, '台账侧'),
+            secBlock('台账侧'),
             h('div', { className: 'abp-kv' }, h('b', null, '最新 seq'),
               h('span', { className: 'abp-mono' }, br.watermark.ledger_seq === null ? '—' : String(br.watermark.ledger_seq))),
             h('div', { className: 'abp-dim', style: { fontSize: 'var(--fs1)', marginTop: '4px', lineHeight: 1.45 } },
@@ -1918,7 +1947,7 @@ window.__ModuleLoader__.load({
         // ── 段二 · 它读到哪了（水位 + 在盯的账）──
         stage('02', '它读到哪了'),
         h('div', { className: 'abp-sec' },
-          h('div', { className: 'abp-secHead' }, '水位'),
+          secBlock('水位'),
           h('div', { className: 'abp-kv' }, h('b', null, '桥 lastSeq'),
             h('span', { className: 'abp-mono' }, wm.bridge_seq === null ? '—' : String(wm.bridge_seq))),
           h('div', { className: 'abp-kv' }, h('b', null, '台账最新'),
@@ -1937,7 +1966,7 @@ window.__ModuleLoader__.load({
         // 旧桥（state v1）没有 offsets → ledgers 为空，整块不渲染，界面与升级前一致。
         br.ledgers && br.ledgers.length
           ? h('div', { className: 'abp-sec' },
-              h('div', { className: 'abp-secHead' }, '在盯的账（' + br.ledgers.length + '）'),
+              secBlock('在盯的账（' + br.ledgers.length + '）'),
               br.ledgers.map(function (l, i) {
                 return h('div', { key: l.key + ':' + i, className: 'abp-inj' },
                   h('span', { className: 'abp-mono', style: { color: 'var(--ink1)', wordBreak: 'break-all' } }, l.key),
@@ -1953,7 +1982,7 @@ window.__ModuleLoader__.load({
 
         // ── 最近投递 ──
         h('div', { className: 'abp-sec' },
-          h('div', { className: 'abp-secHead' }, '最近投递' + (br.recent.length ? '（' + br.recent.length + '）' : '')),
+          secBlock('最近投递' + (br.recent.length ? '（' + br.recent.length + '）' : '')),
           br.recent.length
             ? h('div', null, br.recent.map(injRow))
             : h('div', { className: 'abp-empty', style: { padding: '10px 4px' } }, '尚无投递记录'),
@@ -1961,7 +1990,7 @@ window.__ModuleLoader__.load({
 
         // ── 待补投 ──
         h('div', { className: 'abp-sec' },
-          h('div', { className: 'abp-secHead' }, '待补投'),
+          secBlock('待补投'),
           h('div', { className: 'abp-kv' }, h('b', null, '队列'),
             pend.count > 0
               // 待补投是**设计内**状态（会话忙时压着，每 tick 重试），不是需处置——故用静音 pill
@@ -1976,7 +2005,7 @@ window.__ModuleLoader__.load({
 
         // ── 配置摘要 ──
         h('div', { className: 'abp-sec' },
-          h('div', { className: 'abp-secHead' }, '配置'),
+          secBlock('配置'),
           h('div', { className: 'abp-kv' }, h('b', null, '间隔'),
             h('span', null, cfg.interval_ms === null ? '—' : cfg.interval_ms + ' ms')),
           h('div', { className: 'abp-kv' }, h('b', null, '绑定会话'),
@@ -2117,8 +2146,7 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'abp-dim', style: { fontSize: 'var(--fs2)', marginBottom: '4px' } }, '详情加载中…')
             : null,
           h('div', { className: 'abp-sec' },
-            h('div', { className: 'abp-secHead' },
-              h('span', { className: 'abp-mono' }, task.task_id),
+            secBlock(h('span', { className: 'abp-mono' }, task.task_id),
               h('span', { className: 'abp-badge' }, task.status),
               task.depth === undefined || task.depth === null ? null : h('span', { className: 'abp-dim' }, 'depth ' + task.depth)),
             h('div', { className: 'abp-kv' }, h('b', null, '上级'), h('span', { className: 'abp-mono' }, task.parent_id || '（根）')),
@@ -2139,7 +2167,7 @@ window.__ModuleLoader__.load({
             task.reason ? h('div', { className: 'abp-kv' }, h('b', null, 'reason'), h('span', { className: 'abp-red' }, task.reason)) : null,
           ),
           task.intent ? h('div', { className: 'abp-sec' },
-            h('div', { className: 'abp-secHead' }, '旨意 intent',
+            secBlock('旨意 intent',
               task.intent_truncated
                 ? h('span', { className: 'abp-dim', style: { fontSize: 'var(--fs1)', fontWeight: 400 } },
                     '（' + task.intent_len + ' 字）')
@@ -2153,7 +2181,7 @@ window.__ModuleLoader__.load({
           // 「谁在干什么」：progress 自述（server 每条 progress 带 summary）倒序
           task.progress_log && task.progress_log.length
             ? h('div', { className: 'abp-sec' },
-                h('div', { className: 'abp-secHead' }, '正在做什么（progress 自述 · ' + task.progress_log.length + ' 条）'),
+                secBlock('正在做什么（progress 自述 · ' + task.progress_log.length + ' 条）'),
                 h('ul', { className: 'abp-tl' }, task.progress_log.slice().reverse().map(function (p, i) {
                   return h('li', { key: i, style: { display: 'block', padding: '3px 0' } },
                     h('span', { className: 't' }, fmtTime(p.at)),
@@ -2163,7 +2191,7 @@ window.__ModuleLoader__.load({
             : null,
           h('div', { className: 'abp-divider' }),
           h('div', { className: 'abp-sec' },
-            h('div', { className: 'abp-secHead' }, '时间线（' + tl.length + ' 条）'),
+            secBlock('时间线（' + tl.length + ' 条）'),
             tl.length
               ? h('ul', { className: 'abp-tl' }, tl.map(function (e) {
                   return h('li', { key: e.key },
@@ -2246,8 +2274,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'abp-dim', style: { fontSize: 'var(--fs2)', padding: '0 var(--s3) var(--s3)', lineHeight: 1.5 } }, '席位与编制是本机事实，与你在看哪一卷无关'),
         h('div', { className: 'abp-pane' },
           h('div', { className: 'abp-sec' },
-            h('div', { className: 'abp-secHead' },
-              h('span', { className: hh.ok ? 'abp-green' : 'abp-red' }, hh.ok ? '✓ 健康' : '✗ 有告警'),
+            secBlock(h('span', { className: hh.ok ? 'abp-green' : 'abp-red' }, hh.ok ? '✓ 健康' : '✗ 有告警'),
               hh.silent_red ? h('span', { className: 'abp-pill-silent' }, '静音中 ' + hh.silent_red + ' 项异常') : null),
             h('div', { className: 'abp-dim', style: { fontSize: 'var(--fs2)' } },
               'S2 红 ' + hh.red + '　绿 ' + hh.green + '　N/A ' + hh.na),
@@ -2256,7 +2283,7 @@ window.__ModuleLoader__.load({
           snap.assertions.map(function (a) { return h(AssertionRow, { key: a.id, a: a }) }),
           h('div', { className: 'abp-divider' }),
           // B 期（方案 §五 第 2 行）：章节号 §3.4 退到 title，正文只留读者的话
-          h('div', { className: 'abp-secHead', title: '§3.4 磁盘 vs 总线内存' }, '磁盘 vs 内存'),
+          h('div', { className: 'abp-secHead', title: '§3.4 磁盘 vs 总线内存' }, h('span', { className: 't' }, '磁盘 vs 内存')),
           h('div', { className: 'abp-kv' }, h('b', null, '行数'), h('span', null, d.disk_rows + ' / ' + d.mem_rows + '（丢 ' + d.dropped + '）')),
           h('div', { className: 'abp-kv' }, h('b', null, '身份'), h('span', null, d.agents_disk.length + ' / ' + d.agents_mem.length + (d.agents_lost.length ? '（丢 ' + d.agents_lost.length + '）' : ''))),
           d.foreign_not_in_roster.length
@@ -2265,7 +2292,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'abp-dim', style: { fontSize: 'var(--fs1)', marginTop: '4px', lineHeight: 1.45 } },
             '丢失＝总线重放去重（§3.4 缺陷），非该 IDE 未连接；本面板一律以磁盘为准。'),
           h('div', { className: 'abp-divider' }),
-          h('div', { className: 'abp-secHead' }, '数据健康'),
+          secBlock('数据健康'),
           h('div', { className: 'abp-kv' }, h('b', null, '分段'), h('span', null, snap.segments.length + ' 段 / ' + snap.task_count + ' 任务')),
           h('div', { className: 'abp-kv' }, h('b', null, '外置载荷'), h('span', null, snap.payload.resolved + ' 解析 / ' + snap.payload.missing + ' 缺失')),
           snap.skipped_lines ? h('div', { className: 'abp-kv' }, h('b', null, '坏行'), h('span', { className: 'abp-red' }, String(snap.skipped_lines))) : null,
@@ -2881,6 +2908,9 @@ window.__ModuleLoader__.load({
       // 本轮改分组时我一度把「组三」插进了「组二」内部，`node --check` 照样通过。
       // 只有把组件真渲染一遍、数 groupHead 的层级顺序，才能发现这种错位。
       __ViewCourt: ViewCourt,
+      // t-0519（断言行 .s 直挂修正）：右栏也导出供结构断言——间距类缺陷必须看
+      // **真渲染树的 flex 直接子项数**，不能对着 CSS 推演（t-0514/t-0519 两轮同栽）。
+      __RightColumn: RightColumn,
       // D 期：导出其余视图，供出「八视图同一案卷语法」的渲染图与守门用例复用。
       // 与 __ViewCourt 同理——这些是**组件真输出**，不是手搭的示意。
       __ViewTree: ViewTree,

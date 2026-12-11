@@ -244,6 +244,11 @@ window.__ModuleLoader__.load({
         'border-radius:4px 4px 0 0;cursor:pointer;font-size:var(--fs2);font-family:inherit}' +
       '.abp-tab:hover{color:var(--ink1);background:var(--card)}' +
       '.abp-tab.on{color:var(--ink1);background:var(--card);box-shadow:inset 0 -2px 0 var(--ink2)}' +
+      // U6（12-11 UI 批）：战时休眠 tab——灰＋虚线底边＋禁用光标，视觉上是「在册但不可用」，
+      // 与「压根没有这个视图」区分开。用 rule-2 墨阶压暗（§8.3 禁 opacity），不占朱与语义色。
+      '.abp-tab.off{color:var(--rule-2);cursor:not-allowed;' +
+        'box-shadow:inset 0 -1px 0 var(--rule-2)}' +
+      '.abp-tab.off:hover{color:var(--rule-2);background:none}' +
       // 乙7（行距呼吸）：「当值」组内四层嵌套全靠字号分层、行与行挤。
       // 条目行上下留白提到 s2（8px），行间节奏由「留白+字号」双承载。
       '.abp-row{display:flex;gap:7px;align-items:baseline;padding:var(--s1) var(--s1);border-radius:4px;cursor:pointer;' +
@@ -505,6 +510,26 @@ window.__ModuleLoader__.load({
       var s = Math.round(ms / 1000)
       if (Math.abs(s) < 90) return s + 's'
       return Math.round(s / 60) + 'min'
+    }
+
+    /** 本地时刻 HH:MM:SS（U7 刷新旁注用；入参是 ms 时间戳，非 ISO 串）。 */
+    function fmtClock(ms) {
+      if (typeof ms !== 'number' || !isFinite(ms)) return '-'
+      var d = new Date(ms)
+      function p2(n) { return (n < 10 ? '0' : '') + n }
+      return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds())
+    }
+
+    /**
+     * U7（t-0509 P2）：本轮是否该更新「最后刷新」时刻。
+     *
+     * 抽成纯函数是为了能**真测两臂**——否则这条判据只能靠源码字面钉住实现行，
+     * 任何正确修法（改局部标志/ref/闭包捕获）都会把用例打红，反而阻碍修复。
+     * 语义：本轮只要有一路取数失败（roundFailed），就不写时刻——
+     * 界面此时仍显示上一轮的好数据，写时刻会让用户误判新鲜度。
+     */
+    function shouldStampSync(roundFailed) {
+      return roundFailed !== true
     }
 
     /**
@@ -1146,12 +1171,16 @@ window.__ModuleLoader__.load({
           var notes = todo.filter(function (t) { return t.sev === 'note' })
           if (!todo.length) return null
           return h('div', { className: 'abp-group abp-todo' },
+            // U11（12-11 UI 批）：红区为空时**不渲染需处置组头**（不摆空壳，旧语义保留——
+            // 「全注记时不出需处置组头」是既有验收锚），改在注记组头上点明「无待办」，
+            // 这样读者知道「没有需处置项」是结论而非漏渲染。
             red.length ? group('需处置', red.length + ' 项') : null,
             red.map(function (t) {
               return todoItem(t, false)
             }),
             notes.length ? h('div', { className: 'abp-secHead', style: { marginTop: red.length ? '8px' : '0' } },
-              '注记', h('span', { className: 'abp-dim', style: { fontWeight: 400, marginLeft: '6px' } }, notes.length + ' 项·账面事实，无需处置')) : null,
+              '注记', h('span', { className: 'abp-dim', style: { fontWeight: 400, marginLeft: '6px' } },
+                notes.length + ' 项·账面事实' + (red.length ? '，无需处置' : '（当前无待办）'))) : null,
             notes.map(function (t) {
               return todoItem(t, true)
             }))
@@ -1781,6 +1810,10 @@ window.__ModuleLoader__.load({
         return h('div', { key: x.task_id + ':' + i, className: 'abp-inj' },
           h('span', { className: 'abp-mono', style: { color: 'var(--ink1)' } }, x.task_id),
           h('span', { className: 'abp-badge' }, 'seq ' + (x.seq === null ? '—' : x.seq)),
+          // U12（12-11 UI 批）：已投/待补两态要能一眼分开——原先「最近投递」与「待补投」
+          // 是两段纯文本，同一单在两段之间流转时看不出区别。这里把「已投」显式标灰，
+          // 待补投侧标朱（见下方 pending 段），读者不必比对两段文本。
+          h('span', { className: 'abp-dim', style: { fontSize: 'var(--fs2)' }, title: '已投达会话（注入成功）' }, '已投'),
           h('span', { className: 'abp-dim', style: { fontSize: 'var(--fs1)' } }, fmtAgo(x.at)))
       }
 
@@ -1861,7 +1894,9 @@ window.__ModuleLoader__.load({
           h('div', { className: 'abp-secHead' }, '待补投'),
           h('div', { className: 'abp-kv' }, h('b', null, '队列'),
             pend.count > 0
-              ? h('span', { className: 'abp-pill-silent' }, pend.count + ' 条（会话忙时压着）')
+              // 待补投是**设计内**状态（会话忙时压着，每 tick 重试），不是需处置——故用静音 pill
+              // 不用朱（朱只留给真需动手的项，§3.1 朱的纪律）。
+              ? h('span', { className: 'abp-pill-silent', title: '尚未投达：会话忙时压着，桥每 tick 重试' }, '待补 ' + pend.count + ' 条')
               : h('span', { className: 'abp-dim' }, '空')),
           pend.task_ids.length
             ? h('div', { className: 'abp-mono abp-dim', style: { fontSize: 'var(--fs1)', marginTop: '3px', wordBreak: 'break-all' } },
@@ -2103,16 +2138,19 @@ window.__ModuleLoader__.load({
         }
       }
       return h('div', { className: 'abp-col abp-mid' },
-        h('div', { className: 'abp-tabs' }, TABS.filter(function (t) {
-          // B4/P5：战时视图默认隐藏（章程 §37 自动休眠，当前编制下永远无数据）
-          return shouldShowTab(t, props.wartimeEnabled === true || wartimeEnabledOf(props.court))
-        }).map(function (t) {
+        h('div', { className: 'abp-tabs' }, TABS.map(function (t) {
+          // U6（12-11 UI 批）：战时视图不再「凭空消失」——原先 shouldShowTab 把它们整条滤掉，
+          // 读者只看到 6 个 tab，不知道「V3/V4 去哪了」。改为常驻渲染但禁用（灰）＋title 说明
+          // 休眠原因，既保留「当前无数据别点」的引导，又让编制事实可见（章程 §37 自动休眠）。
+          var on = t.wartime !== true || (props.wartimeEnabled === true || wartimeEnabledOf(props.court))
           return h('button', {
             key: t.id,
             type: 'button',
-            className: cls('abp-tab', tab === t.id && 'on'),
-            onClick: function () { props.onTab(t.id) },
-          }, t.id + ' ' + t.label)
+            className: cls('abp-tab', tab === t.id && 'on', !on && 'off'),
+            disabled: !on,
+            title: on ? undefined : '战时视图：章程 §37 自动休眠（触发＝≥3 跨源会话实际在场，现役常驻跨源仅 2）——编制扩编后自动启用，代码与视图都在，不删',
+            onClick: function () { if (on) props.onTab(t.id) },
+          }, t.id + ' ' + t.label + (on ? '' : ' · 休眠'))
         })),
         h('div', { className: 'abp-pane' }, body),
       )
@@ -2187,6 +2225,10 @@ window.__ModuleLoader__.load({
       // refreshing 只用于按钮态（一次请求往返期间禁用，防连点堆请求）。
       var s14 = React.useState(0)     // refreshTick
       var s15 = React.useState(false) // refreshing
+      // U7（12-11 UI 批）：最后一次**成功**拉取落地的时刻——刷新按钮旁注「最后刷新 HH:MM:SS」。
+      // 为什么不在按钮上直接写时间：按钮是动作位，时间是可核对的事实位；分开渲染才不会被
+      // 误读成「上次点击」而非「上次真正拿到数据」。失败轮不更新（成功才代表数据新鲜）。
+      var s16 = React.useState(null)  // lastSyncAt (ms)
       var wsList = s0[0], setWsList = s0[1]
       var activeKey = s1[0], setActiveKey = s1[1]
       var err = s3[0], setErr = s3[1]
@@ -2200,6 +2242,7 @@ window.__ModuleLoader__.load({
       var hiddenPools = s13[0], setHiddenPools = s13[1]
       var refreshTick = s14[0], setRefreshTick = s14[1]
       var refreshing = s15[0], setRefreshing = s15[1]
+      var lastSyncAt = s16[0], setLastSyncAt = s16[1]
       /** 池折叠切换：在收起清单里增删该 workspace_key（不可变更新，保 memo 引用比较有效） */
       var onTogglePool = React.useCallback(function (wsKey) {
         setHiddenPools(function (prev) {
@@ -2277,6 +2320,15 @@ window.__ModuleLoader__.load({
          * 于是不会出现「304 但本地无数据」导致的空白面板。
          */
         var got = { workspaces: false, health: false, court: false, bridge: false, snap: "" }
+        // U7（t-0509 P1 修）：本轮失败标志——**必须用局部变量，不能读 err state**。
+        // err 是 state，而本 effect 依赖只有 [activeKey, refreshTick]，闭包里读到的是
+        // effect 创建时的旧 err：失败轮会照写「最后刷新」（承诺失效），切 ws 后若闭包里
+        // 恰好是旧的非空 err 则可能**永久不写**（时间戳停在切换前，误导更甚）。
+        // ⚠ 已知时序窗口（t-0510 P2-②，挂账中）：判定点固定在 snapshot 落定那一刻，
+        //   晚于它落地的失败不计入本轮；且无 fetch 超时，某路 >2s 可跨轮污染。
+        //   正解＝Promise.allSettled 后统一判定＋先定「部分失败」语义。
+        //   详见 docs/挂账盘点-20261208.md §十一之二——动本区前先读那节。
+        var roundFailed = false
 
         function step() {
           if (cancelled) return
@@ -2288,6 +2340,7 @@ window.__ModuleLoader__.load({
 
           // 本轮是否发生真实变化（用廉价指纹比对）
           var fpBefore = dataFingerprint()
+          roundFailed = false
 
           getJsonIfChanged(API + '/workspaces',
             function (b) {
@@ -2300,7 +2353,7 @@ window.__ModuleLoader__.load({
                 if (b.workspaces.length) setActiveKey(b.workspaces[0].key)
               }
             },
-            function (e) { if (!cancelled) setErr(String(e && e.message ? e.message : e)) },
+            function (e) { if (!cancelled) { roundFailed = true; setErr(String(e && e.message ? e.message : e)) } },
             got.workspaces)
 
           getJsonIfChanged(API + '/health',
@@ -2324,7 +2377,7 @@ window.__ModuleLoader__.load({
           if (activeKey) {
             snapP = getJsonIfChanged(API + '/snapshot?ws=' + encodeURIComponent(activeKey),
               function (b) { if (!cancelled) { got.snap = activeKey; setSnap(b); setLoading(false) } },
-              function (e) { if (!cancelled) { setErr(String(e && e.message ? e.message : e)); setLoading(false) } },
+              function (e) { if (!cancelled) { roundFailed = true; setErr(String(e && e.message ? e.message : e)); setLoading(false) } },
               // 切工作区时 got.snap 是别的 ws → 视为无数据 → 全量拉新的那份
               got.snap === activeKey)
           } else {
@@ -2338,6 +2391,9 @@ window.__ModuleLoader__.load({
             // 手动刷新按钮复位（t-0119）：本轮拉取已落地（含失败路径——onError 也走到这里），
             // 故无论成败都解锁，避免一次失败把按钮永久按死。
             setRefreshing(false)
+            // U7：只有本轮真的拿到过数据才更新「最后刷新」（roundFailed 是**本轮局部**标志，
+            // 不受陈旧闭包影响）。失败轮界面仍显示上一轮的好数据，写时刻会让用户误判新鲜度。
+            if (shouldStampSync(roundFailed)) setLastSyncAt(Date.now())
             var fpAfter = dataFingerprint()
             if (fpAfter === fpBefore) {
               idleStreak += 1
@@ -2442,6 +2498,14 @@ window.__ModuleLoader__.load({
             disabled: refreshing,
             onClick: onManualRefresh,
           }, refreshing ? '刷新中…' : '刷新'),
+          // U7（12-11 UI 批）：最后成功刷新时刻——「刷新了没生效」和「刷新了但数据没变」
+          // 是两件事，有这行时间戳才分得清。失败轮不写（见 lastSyncAt 注释）。
+          h('span', {
+            className: 'abp-dim abp-lastSync',
+            title: '上一次成功拿到数据的时刻（失败轮不更新——失败时界面仍是上一轮的好数据）',
+            // U7：含中文，按丁10/乙6 中文最小字号门用 fs2（fs1 11px 不得载 CJK）。
+            style: { fontSize: 'var(--fs2)', marginLeft: '2px', whiteSpace: 'nowrap' },
+          }, lastSyncAt === null ? '最后刷新 --:--:--' : '最后刷新 ' + fmtClock(lastSyncAt)),
           h(Chip, { tone: busTone, text: busText, title: hz ? '探活：总线 /healthz' : '端口取自锁文件；总线未运行' }),
           // 桥心跳 chip（M4）：桥未装就不显示，避免给不装桥的用户添噪音
           bridge && bridge.present
@@ -2717,6 +2781,9 @@ window.__ModuleLoader__.load({
       // E 期：明暗方案的纯函数判定，供守门用例覆盖「取不到快照时一律暗色」的退化路径。
       // 只导出判定不导出 applyScheme —— 后者会改 DOM，测试不该有副作用。
       __schemeOf: schemeOf,
+      // U7（t-0509 P2）：抽出的判据供行为断言直调两臂（不再用源码字面钉实现行）。
+      __shouldStampSync: shouldStampSync,
+      __fmtClock: fmtClock,
     }
     return module.exports
   },

@@ -1952,3 +1952,84 @@ test("U3 外来死行（从未出现）默认收进离场二级折叠，不与�
   assert.ok(json.includes("折叠 1 个"), "折叠条必须报展开可见数（不含已归离场的 never 行）");
   assert.ok(json.includes("另有 1 个从未出现已归离场"), "折叠条必须点明归离场数（t-0506 P2 口径）");
 });
+
+// ── U 批下批（12-11，U6/U7/U10/U11/U12）──────────────────────────────────────
+
+test("U7 刷新旁注：最后成功时刻——行为断言两臂（t-0509 P1/P2 修后形）", () => {
+  const { mod } = loadClient();
+  // ①判据两臂（行为，不钉实现行）：失败轮不写、成功轮写
+  assert.equal(mod.__shouldStampSync(false), true, "成功轮必须写时刻");
+  assert.equal(mod.__shouldStampSync(true), false, "失败轮不得写时刻（否则把旧数据伪装成新）");
+  // ②P1 回归锚：判据入参必须是**本轮局部标志**，不得读 err state（陈旧闭包）
+  const src = fs.readFileSync(CLIENT, "utf8");
+  assert.ok(src.includes("var roundFailed = false"), "必须有本轮局部失败标志");
+  // t-0510 P2-①（左相实弹）：置位锚必须查**几处**不是「至少一处」——原先 includes 只验存在，
+  // 单删 workspaces 或 snapshot 任一路置位仍 387 全绿，半个 P1 可无声复活。
+  const stamps = (src.match(/roundFailed = true/g) || []).length;
+  assert.equal(stamps, 2, "两路取数失败回调都必须置位（workspaces＋snapshot；少一路＝该路失败静默不写时刻）");
+  // 两处必须**分别**落在各自回调里（用定位串断言，防两处置位都挤在同一回调内凑数）
+  assert.ok(
+    /roundFailed = true; setErr\(String\(e && e\.message \? e\.message : e\)\) \} \},\n\s*got\.workspaces\)/.test(src),
+    "workspaces 失败回调必须置位",
+  );
+  assert.ok(
+    /roundFailed = true; setErr\(String\(e && e\.message \? e\.message : e\)\); setLoading\(false\)/.test(src),
+    "snapshot 失败回调必须置位",
+  );
+  assert.ok(src.includes("shouldStampSync(roundFailed)"), "写时刻必须由本轮标志裁决");
+  assert.ok(!/if \(!err\) setLastSyncAt/.test(src), "不得再读 err state（effect 依赖不含 err＝陈旧闭包）");
+  // ③展示面
+  assert.equal(mod.__fmtClock(0) !== "-", true, "fmtClock 必须可用");
+  assert.ok(/^\d{2}:\d{2}:\d{2}$/.test(mod.__fmtClock(Date.now())), "时刻必须是 HH:MM:SS");
+  assert.ok(src.includes("最后刷新 --:--:--"), "未刷新过必须有显式占位");
+  assert.ok(src.includes("abp-lastSync"), "旁注必须有独立类名");
+});
+
+test("U11 全注记时注记组头点明「当前无待办」，且不摆空的需处置组头", () => {
+  const { mod } = loadClient();
+  const snap = mkSnap();
+  snap.pollution = {
+    ghost_count: 99, ghost_recent: 0, ghost_stale: 99,
+    ghost_agents: ["g1"], dup_event_ids: 5, total: 2523,
+  };
+  snap.diff = { dropped: 7, disk_rows: 2524, mem_rows: 2517, agents_disk: [], agents_mem: [], agents_lost: [], foreign_not_in_roster: [] };
+  const court = { ...mkCourt(), duty: { source: "p2", p1: { entries: [] }, p2: { entries: [] } }, pools: [] };
+  const tree = JSON.stringify(mod.__ViewCourt({
+    court, snap,
+    showForeign: false, onToggleForeign: () => {},
+    showDormant: false, onToggleDormant: () => {},
+    onSelect: () => {},
+  }));
+  assert.ok(tree.includes("当前无待办"), "注记组头必须点明「当前无待办」（零项是结论不是漏渲染）");
+  assert.ok(!tree.includes('"需处置"'), "红区为空时不得渲染空的需处置组头（旧锚语义保留）");
+});
+
+test("U10 席位表窄屏：min-width 撑开＋单元格不折行（宁可横滚不许压扁，防列拆字）", () => {
+  // U10 结论：该条**已在既往实现中治过**（窄屏媒体查询内 min-width:640px＋nowrap，
+  // 依赖 .abp-pane 的 overflow:auto 横滚）。本锚钉住现状防回退，不新增样式。
+  const src = fs.readFileSync(CLIENT, "utf8");
+  assert.ok(/\.abp-court\{min-width:640px\}/.test(src), "席位表须有 min-width 撑开（否则 7 列在窄屏挤成逐字竖排）");
+  assert.ok(/\.abp-court th,\.abp-court td\{white-space:nowrap\}/.test(src), "单元格不得折行（横滚已处理宽度）");
+  assert.ok(/\.abp-pane\{[^}]*overflow:auto/.test(src), "滚动容器必须在（min-width 撑开后才有滚动的落点）");
+});
+
+test("U6 战时休眠 tab：常驻渲染但禁用＋带说明（不再凭空消失）", () => {
+  const src = fs.readFileSync(CLIENT, "utf8");
+  // 语义锚：TABS.map（不再 filter）＋disabled: !on ＋『· 休眠』尾标 ＋ .abp-tab.off 样式
+  assert.ok(src.includes("TABS.map(function (t) {"), "战时 tab 不得被 filter 掉（读者要能看到「在册但休眠」）");
+  assert.ok(src.includes("disabled: !on"), "休眠 tab 必须 disabled（不可点但可见）");
+  assert.ok(src.includes("' · 休眠'"), "休眠 tab 尾标必须写明状态");
+  assert.ok(/\.abp-tab\.off\{[^}]*cursor:not-allowed/.test(src), "休眠 tab 必须有禁用光标样式");
+  assert.ok(src.includes("章程 §37 自动休眠"), "title 必须说明休眠依据（触发条件可查）");
+  // §8.3：禁用态不得靠 opacity 表达
+  assert.ok(!/\.abp-tab\.off\{[^}]*opacity/.test(src), "§8.3：不得用 opacity 表达禁用态");
+});
+
+test("U12 V8 最近投递标「已投」、待补投标「待补」（两段状态一眼可分）", () => {
+  const src = fs.readFileSync(CLIENT, "utf8");
+  assert.ok(src.includes("'已投'"), "最近投递行必须显式标「已投」");
+  assert.ok(src.includes("'待补 ' + pend.count + ' 条'"), "待补投必须显式标「待补 N 条」");
+  // 朱的纪律：待补投是设计内状态，不得用朱（abp-pill-red）
+  const pendBlock = src.slice(src.indexOf("pend.count > 0"), src.indexOf("pend.count > 0") + 400);
+  assert.ok(!pendBlock.includes("abp-pill-red"), "待补投是设计内状态，不得占用朱色（§3.1 朱的纪律）");
+});

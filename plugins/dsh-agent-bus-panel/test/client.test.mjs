@@ -2217,6 +2217,22 @@ test("t-0519 断言行 .s 直挂：静音 RED 行的 pill 必须是 .s 直接子
   assert.equal(sKids[2].props.className, "abp-pill-red", ".s 第 3 个直接子项必须是「观察中」pill");
 });
 
+// t-0520 P2-1（左相）：`.s` 的 gap 数值此前无锚——变异 6→4 全绿（纯数值漂移无人咬）。
+// 补「父子同值」关系锚：**不锁死具体数值**，只断言子层与父层同值。父层 gap 是这些子项
+// 归结构前的原间距（t-0514 P1-② 实锚）；子层比父层小＝副标题内部视觉收紧，正是上轮栽的坑。
+test("t-0520 P2-1：.s 的 gap 必须与 .abp-secHead 父层同值（防数值漂移，不锁死设计）", () => {
+  const src = fs.readFileSync(CLIENT, "utf8");
+  const parent = /\.abp-secHead\{([^}]*)\}/.exec(src);
+  assert.ok(parent, "缺 .abp-secHead 规则");
+  const pm = /(?:^|;)gap:(\d+)px/.exec(parent[1]);
+  assert.ok(pm, ".abp-secHead 必须有 gap（块头子项间距）");
+  const child = /\.abp-secHead \.s\{([^}]*)\}/.exec(src);
+  assert.ok(child, "缺 .abp-secHead .s 规则");
+  const cm = /(?:^|;)gap:(\d+)px/.exec(child[1]);
+  assert.ok(cm, ".abp-secHead .s 必须有 gap");
+  assert.equal(cm[1], pm[1], "父子 gap 必须同值（子层小于父层＝副标题内部间距被收紧）：父 " + pm[1] + "px / 子 " + cm[1] + "px");
+});
+
 // t-0514 P2-③（左相）：行尾污染此前只靠 U5/U7 两条「恰好 CR 敏感」的正则撞红＝运气。
 // 补一条专用守卫，让 CRLF 污染必然被抓（不依赖任何别的锚的写法）。
 test("行尾守卫：client.js 必须全 LF（防编辑器/脚本把整文件转 CRLF）", () => {

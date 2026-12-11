@@ -60,7 +60,10 @@ function loadClient() {
     useMemo: function (fn) {
       return fn();
     },
-    memo: function (c) {
+    // U2 P1 回归锚（t-0506）：记录比较器供守门用例直调真函数。
+    // 返回值仍是原组件（桩渲染本就不模拟 bailout），不影响既有用例语义。
+    memo: function (c, compare) {
+      if (typeof compare === "function") c.__memoCompare = compare;
       return c;
     },
     Fragment: "Fragment",
@@ -632,10 +635,10 @@ test("信息密度：从未出现的未封身份必须折叠，不得占满表�
   // 实测 9 行里 5 行是 presence=never 的永久死行（56%）
   // ⚠ 判据是「未封(role_id==='unassigned') 且 从未出现」——**不是** in_roster：
   // 未封身份也在 principals 名册里，in_roster 对它们照样 true（第一版判据踩过，5 行一行没折）。
-  assert.ok(
-    /rr\.presence === 'never' && rr\.role_id === 'unassigned'/.test(src),
-    "必须把「未封且从未出现」分出 dormant（不能用 in_roster，未封身份也在名册里）",
-  );
+  // 12-11 U3 扩展：判据加上「外来组(foreign)＋never」一臂（带推断官职的死外来代也收进来），
+  // 断言随之改为「两臂都在」——旧判据字面已被扩展取代，但 unassigned 臂不得被删。
+  assert.ok(/rr\.presence === 'never' && \(rr\.role_id === 'unassigned' \|\| rr\.group === 'foreign'\)/.test(src),
+    "dormant 判据必须同时含 unassigned 与 foreign 两臂（U3 扩展后仍未用 in_roster）");
   assert.ok(/dormant\.length/.test(src), "dormant 必须单独渲染成可展开一行");
   assert.ok(src.includes("个从未出现"), "折叠行文案必须说明原因");
 });
@@ -1782,4 +1785,170 @@ test("P2-1b 分级渲染：ghost_recent>0 ⇒ 朱区恰一条污染卡且带「2
   );
   assert.equal((tree.match(/abp-todoBar/g) || []).length, 1, "朱区恰一条（污染卡；dropped 仍注记）");
   assert.ok(tree.includes("24h 内 2"), "近窗读数必须进文案");
+});
+
+// ── U 批（12-11 UI 批，左相检单 §五 U1/U2/U3）──────────────────────────────
+
+test("U1 需处置条目：必须带 onClick 展开通道（title hover 不再是唯一入口）", () => {
+  const { mod } = loadClient();
+  const snap = mkSnap();
+  snap.pollution = { ghost_count: 5, ghost_recent: 2, ghost_stale: 3, ghost_agents: ["gx"], dup_event_ids: 0, total: 10 };
+  const court = { ...mkCourt(), duty: { source: "p2", p1: { entries: [] }, p2: { entries: [] } }, pools: [] };
+  const tree = mod.__ViewCourt({
+    court,
+    snap,
+    showForeign: false,
+    onToggleForeign: () => {},
+    showDormant: false,
+    onToggleDormant: () => {},
+    onSelect: () => {},
+  });
+  const rows = [];
+  (function walk(n) {
+    if (!n || typeof n !== "object") return;
+    if (Array.isArray(n)) return n.forEach(walk);
+    if (n.props && n.props.className === "abp-todoRow") rows.push(n);
+    walk(n.props && n.props.children);
+  })(tree);
+  assert.ok(rows.length >= 1, "必须渲染出需处置行");
+  for (const r of rows) {
+    assert.equal(typeof r.props.onClick, "function", "行必须可点击（触屏没有 hover）");
+    assert.ok(typeof r.props.title === "string" && r.props.title.length > 0, "title 作桌面兜底保留");
+  }
+  const src = fs.readFileSync(CLIENT, "utf8");
+  assert.ok(src.includes("setExpandedTodoKey"), "展开态 state 必须存在");
+  assert.ok(src.includes(".abp-todoTip"), "展开正文样式必须存在");
+});
+
+test("U2 起居注受控过滤：外部 query 立即生效＋FilterBox 受控（污染卡身份跳转的落点判据）", () => {
+  const { mod } = loadClient();
+  const snap = mkSnap();
+  snap.chronicle = [
+    { key: "e1", ts: "2026-12-11T00:00:00Z", kind: "task.created", task_id: "t-1", agent_id: "gx" },
+    { key: "e2", ts: "2026-12-11T00:00:01Z", kind: "task.created", task_id: "t-2", agent_id: "other" },
+  ];
+  const calls = [];
+  const tree = mod.__ViewChronicle({
+    snap,
+    selected: null,
+    onSelect: () => {},
+    courtIndex: {},
+    query: "gx",
+    onQueryChange: (v) => calls.push(v),
+  });
+  const json = JSON.stringify(tree);
+  assert.ok(json.includes("已过滤"), "受控 query 必须处于生效态");
+  assert.ok(json.includes("1 / 2 条"), "过滤后计数必须是 1 / 2");
+  const boxes = [];
+  (function walk(n) {
+    if (!n || typeof n !== "object") return;
+    if (Array.isArray(n)) return n.forEach(walk);
+    if (n.props && typeof n.props.placeholder === "string" && n.props.placeholder.indexOf("过滤事件") >= 0) boxes.push(n);
+    walk(n.props && n.props.children);
+  })(tree);
+  assert.equal(boxes.length, 1, "过滤框必须在场");
+  assert.equal(boxes[0].props.value, "gx", "过滤框值必须来自受控 prop");
+  boxes[0].props.onChange("zz");
+  assert.deepEqual(calls, ["zz"], "onChange 必须委托外部回调（不落本地 state）");
+});
+
+test("U2 wiring：污染卡 ghosts 全量随行＋身份点击接 onFilterChronicle→V6", () => {
+  const src = fs.readFileSync(CLIENT, "utf8");
+  assert.ok(src.includes("ghosts: (pr.ghost_agents || []).slice()"), "buildTodo 必须随行全量身份（不再截 8）");
+  assert.ok(src.includes("typeof props.onFilterChronicle === 'function'"), "身份 chip 必须走外部回调");
+  assert.ok(src.includes("props.onTab('V6')"), "点击必须跳到 V6 起居注");
+});
+
+test("U2 P1 回归锚：memoView 比较器必须纳入 query/onQueryChange（V6 过滤框不被冻结）", () => {
+  const { mod } = loadClient();
+  const cmp = mod.__ViewChronicle.__memoCompare;
+  assert.equal(typeof cmp, "function", "memoView 必须把比较器交给 React.memo（桩已捕获）");
+  const setQ = () => {};
+  const base = {
+    snap: mkSnap(),
+    selected: null,
+    courtIndex: {},
+    query: "",
+    onQueryChange: setQ,
+  };
+  assert.equal(cmp(base, { ...base }), true, "同快照＋同词必须判相等（memo 收益保留）");
+  assert.equal(cmp(base, { ...base, query: "g" }), false, "query 变化必须重渲染，否则 V6 输入在安静时段冻结");
+  assert.equal(cmp(base, { ...base, onQueryChange: () => {} }), false, "处理器身份变化也必须重渲染（防将来内联闭包漏判）");
+});
+
+test("V8 桥视图 memo 锚：bridge 变化必须重渲染（比较器不得被全 undefined 锁死）", () => {
+  const { mod } = loadClient();
+  const cmp = mod.__ViewBridge.__memoCompare;
+  assert.equal(typeof cmp, "function", "V8 必须走 memoView");
+  const same = { bridge: { seen_at: "T1" } };
+  assert.equal(cmp(same, { bridge: same.bridge }), true, "同引用 bridge 判相等");
+  assert.equal(cmp(same, { bridge: { seen_at: "T2" } }), false, "bridge 变化必须重渲染，否则 V8 挂载后永不刷新");
+});
+
+test("U3 外来死行（从未出现）默认收进离场二级折叠，不与在岗同表", () => {
+  const { mod } = loadClient();
+  const active = mkCourt().active[0]; // 真在册席位
+  // 关键夹具：带推断官职（role_id 非 unassigned）的外来身份——旧判据折不进去，U3 新判据才收
+  const foreignNever = {
+    role_id: "zhongshu",
+    role_title: "中书",
+    role_short: "书",
+    role_duty: "票拟",
+    name: "cursor-dead",
+    agent_id: "cx",
+    ide: "cursor",
+    in_roster: false,
+    matched_by: "name",
+    group: "foreign",
+    presence: "never",
+    holding: [],
+    action_count: 1,
+    last_seen_at: null,
+    last_words: null,
+  };
+  // t-0506 P2 夹具：同组另有一个「有动作」的外来身份——展开后可见，折叠条只应报它；
+  // 报全集（旧 foreign.length）会承诺 2 个而展开只见 1 个。
+  const foreignLive = {
+    role_id: "zhongshu",
+    role_title: "中书",
+    role_short: "书",
+    role_duty: "票拟",
+    name: "cline-live",
+    agent_id: "cl",
+    ide: "cline",
+    in_roster: false,
+    matched_by: "name",
+    group: "foreign",
+    presence: "online",
+    holding: [],
+    action_count: 3,
+    last_seen_at: "2026-12-11T00:00:00Z",
+    last_words: null,
+  };
+  const court = {
+    ...mkCourt(),
+    court: [active, foreignLive, foreignNever],
+    active: [active],
+    foreign: [foreignLive, foreignNever],
+    foreign_count: 2,
+    foreign_with_actions: 1,
+    duty: { source: "p2", p1: { entries: [] }, p2: { entries: [] } },
+    pools: [],
+  };
+  const tree = mod.__ViewCourt({
+    court,
+    snap: mkSnap(),
+    showForeign: true,
+    onToggleForeign: () => {},
+    showDormant: false,
+    onToggleDormant: () => {},
+    onSelect: () => {},
+  });
+  const json = JSON.stringify(tree);
+  assert.ok(json.includes("1 离场"), "外来 never 行必须计入离场数（二级折叠入口）");
+  assert.ok(json.includes("未封/外来身份"), "离场折叠标签须涵盖外来身份口径");
+  assert.ok(!json.includes("cursor-dead"), "默认收起时死行不得渲染（不与在岗同表）");
+  assert.ok(json.includes("cline-live"), "有动作的外来身份展开后必须可见");
+  assert.ok(json.includes("折叠 1 个"), "折叠条必须报展开可见数（不含已归离场的 never 行）");
+  assert.ok(json.includes("另有 1 个从未出现已归离场"), "折叠条必须点明归离场数（t-0506 P2 口径）");
 });

@@ -286,6 +286,14 @@ window.__ModuleLoader__.load({
         'background:var(--zhu);border-radius:50%}' +
       '.abp-todoText{min-width:0;overflow-wrap:anywhere}' +
       '.abp-todoText{min-width:0;overflow-wrap:anywhere}' +
+      // U1/U2（12-11 UI 批）：条目点击展开解释（hover 的 title 触屏读不到）＋
+      // 展开区身份 chips 可点跳起居注过滤。朱不加码：toggle 用墨阶、chip 用描边。
+      '.abp-todoToggle{flex:0 0 auto;margin-left:auto;color:var(--ink4);font-size:var(--fs1);user-select:none}' +
+      '.abp-todoTip{white-space:pre-wrap;font-size:var(--fs2);line-height:1.6;color:var(--ink3);' +
+        'margin:0 0 var(--s2) 16px;padding-left:var(--s2);border-left:2px solid var(--rule)}' +
+      '.abp-ghostIds{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 var(--s3) 16px}' +
+      '.abp-ghostId{font-family:var(--ff-mono);font-size:var(--fs1);color:var(--ink2);' +
+        'border:1px solid var(--rule-2);border-radius:2px;padding:0 4px;cursor:pointer;user-select:text}' +
       // ── 视图区段头（D 期）：V1/V2/V5/V6/V8 的顶层区段标题，与 V7 组头同语法 ──
       // 宋体 + 左竖线 + 右对齐副标题。这样八个视图读起来是同一份案卷的不同卷页。
       '.abp-viewHead{display:flex;align-items:baseline;gap:var(--s2);padding:0 0 6px;' +
@@ -598,6 +606,15 @@ window.__ModuleLoader__.load({
           && prev.showDormant === next.showDormant
           && prev.hiddenPools === next.hiddenPools
           && prev.courtIndex === next.courtIndex
+          // U2 受控过滤词经父层下发（t-0506 P1）：漏比 query 时，安静时段 snap 引用不变
+          //（useStable 判重）→ 比较器判「相等」→ React 跳过重渲染 → V6 过滤框输入被冻结，
+          // 须等下次 snap 变化才一次性补上。onQueryChange 一并比：将来若改内联闭包，只比
+          // query 会在「同词重复提交」时漏判。
+          && prev.query === next.query
+          && prev.onQueryChange === next.onQueryChange
+          // V8 只收 bridge 一个 prop（其余键对它是 undefined）：漏比 bridge ＝ 挂载后
+          // 数据永不刷新，切走再切回才能看到新桥况。
+          && prev.bridge === next.bridge
       })
     }
 
@@ -827,6 +844,12 @@ window.__ModuleLoader__.load({
 
     /** V7 值房牌位：政事堂五席都是谁 + 谁在干什么（未解析身份默认折叠）。 */
     function ViewCourtRaw(props) {
+      // U1（12-11 UI 批）：需处置/注记条目点击展开解释——title 属性只有 hover，触屏读不到。
+      // 展开态按 key 记一个；同刻只开一条（解释都是长文，全开会把区撑爆）。
+      // Hook 必须在早退之前（court 未到时也要按同序调用）。
+      var ex = React.useState(null)
+      var expandedTodoKey = ex[0]
+      var setExpandedTodoKey = ex[1]
       var court = props.court
       if (!court) return h('div', { className: 'abp-empty' }, '值房数据加载中…')
       var showForeign = props.showForeign
@@ -847,8 +870,23 @@ window.__ModuleLoader__.load({
       for (var ri = 0; ri < allRows.length; ri++) {
         var rr = allRows[ri]
         if (rr.archived === true) archivedRows.push(rr) // 左相 t-0126 R4：显式归档独立折叠——不混离场、绝不混外来代
-        else if (rr.presence === 'never' && rr.role_id === 'unassigned') dormant.push(rr)
+        // U3（12-11 UI 批，左相检单：44 外来身份里 15 个「从未出现」仅有一条 agent.joined，
+        // 与真章京同屏抢注意力）：判据从「未封(unassigned)＋never」扩到「外来组(foreign)＋never」——
+        // 外来身份即使带推断官职，只要全史只有 joined、无任何动作，就收进离场二级折叠（不删，可展开可追）。
+        // 有官职的在册席位维持原规则：即使久无动作也留前排（编制事实，不是噪音）。
+        else if (rr.presence === 'never' && (rr.role_id === 'unassigned' || rr.group === 'foreign')) dormant.push(rr)
         else rows.push(rr)
+      }
+      // t-0506 P2（左相）：折叠条报数与展开实际可见数同口径——U3 把 never 外来身份挪进离场
+      // 折叠后，foreign 全集不再等于「展开本组后看得见的数」；拆出可见数与归离场数分别报。
+      // 已归档的走独立折叠条（有独立计数），不混报。
+      var foreignVisible = 0
+      var foreignInDormant = 0
+      for (var fi = 0; fi < foreign.length; fi++) {
+        var fr = foreign[fi]
+        if (fr.archived === true) continue
+        if (fr.presence === 'never' && (fr.role_id === 'unassigned' || fr.group === 'foreign')) { foreignInDormant += 1; continue }
+        foreignVisible += 1
       }
 
       function presenceCell(c) {
@@ -986,6 +1024,9 @@ window.__ModuleLoader__.load({
                 + (pr.ghost_agents && pr.ghost_agents.length
                     ? '\n涉及身份 ' + pr.ghost_agents.length + ' 个：' + pr.ghost_agents.slice(0, 8).join('、') + ' 等'
                     : ''),
+              // U2（12-11 UI 批）：身份全量随行——展开区渲染为可点 chips（→ 起居注过滤），
+              // 不再受「截 8 个字面量」限制（U2 原痛点）。
+              ghosts: (pr.ghost_agents || []).slice(),
             })
           } else {
             out.push({
@@ -997,6 +1038,8 @@ window.__ModuleLoader__.load({
                 + (pr.ghost_agents && pr.ghost_agents.length
                     ? '\n涉及身份 ' + pr.ghost_agents.length + ' 个：' + pr.ghost_agents.slice(0, 8).join('、') + ' 等'
                     : ''),
+              // U2（12-11 UI 批）：身份全量随行（同 pollution 卡），展开区可点 chips。
+              ghosts: (pr.ghost_agents || []).slice(),
             })
           }
         }
@@ -1046,6 +1089,51 @@ window.__ModuleLoader__.load({
         return out
       }
 
+      /**
+       * U1/U2（12-11 UI 批）：「需处置」/「注记」单条渲染。
+       *   · 点击整行展开/收起解释（title 属性保留作桌面 hover 兜底，不再作唯一通道）；
+       *   · 展开区内 ghosts[]（污染身份）逐个渲染为 chips，点击跳 V6 起居注并按该身份过滤；
+       *   · toggle 标记用墨阶符号（▸/▾），不占朱——朱的稀缺性留给区级锚。
+       */
+      function todoItem(t, isNote) {
+        var open = expandedTodoKey === t.key
+        var toggle = function (ev) {
+          if (ev && ev.stopPropagation) ev.stopPropagation()
+          setExpandedTodoKey(open ? null : t.key)
+        }
+        var headStyle = isNote
+          ? { cursor: 'pointer', fontSize: 'var(--fs1)', lineHeight: 1.6 }
+          : { cursor: 'pointer' }
+        var head = h('div', {
+          key: t.key,
+          className: isNote ? 'abp-dim' : 'abp-todoRow',
+          title: t.tip,
+          style: headStyle,
+          onClick: toggle,
+        },
+          isNote ? null : h('span', { className: 'abp-todoBar' }),
+          h('span', { className: 'abp-todoText' }, (isNote ? '· ' : '') + t.title),
+          h('span', { className: 'abp-todoToggle' }, open ? '▾' : '▸'))
+        var body = []
+        if (open) {
+          body.push(h('div', { key: 'tip', className: 'abp-todoTip' }, t.tip))
+          if (t.ghosts && t.ghosts.length) {
+            body.push(h('div', { key: 'ghosts', className: 'abp-ghostIds' }, t.ghosts.map(function (g) {
+              return h('span', {
+                key: g,
+                className: 'abp-ghostId',
+                title: '点击：跳到起居注并按该身份过滤',
+                onClick: function (ev) {
+                  if (ev && ev.stopPropagation) ev.stopPropagation()
+                  if (typeof props.onFilterChronicle === 'function') props.onFilterChronicle(g)
+                },
+              }, g)
+            })))
+          }
+        }
+        return h('div', { key: t.key }, head, body)
+      }
+
       return h('div', null,
         // ══ 组一：需处置（C 期核心，方案 §4.2④）══════════════════════════════
         // 全屏**唯一**有朱色的地方。其余地方一律不红——六处告警散点收拢到这里。
@@ -1059,16 +1147,13 @@ window.__ModuleLoader__.load({
           if (!todo.length) return null
           return h('div', { className: 'abp-group abp-todo' },
             red.length ? group('需处置', red.length + ' 项') : null,
-            red.map(function (t, i) {
-              return h('div', { key: t.key, className: 'abp-todoRow', title: t.tip, style: { cursor: 'help' } },
-                h('span', { className: 'abp-todoBar' }),
-                h('span', { className: 'abp-todoText' }, t.title))
+            red.map(function (t) {
+              return todoItem(t, false)
             }),
             notes.length ? h('div', { className: 'abp-secHead', style: { marginTop: red.length ? '8px' : '0' } },
               '注记', h('span', { className: 'abp-dim', style: { fontWeight: 400, marginLeft: '6px' } }, notes.length + ' 项·账面事实，无需处置')) : null,
-            notes.map(function (t, i) {
-              return h('div', { key: t.key, className: 'abp-dim', title: t.tip, style: { cursor: 'help', fontSize: 'var(--fs1)', lineHeight: 1.6 } },
-                '· ' + t.title)
+            notes.map(function (t) {
+              return todoItem(t, true)
             }))
         })(),
 
@@ -1225,7 +1310,7 @@ window.__ModuleLoader__.load({
           dormant.length
             ? h('div', { className: 'abp-fold', onClick: function () { props.onToggleDormant && props.onToggleDormant(!props.showDormant) } },
                 h('span', null, props.showDormant ? '▾' : '▸'),
-                h('span', null, dormant.length + ' 个从未出现（未封身份，不影响编制）'),
+                h('span', null, dormant.length + ' 个从未出现（未封/外来身份，不影响编制）'),
                 h('span', { className: 'abp-dim' }, props.showDormant ? '点击收起' : '点击展开'))
             : null,
           props.showDormant && dormant.length
@@ -1255,10 +1340,11 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'abp-dim', style: { fontSize: 'var(--fs2)', marginLeft: 'auto' } }, '已归档'))
               }))
             : null,
-          foreign.length
+          foreignVisible
             ? h('div', { className: 'abp-fold', onClick: function () { props.onToggleForeign(!showForeign) } },
                 h('span', null, showForeign ? '▾' : '▸'),
-                h('span', null, '折叠 ' + foreign.length + ' 个（退役章京 + 未解析身份／外来代；R-A7）'),
+                h('span', null, '折叠 ' + foreignVisible + ' 个（退役章京 + 未解析身份／外来代；R-A7）'
+                  + (foreignInDormant ? '；另有 ' + foreignInDormant + ' 个从未出现已归离场' : '')),
                 h('span', { className: 'abp-dim' }, showForeign ? '点击收起' : '点击展开'))
             : null,
         ),
@@ -1610,9 +1696,11 @@ window.__ModuleLoader__.load({
     function ViewChronicleRaw(props) {
       var rows = props.snap.chronicle
       // B4/P4：过滤（kind/agent/task_id）
+      // U2（12-11 UI 批）：受控优先——污染卡身份点击跳转时由 MiddleColumn 下发 query；
+      // 独立挂载（测试/独立渲染）无 props.query 时回落本地 state（行为与旧版一致）。
       var qs = React.useState('')
-      var query = qs[0]
-      var setQuery = qs[1]
+      var query = props.query !== undefined ? props.query : qs[0]
+      var setQuery = typeof props.onQueryChange === 'function' ? props.onQueryChange : qs[1]
       if (!rows.length) return h('div', { className: 'abp-empty' }, '无事件')
       var filtered = rows.filter(function (e) {
         return hitQuery(query, [e.kind, e.agent_id, e.task_id])
@@ -1896,6 +1984,11 @@ window.__ModuleLoader__.load({
       var snap = props.snap
       var tab = props.tab
       var selected = props.selected
+      // U2（12-11 UI 批）：起居注过滤词提升到中栏——污染卡身份点击 → 预置词并跳 V6。
+      // 挂 MiddleColumn 而非 root：中栏跨 tab 常驻，来回切视图不丢词；且不动 root 的 Hook 序。
+      var cq = React.useState('')
+      var chronoQuery = cq[0]
+      var setChronoQuery = cq[1]
       // B3/P1：列表行只有精简字段；详情字段（intent 全文 / progress_log / owner_history…）
       // 由 /task 端点按需拉取。列表行仍保有 status/delegator/created_at 等，可先骨架显示。
       var listRow = null
@@ -1991,6 +2084,11 @@ window.__ModuleLoader__.load({
             hiddenPools: props.hiddenPools,
             onTogglePool: props.onTogglePool,
             onSelect: props.onSelect,
+            // U2（12-11 UI 批）：污染卡身份 → 起居注过滤（预置词＋跳 V6）
+            onFilterChronicle: function (agentId) {
+              setChronoQuery(agentId || '')
+              props.onTab('V6')
+            },
           }) : null
         } else if (tab === 'V8') {
           // V8 总线桥是**跨工作区**的（桥只绑一个会话，与哪个工作区在看无关）
@@ -1999,6 +2097,8 @@ window.__ModuleLoader__.load({
           body = ViewFn ? h(ViewFn, {
             snap: snap, selected: selected, onSelect: props.onSelect,
             courtIndex: props.courtIndex,
+            // U2（12-11 UI 批）：V6 起居注受控过滤词（其余视图忽略这两个 prop）。
+            query: chronoQuery, onQueryChange: setChronoQuery,
           }) : null
         }
       }

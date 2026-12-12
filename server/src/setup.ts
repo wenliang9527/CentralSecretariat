@@ -190,8 +190,16 @@ export function planSetup(opts: SetupOptions): SetupPlan {
       configText = mergeMimoJsonc(fs.existsSync(configPath) ? fs.readFileSync(configPath, "utf8") : "", agent);
       notes.push("MiMo 使用 JSONC 标记段合并，保留注释；结构无法识别时拒绝写入");
       break;
-    default:
-      throw new Error(UNSUPPORTED_IDES[opts.ide] ?? `不支持的 IDE：${opts.ide}`);
+    default: {
+      const supported = `支持的 IDE：${SUPPORTED_IDES.join("/")}`;
+      if (opts.ide === "vscode" || opts.ide === "copilot") {
+        throw new Error(
+          `VS Code（Copilot）未适配 setup：\n${supported}。\n` +
+            "可用通用 stdio 配置（command=node，args=[<launcher>,--agent,bus-vscode]）或 HTTP 直连，见 docs/IDE接入指南 §5。",
+        );
+      }
+      throw new Error(`${UNSUPPORTED_IDES[opts.ide] ?? `不支持的 IDE：${opts.ide}`}\n${supported}`);
+    }
   }
 
   if (mode === "json" && configPath) {
@@ -209,6 +217,7 @@ export function planSetup(opts: SetupOptions): SetupPlan {
   }
 
   if (configPath) notes.push(fs.existsSync(configPath) ? "配置文件已存在，将备份后合并" : "将新建配置文件");
+  notes.push("首次观测会在项目根创建 .agent-bus/ 台账目录（建议加入项目 .gitignore，勿提交）");
   notes.push("将刷新稳定 shim launcher 与 runtime 指针");
   const agentsPath = path.join(workspace, "AGENTS.md");
   const agentsText = opts.withAgents ? fs.readFileSync(agentsTemplate(opts.lang), "utf8") : undefined;
@@ -375,10 +384,12 @@ export async function runSetup(argv: string[]): Promise<void> {
   if (argv.includes("--help")) {
     if (lang === "en") {
       console.log("Usage: bus setup [--ide <ide>] [--workspace <absolute-path>] [--dry-run] [--yes] [--with-agents] [--lang en|zh]");
+      console.log(`Supported IDEs: ${SUPPORTED_IDES.join("/")}; minimax/step are not supported yet.`);
       console.log("Workspace defaults to the current directory. In an interactive terminal, omitting --ide opens a supported-IDE prompt.");
       console.log("Requires Node >=22.5. npx cache runs only allow --dry-run; install globally before writing real configuration.");
     } else {
       console.log("用法：bus setup [--ide <ide>] [--workspace <绝对路径>] [--dry-run] [--yes] [--with-agents] [--lang en|zh]");
+      console.log(`支持的 IDE：${SUPPORTED_IDES.join("/")}；minimax/step 暂不支持（理由见 docs/已知限制）。`);
       console.log("省略 --workspace 时默认当前目录；省略 --ide 时在交互终端中列出支持名单。");
       console.log("要求：Node >=22.5；npx 缓存态只许 --dry-run 预览，真写入请先 npm install -g @wenliang9527/agent-bus。");
     }
@@ -396,12 +407,25 @@ export async function runSetup(argv: string[]): Promise<void> {
       lang: { type: "string" },
     },
   });
-  let ide = values.ide;
+  const normalizeIde = (raw: string): string => {
+    // 大小写与常见别名归一（12-12 P2）：`--ide Cursor`/`claude` 不该判「不支持」。
+    const lower = raw.trim().toLowerCase();
+    const ALIASES: Record<string, string> = {
+      claude: "claude-code",
+      "claude code": "claude-code",
+      claude_code: "claude-code",
+      "kimi-code": "kimi",
+      "opencode-desktop": "opencode",
+    };
+    return ALIASES[lower] ?? lower;
+  };
+  let ide = values.ide !== undefined ? normalizeIde(values.ide) : undefined;
   let workspace = values.workspace;
   if (!ide) {
     if (!process.stdin.isTTY) throw new Error(lang === "en" ? `--ide is required in a non-interactive terminal. Supported: ${SUPPORTED_IDES.join("/")}` : `--ide 必填（非交互终端）。支持：${SUPPORTED_IDES.join("/")}`);
     ide = await promptLine(lang === "en" ? `IDE [${SUPPORTED_IDES.join("/")}]: ` : `IDE [${SUPPORTED_IDES.join("/")}]: `);
     if (!ide) throw new Error(lang === "en" ? "No IDE selected" : "未选择 IDE");
+    ide = normalizeIde(ide);
   }
   if (!workspace) {
     const cwd = process.cwd();

@@ -17,6 +17,11 @@ export function sha256File(file) {
 export function publicManifest(pkg) {
   const out = { ...pkg };
   delete out.private;
+  // 发布包剥离开发 scripts（12-12 P1）：test/lint/typecheck/prepack 等指向 ../tests、tsx，
+  // 装到用户机器上跑不通；npm 页面与包内 package.json 只剩运行时真实可用的东西。
+  delete out.scripts;
+  delete out.devDependencies;
+  delete out.overrides;
   return out;
 }
 

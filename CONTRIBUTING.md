@@ -18,7 +18,7 @@
 
 ## 开发者阅读地图（四问速查）
 
-1. **第一次改代码前跑什么**：`cd server && npm install` → `npm run typecheck` → 改后 `npm test`（server 套件；全矩阵在仓根跑 `node tools/test-all.mjs`，急验单文件见下节）。
+1. **第一次改代码前跑什么**：`cd server && npm install` → `npm run typecheck` → 改后 `npm test`（server 套件）。仓根脚本（`npm run lint`／`format:check`／`docs:check`／`node tools/test-all.mjs`）另需在**仓根**执行一次 `npm install`（根 devDependencies：eslint/prettier/typescript-eslint）；只装 server 时 `npm run lint` 会报 `eslint 不是内部或外部命令`。
 2. **一次 `bus_status` 请求经过哪些文件**：`server/src/shim.mjs`（stdio 壳＋自铸兜底）→ `http.ts`（HTTP/鉴权/bus.lock）→ `tools.ts`（schema 双载体）→ `bus.ts`（编排）→ `bus/ops-*.ts`（各工具实现）→ `store.ts`（台账/快照/seq）。
 3. **核心与宿主适配边界**：`server/src`＝总线核心；`packages/wake-core`＝唤醒候选纯函数层（桥/面板/hook 共用）；`plugins/*`＝宿主适配（桥/面板）；`tools/*`＝运维与测试（宿主形态 lib 在 `tools/lib/`）。
 4. **改哪必须跑哪**：写路径（`store.ts`/`bus.ts`）先读文件头铁律注释再跑全矩阵；池/当值/席位三域跑全矩阵（域间交叉断言，见「测试敏感区」）；唤醒链 → wake-core＋canary-wake＋ledger-stats；桥 → 桥套件；面板 → 面板套件＋bundle 哨兵。
@@ -113,6 +113,14 @@ server 即可全矩阵。
 
 **检单须逐条说明本节哪几条适用**（全表面清单纪律，2026-11-25 外审判读-T3Code 三③落地）：改了什么就要在本节与「同步」条里指出哪些条命中——「改了 A 没想到 B」是本仓最常见缺陷形态，漏指＝检单不完整。新增状态的检单另加一问：出口在哪、从哪看得见（只进不出是 bug）。
 
+## 提 PR 的流程
+
+1. 从 `main` 切分支（`git switch -c fix/<主题>`），一个提交只做一件事；提交语用中文，首行写「干了什么＋判据」。
+2. 提交前至少跑：`cd server && npm run typecheck`、`npm run docs:check`、`node tools/test-all.mjs --profile quick`（快验 ≤60 秒）；改 server 源码/写路径/池·当值·席位三域请跑全矩阵。
+3. 行为码改动按「§8.2 变异证红」证明测试真的在测（先红后绿），提交前 `git grep "MUT-"` 零残留。
+4. 推送分支开 PR：PR 模板会问「改了什么/怎么验证的/影响面」；CI 七 job 全绿才可合并。
+5. 提问与设计讨论走 GitHub Issues（本仓未开 Discussions）；安全问题**不要开公开 issue**，按 [SECURITY.md](SECURITY.md) 走私密通报。
+
 ## 提交规范
 
 - 单提交单主题；中文提交语（项目惯例），首行讲清「干了什么＋判据」。
@@ -125,7 +133,7 @@ server 即可全矩阵。
   ＋铁律」格式（store.ts/tools.ts 为基准样）。存量中段史注被变异锚/lessons 互引承重，不批量迁移。
 - 完成回报的 `result_ref` 只写主仓内已提交文件的路径；产物是提交的写提交号，不写工作树路径或目录（外审判读卷六②规约，2026-11-25）。只存事件流的回执在七天内落成主仓文件（`tools/recover-receipts.mjs` 可回捞）——外置载荷七日 GC 删时不留摘要（已知限制 #20）。
 
-## README 维护者口径
+## 维护者口径（新人可跳过本节）
 
 - 金丝雀 `--live` 的判据是送达证据；宰相层认领受项目本位闸限制属于设计内，不应标成假红或缺陷。
 - README 的「任务零丢失」不作承诺：2026-11-23 左相检勘记录三账共 8 单终态且从未被认领、另有 2 单在途，事件跨度 9.2 天；自造探针单已剔除。这是历史核验背景，不是当前保证。

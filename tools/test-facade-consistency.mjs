@@ -206,7 +206,10 @@ test("公开新人卷与两索引进入导出白名单", () => {
     "tools/README.md",
   ])
     assert.ok(exportSrc.includes(`"${f}"`), `公开新人卷未导出：${f}`);
-  assert.ok(read("docs/README.md").includes("快照随行入口"), "docs 索引缺快照随行段");
+  assert.ok(
+    read("docs/README.md").includes("新人入口"),
+    "docs 索引缺新人入口段（12-11 起「新人入口」即快照随行面；导出后内部行被裁掉）",
+  );
   assert.ok(read("tools/README.md").includes("快照随行入口"), "tools 索引缺快照随行段");
 });
 

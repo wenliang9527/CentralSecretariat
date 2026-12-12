@@ -83,6 +83,12 @@ export function codeFingerprints(
       } catch {
         /* 旧 dist 无烙值 */
       }
+      // 发布包只带 dist/（不含 src/）：烙值存在但 src 目录缺失时**绝不能**去读它——
+      // readdirSync 抛 ENOENT 会落外层 catch 返回 unknown，shim 的比对面永远失配
+      // （0.3.3 发布包「每个新会话首调必红」真因，2026-12-12 沙箱实锚）。
+      // 无 src 可算 → 作废旧烙值，回退 dist 产物集（与 shim 的 dist 兼容面同域）。
+      const srcDirExists = fs.existsSync(path.join(serverDir, "src"));
+      if (!srcDirExists) buildStampHash = null;
       srcDir = buildStampHash !== null ? path.join(serverDir, "src") : path.join(serverDir, "dist");
     } else {
       srcDir = path.join(serverDir, "src");

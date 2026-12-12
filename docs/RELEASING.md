@@ -83,7 +83,8 @@ gh release create vX.Y.Z \
 
 - `--target` 只吃**全哈希**，短 SHA 会 422；
 - tag 与 CHANGELOG 的 `[X.Y.Z]` 对齐；
-- Release notes 建议直接摘 CHANGELOG 该节。
+- Release notes 建议直接摘 CHANGELOG 该节；**首段先写「对使用者意味着什么」**（升级后能感知的变化），
+  内部任务号/批次代号可以留，但不要当主语——读者是外部用户。
 
 ## 8. npm 发布（推荐，与 Release 同版本）
 
@@ -111,6 +112,9 @@ curl -s -o /dev/null -w "%{http_code}\n" \
 ## 9. 发布后
 
 - `gh release view vX.Y.Z` 核对三资产与 target；
+- **核对镜像源同步**：`npm view @wenliang9527/agent-bus version --registry=https://registry.npmmirror.com/`
+  应等于新版本；滞后不影响官方源用户，但国内默认源用户会拿到旧版——滞后超过一天时可在
+  npmmirror 包页点「SYNC NOW」（这是第三方站点动作，维护者自行决定）；
 - 挂账卷/记忆补记本轮发布线；
 - 公开仓 About 的 description/topics 变更**不在**快照里，用 `gh repo edit` 直接设置。
 

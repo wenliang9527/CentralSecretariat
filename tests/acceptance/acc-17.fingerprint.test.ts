@@ -395,18 +395,49 @@ test("B1-k bundled 旧 dist 无烙值 ⇒ fallback 现算 dist 产物集（12-09
   }
 });
 
-test("B1-m shim 双面比对与文案分型在场＋build 烙值落盘在场（防未来被删）", () => {
+test("B1-n bundled＋烙值＋无 src（发布包形态）⇒ 回退 dist 面且不落 unknown（12-12 P0 真因锚）", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc17-distonly-"));
+  try {
+    // 发布包只带 dist/（无 src/）——旧实现在此 readdirSync 抛 ENOENT → 指纹落 unknown →
+    // shim 与上游永远失配（每个新会话首调必红）。本用例钉死回退 dist 面的行为。
+    fs.mkdirSync(path.join(tmp, "dist"), { recursive: true });
+    fs.mkdirSync(path.join(tmp, "bin"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "dist", "bus.mjs"), "console.log('bundle');\n", "utf8");
+    fs.writeFileSync(
+      path.join(tmp, "dist", "build-info.json"),
+      JSON.stringify({ src_hash: "77341bbaccf7", built_at: "2026-12-11T00:00:00Z" }),
+      "utf8",
+    );
+    const fp = codeFingerprints(tmp, true);
+    assert.notEqual(fp.src, "unknown", "发布包（无 src/）不得落 unknown——旧实现抛异常即此病");
+    const h = createHash("sha256");
+    h.update("bus.mjs\0", "utf8");
+    h.update(fs.readFileSync(path.join(tmp, "dist", "bus.mjs")));
+    h.update("\0", "utf8");
+    assert.equal(fp.src, h.digest("hex").slice(0, 12), "无 src 可算 → 回退 dist 产物集哈希（与 shim 的 dist 面同域）");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("B1-m shim 三面比对与文案分型在场＋build 烙值落盘在场（防未来被删）", () => {
   const shimText = fs.readFileSync(path.join(srcDir, "shim.mjs"), "utf8");
   assert.ok(
-    shimText.includes("upSrcHash === mine.src || (mine.dist !== null && upSrcHash === mine.dist)"),
-    "shim 必须双面比对（src 面＋dist 兼容面任一命中）",
+    shimText.includes("upSrcHash === mine.src") &&
+      shimText.includes("mine.dist !== null && upSrcHash === mine.dist") &&
+      shimText.includes("mine.stamp !== null && upSrcHash === mine.stamp"),
+    "shim 必须三面比对（src 面＋dist 兼容面＋bundled 烙值面任一命中）",
   );
   assert.ok(shimText.includes("总线代码指纹不一致"), "错配必须用分型前缀（不再挂「总线启动中/未运行」）");
   assert.ok(
     shimText.includes("npm --prefix"),
-    "错配文案必须给可执行 restart 命令（npm --prefix <serverDir> 形态）",
+    "源码态错配文案必须给可执行 restart 命令（npm --prefix <serverDir> 形态）",
   );
   assert.ok(shimText.includes("bus setup --ide"), "错配文案必须含 shim 陈旧自愈路径");
+  assert.ok(
+    shimText.includes("本机总线可能仍在运行旧版本"),
+    "发布态（bundled）文案必须给终端用户路径（bus restart），不带内部值守话术",
+  );
   const buildText = fs.readFileSync(path.join(serverDir, "scripts", "build.mjs"), "utf8");
   assert.ok(buildText.includes("build-info.json"), "build 必须落盘烙值（bundled 指纹域统一的前提）");
 });

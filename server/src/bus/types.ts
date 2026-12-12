@@ -178,8 +178,9 @@ export interface Runtime {
   opComplete(p: Principal, args: CompleteArgs, info?: ClientInfoSelfReport): TerminalResult;
   opFail(p: Principal, args: FailArgs, info?: ClientInfoSelfReport): TerminalResult;
   opCancel(p: Principal, args: CancelArgs, info?: ClientInfoSelfReport): CancelResult;
-  /** 列编制＋当值占用现状（只读；seats.json 读不到→「编制未知」不报错，三分判定） */
-  opSeats(p: Principal): SeatsResult;
+  /** 列编制＋当值占用现状（只读；seats.json 读不到→「编制未知」不报错，三分判定）。
+   *  传 workspace_root 只列该项目池；该区池未铸时列出五默认池席（首点即铸的预览，不落盘） */
+  opSeats(p: Principal, args?: SeatsArgs): SeatsResult;
   /** 在飞租约诊断视图（只读，查了才见——E2 EV-09 御批落地面 2026-11-25 三席堂议收敛） */
   opLeaseTable(p: Principal, args: LeaseTableArgs): LeaseTableResult;
   /** 认领当值（点卯/接印）；seats.json 可读且 V0–V10 过才可认席（失败返回具体 V 规则名） */
@@ -490,6 +491,12 @@ export interface LeaseTableArgs {
   task_id?: string;
   all_workspaces?: boolean;
   as_tag?: string;
+  client_cwd?: string;
+}
+
+/** bus_seats 入参（12-12 P1）：传 workspace_root 只列该项目池；池未铸时列出五默认池席（首点即铸）。 */
+export interface SeatsArgs {
+  workspace_root?: string;
   client_cwd?: string;
 }
 

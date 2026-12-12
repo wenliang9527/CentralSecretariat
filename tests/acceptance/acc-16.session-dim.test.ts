@@ -106,7 +106,10 @@ test("P2-a 双 schema 一致性：tools.ts 与 shim.mjs 工具名＋参数键集
   registerBusTools(fakeMcp as Parameters<typeof registerBusTools>[0], () => null as unknown as Runtime);
   // ② shim.mjs 侧：动态 import（其现在有 export 了——复审 §2.2 定案 A：export { schemas }）
   const shimUrl = pathToFileURL(path.join(repoRoot, "server", "src", "shim.mjs")).href;
-  const shimMod = (await import(shimUrl)) as { schemas: Record<string, { shape: Record<string, unknown> }> };
+  const shimMod = (await import(shimUrl)) as {
+    schemas: Record<string, { shape: Record<string, unknown> }>;
+    TOOL_DESCRIPTIONS: Record<string, string>;
+  };
   // export 生效硬断言（零 export＝断言不可执行，复审点名的病）
   assert.ok(Object.keys(shimMod).length > 0, "shim.mjs 必须有 export（schemas），否则一致性断言不可执行");
   // ③ 工具名集合完全相同
@@ -126,6 +129,16 @@ test("P2-a 双 schema 一致性：tools.ts 与 shim.mjs 工具名＋参数键集
     assert.ok("as_tag" in shimMod.schemas[name]!.shape, `shim.mjs ${name} 缺顶层 as_tag`);
   }
   assert.ok(!("as_tag" in captured.get("bus_checkin")!.inputSchema.shape), "bus_checkin 自身不收 as_tag（它就是会话工具）");
+  // ⑥ 工具描述非空（12-12 P1）：tools/list 零描述＝IDE/agent 选工具靠猜。
+  //    覆盖集合必须与工具名集合一致——新增工具漏描述在此红。
+  assert.deepStrictEqual(
+    Object.keys(shimMod.TOOL_DESCRIPTIONS).sort(),
+    tsNames,
+    `描述表与工具名集合漂移：shim 描述=${Object.keys(shimMod.TOOL_DESCRIPTIONS).sort().join(",")}`,
+  );
+  for (const [n, d] of Object.entries(shimMod.TOOL_DESCRIPTIONS)) {
+    assert.ok(typeof d === "string" && d.trim().length >= 8, `shim 工具 ${n} 描述为空/过短（tools/list 必须是可读描述）`);
+  }
 });
 
 // ══════════════════════════════════════════════════════════════════════════

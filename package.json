@@ -15,7 +15,7 @@
     "format:check": "node tools/lib/prettier-check.mjs",
     "test:coverage": "node tools/test-coverage.mjs"
   },
-  "version": "0.2.2",
+  "version": "0.3.4",
   "devDependencies": {
     "eslint": "9.39.4",
     "prettier": "3.10.2",

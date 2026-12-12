@@ -110,16 +110,35 @@ test("acc-70③ pack→install 后默认走 dist，隐藏 tsx 仍可运行", asy
       const client = new Client({ name: "acc70-dist-shim", version: "0.1.0" });
       try {
         await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(pkgDir, "dist", "shim.mjs"), "--agent", "bus-cursor"], env, stderr: "pipe" }));
-        let last: { isError?: boolean } | undefined;
-        const deadline = Date.now() + 20_000;
-        while (Date.now() < deadline) {
-          last = await client.callTool({ name: "bus_status", arguments: { workspace_root: workspace.replaceAll("\\", "/") } }) as { isError?: boolean };
-          if (!last.isError) break;
+        // 12-12 P0 收紧：旧写法「循环重试到不报错」把指纹闸的首调失败当冷启动吞了。
+        // 新判据：只允许冷启动态（启动中/未运行）重试；**指纹失配一次都不许出现**；
+        // 最终首调必须成功——发布包（无 src/）形态的回归在此必红。
+        const callOnce = async () =>
+          (await client.callTool({ name: "bus_status", arguments: { workspace_root: workspace.replaceAll("\\", "/") } })) as {
+            isError?: boolean;
+            content?: { text?: string }[];
+          };
+        const textOf = (r: { content?: { text?: string }[] }) => (r.content ?? []).map((c) => c.text ?? "").join("\n");
+        let last = await callOnce();
+        for (let i = 0; i < 3 && last.isError; i++) {
+          assert.ok(
+            !/指纹不一致|不是同一份/.test(textOf(last)),
+            `发布包首调不得报指纹失配（12-12 P0 回归）：${textOf(last).slice(0, 400)}`,
+          );
+          assert.match(textOf(last), /启动中|未运行/, "只允许冷启动态重试，其余错误原样红");
           await new Promise((r) => setTimeout(r, 500));
+          last = await callOnce();
         }
-        assert.notEqual(last?.isError, true, "dist shim 应能在无 tsx 的发布包中冷启总线并恢复");
-        const health = await fetch(`http://127.0.0.1:${shimPort}/healthz`).then((r) => r.json()) as { status?: string };
+        assert.notEqual(last.isError, true, "dist shim 在总线就绪后的首调必须成功（不得被指纹闸拦）");
+        const health = (await fetch(`http://127.0.0.1:${shimPort}/healthz`).then((r) => r.json())) as {
+          status?: string;
+          src_hash?: string;
+          code_hash?: string;
+          bin_hash?: string;
+        };
         assert.equal(health.status, "ready");
+        assert.notEqual(health.src_hash, "unknown", "发布包形态的 src_hash 不得是 unknown（旧实现读缺失 src/ 抛异常）");
+        assert.notEqual(health.code_hash, "unknown", "发布包形态的 code_hash 不得是 unknown");
       } finally {
         await client.close().catch(() => {});
         try { execFileSync(process.execPath, [path.join(pkgDir, "bin", "bus.mjs"), "down"], { env, stdio: "ignore" }); } catch {}

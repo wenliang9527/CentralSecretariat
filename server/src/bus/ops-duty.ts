@@ -14,6 +14,7 @@ import type {
   LeaseTableArgs,
   LeaseTableResult,
   Runtime,
+  SeatsArgs,
   SeatsResult,
   SkeletonDigest,
   WorkspaceCtx,
@@ -139,8 +140,10 @@ export function wireOpsDuty(deps: OpsDutyDeps) {
     return { tag: `${sealShortName(seal)}-${stamp}-${suffix}`, stamp, suffix };
   }
 
-  /** bus_seats（只读）：列编制＋当值占用现状。三分判定：读不到/坏 JSON→「编制未知」不报错 */
-  function opSeats(rt2: Runtime, p: Principal): SeatsResult {
+  /** bus_seats（只读）：列编制＋当值占用现状。三分判定：读不到/坏 JSON→「编制未知」不报错。
+   *  传 workspace_root：只列该项目的池；该区池未铸时列出五默认池席（首点即铸的预览，不落盘）——
+   *  否则新项目「先看空席再点卯」不可行（12-12 P1）。 */
+  function opSeats(rt2: Runtime, p: Principal, args: SeatsArgs = {}): SeatsResult {
     void rt2;
     const model = loadSeatsModel(rt.home);
     const seats = model.seats.map((s: NormalizedSeat) => ({
@@ -154,16 +157,30 @@ export function wireOpsDuty(deps: OpsDutyDeps) {
       // 不再按 seat 取首条——多工作区同席并存时全部可见，不静默漏显示
       occupancy: rt.duty.duty.filter((d) => d.seat === s.seat),
     }));
+    const reqKey =
+      args.workspace_root !== undefined && args.workspace_root !== ""
+        ? normalizeWorkspaceRoot(args.workspace_root).key
+        : undefined;
+    const pools = listPools(rt.home)
+      .filter((pool) => reqKey === undefined || pool.workspace_key === reqKey)
+      .map((pool) => ({
+        workspace_key: pool.workspace_key,
+        seats: pool.seats,
+        occupancy: pool.occupancy,
+      }));
+    if (reqKey !== undefined && pools.length === 0) {
+      pools.push({
+        workspace_key: reqKey,
+        seats: DEFAULT_POOL_SEATS.map((s) => ({ ...s })),
+        occupancy: [],
+      });
+    }
     return {
       ok: true,
       state: model.state,
       label: model.label,
       errors: model.errors,
-      pools: listPools(rt.home).map((pool) => ({
-        workspace_key: pool.workspace_key,
-        seats: pool.seats,
-        occupancy: pool.occupancy,
-      })),
+      pools,
       warnings: [
         ...(rt.duty.dropped !== undefined && rt.duty.dropped > 0 ? [`当值表（duty.json）含 ${rt.duty.dropped} 条畸形条目，读取时已丢弃——建议核查该文件或重新点卯`] : []),
         // P-0 断言 6 的落地面（t-0048 一般 4）：迁移失败/未跑时 on-duty.json 仍残留在职条目——

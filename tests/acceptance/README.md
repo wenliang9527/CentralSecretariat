@@ -12,10 +12,10 @@
 | [`acc-15.delegated-summary.test.ts`](acc-15.delegated-summary.test.ts) | N1：委派方 detail 档 delegated_updates.done[].summary ＝ 台账 80B 截断 | 1 |
 | [`acc-16.session-dim.test.ts`](acc-16.session-dim.test.ts) | P2-a 双 schema 一致性：tools.ts 与 shim.mjs 工具名＋参数键集合完全相同（含 as_tag… | 17 |
 | [`acc-17.fingerprint.test.ts`](acc-17.fingerprint.test.ts) | B1-a 指纹稳定：同源码连续多次计算必须同值（否则每次启动都像变了）… | 9 |
-| `acc-18.discipline.test.ts`（内部引用，不随开源快照） | B2-1 D1 分拣标记：非 E 级任务缺 [分拣:] 必须报 RED 并列出 offenders… | 9 |
-| `acc-19.snapshot-slim.test.ts`（内部引用，不随开源快照） | B3-1 列表粒度：tree 不含详情字段（这是瘦身的实质）… | 5 |
-| `acc-20.duty-pollution.test.ts`（内部引用，不随开源快照） | B5-1 loadDutyState：P1 有当值 → source=p1，并提示 P2 未启用… | 6 |
-| `acc-21.etag-coverage.test.ts`（内部引用，不随开源快照） | B3/P1 ETag 覆盖：/snapshot 与 /court 必须回 ETag，且带 If-None-Match 得… | 4 |
+| `acc-18.discipline.test.ts` | B2-1 D1 分拣标记：非 E 级任务缺 [分拣:] 必须报 RED 并列出 offenders… | 9 |
+| `acc-19.snapshot-slim.test.ts` | B3-1 列表粒度：tree 不含详情字段（这是瘦身的实质）… | 5 |
+| `acc-20.duty-pollution.test.ts` | B5-1 loadDutyState：P1 有当值 → source=p1，并提示 P2 未启用… | 6 |
+| `acc-21.etag-coverage.test.ts` | B3/P1 ETag 覆盖：/snapshot 与 /court 必须回 ETag，且带 If-None-Match 得… | 4 |
 | [`acc-22.duty-workspace.test.ts`](acc-22.duty-workspace.test.ts) | W-a1 normDutyEntry 白名单存住 session_id/workspace/acting（t-0036 … | 11 |
 | [`acc-23.p0-duty-migration.test.ts`](acc-23.p0-duty-migration.test.ts) | P-0 断言 1/9：迁移字段存活——bridge_seen_at 原样、superseded_at→at、supers… | 6 |
 | [`acc-24.pool.test.ts`](acc-24.pool.test.ts) | 池 1：惰性铸池＋领席——5 席模板落盘、occupancy 入池文件、回执 seal=pool（不进 duty.jso… | 18 |

@@ -82,14 +82,25 @@ if (!importOnly && !entry) {
   process.exit(2);
 }
 
-/** 每次探测前重读 config.json（bus 可能因陌生端口占用而 +1 并持久化） */
+/** 每次探测前重读 config.json（bus 可能因陌生端口占用而 +1 并持久化）。
+ *  AGENT_BUS_HOME 已显式指定却读不到 config.json → 返回 null（fail-closed，绝不回落 17341）：
+ *  默认端口是生产总线，隔离 home 静默回落会连上真总线并铸身份（2026-12-12 实漏事故真因）。 */
 function currentPort() {
   if (values.port) return Number(values.port);
   try {
     return Number(JSON.parse(fs.readFileSync(path.join(home, "config.json"), "utf8")).port ?? 17341);
   } catch {
-    return 17341;
+    return process.env["AGENT_BUS_HOME"] ? null : 17341;
   }
+}
+
+/** AGENT_BUS_HOME 缺 config.json 的可行动错误（fail-closed 出口） */
+function busHomePortError() {
+  return (
+    `AGENT_BUS_HOME 指向的目录缺少 config.json，无法确定端口：${home}\n` +
+    `为避免误连默认端口 17341（可能是生产总线），本次调用已拒绝。\n` +
+    `处置：在该目录写入 {"port": <隔离端口>} 后重试；或取消 AGENT_BUS_HOME 使用默认家目录。`
+  );
 }
 
 // ---- 源码指纹（B1/S1，2026-11-16 御批）----
@@ -157,14 +168,28 @@ function codeFingerprintsLocal() {
     } catch {
       /* 无 dist（源码安装形态）→ dist=null，不参与比对 */
     }
+    // 烙值面（12-12 P0）：bundled 形态读 dist/build-info.json 的 src_hash——上游若是
+    // build 时烙值的 bundled server（发布包/手工 dist 启动），本 shim 无 src 可比，
+    // 只有烙值面能判「同一次 build」。**仅 bundled 启用**：源码态必须用现算 src，不认旧烙值
+    // （否则 src 已改而旧 dist 在跑时会被误放行）。
+    let stamp = null;
+    if (bundled) {
+      try {
+        const info = JSON.parse(fs.readFileSync(path.join(serverDir, "dist", "build-info.json"), "utf8"));
+        if (typeof info.src_hash === "string" && info.src_hash !== "") stamp = info.src_hash;
+      } catch {
+        /* 旧 dist 无烙值 */
+      }
+    }
     return {
       src: srcHash.digest("hex").slice(0, 12),
       bin: binHash.digest("hex").slice(0, 12),
       dist,
+      stamp,
       combined: combinedHash.digest("hex").slice(0, 12),
     };
   } catch {
-    return { src: "unknown", bin: "unknown", dist: null, combined: "unknown" };
+    return { src: "unknown", bin: "unknown", dist: null, stamp: null, combined: "unknown" };
   }
 }
 
@@ -195,6 +220,7 @@ let lastSpawnAt = 0;
 
 function spawnBusUp() {
   if (spawning || !fs.existsSync(busEntry) || (!bundled && !fs.existsSync(tsxCli))) return;
+  if (currentPort() === null) return; // 隔离 home 缺 config.json：拒绝拉起到默认端口（fail-closed，见 currentPort）
   if (Date.now() - lastSpawnAt < 8000) return; // 冷却：避免错误配置下反复 spawn
   spawning = true;
   lastSpawnAt = Date.now();
@@ -224,7 +250,9 @@ function spawnBusUp() {
   child.unref();
   // detached 子进程成功与否由 healthz 轮询判定；spawning 标志在就绪后解除
   const timer = setInterval(() => {
-    void healthz(currentPort()).then((ok) => {
+    const p = currentPort();
+    if (p === null) return;
+    void healthz(p).then((ok) => {
       if (ok) {
         spawning = false;
         clearInterval(timer);
@@ -320,11 +348,29 @@ async function waitReady(timeoutMs = 6000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const port = currentPort();
+    if (port === null) return null;
     if (await healthz(port)) return port;
     await new Promise((r) => setTimeout(r, 250));
   }
   return null;
 }
+
+// 工具一行描述（12-12 P1）：IDE/agent 的 tools/list 直接可见（此前零描述＝工具选择靠猜）。
+// 与 tools.ts 的 description 对齐（那边是完整条款，这里取首句摘要）；新增/改名工具必须同批更新，
+// acc-16 断言 11/11 非空且工具名集合一致。
+const TOOL_DESCRIPTIONS = {
+  bus_status: "拉增量/待办/持有单/委派结果并续约。",
+  bus_delegate: "派任务；日常 preset=simple，复核 review。",
+  bus_claim: "认领任务（起租 600s），返回上下文与产物。",
+  bus_progress: "报进度并续约；status=blocked 让出。",
+  bus_complete: "交卷（仅持有者）；result_ref 须已落盘。",
+  bus_fail: "交失败并说明原因。",
+  bus_cancel: "仅委派方；默认级联取消子任务。",
+  bus_seats: "列席位与当值占用；可传 workspace_root 只看该项目池。",
+  bus_checkin: "点卯认席；同席同区被占须 takeover:true。",
+  bus_checkout: "挂印释放自己的当值 tag。",
+  bus_lease_table: "查在飞租约（撞车诊断）。只读。",
+};
 
 // ⚠️ 双份同步（硬约束 4，提案 §5.2）：本表与 tools.ts 的 inputSchema 必须工具名与参数键集合完全相同——
 // zod 对未知键静默剥除，漏改＝该参数（如 as_tag）经 shim 时被静默丢弃。
@@ -400,7 +446,7 @@ const schemas = {
     as_tag: z.string().optional(),
   }),
   // 点卯制 P2 当值三工具（提案 §5.1）——与 tools.ts 同步
-  bus_seats: z.object({}),
+  bus_seats: z.object({ workspace_root: z.string().optional() }),
   bus_checkin: z.object({
     seat: z.string(),
     tag: z.string().optional(),
@@ -455,15 +501,26 @@ async function checkUpstreamCode(port) {
   // 任一命中即放行——同仓同码不再因指纹域分叉死挡。
   const srcMatch =
     upSrcHash !== null
-      ? upSrcHash === mine.src || (mine.dist !== null && upSrcHash === mine.dist)
+      ? upSrcHash === mine.src ||
+        (mine.dist !== null && upSrcHash === mine.dist) ||
+        (mine.stamp !== null && upSrcHash === mine.stamp)
       : upHash === mine.combined;
   if (!srcMatch) {
     const noticeKey = `${upSrcHash ?? upHash}:${mine.src}`;
     if (lastMismatchNotice === noticeKey) return null; // 同一错配组合不重复阻断（避免死循环）
     lastMismatchNotice = noticeKey;
     const distFace = mine.dist !== null ? `，磁盘 dist=${mine.dist}` : "";
+    const detail = `上游 ${upSrcHash !== null ? "src_hash" : "code_hash"}=${upSrcHash ?? upHash}，磁盘 src=${mine.src}${distFace}`;
+    if (bundled) {
+      // 发布包（终端用户）文案：不给内部值守话术，只给可行动的两步（12-12 P0 文案分型）。
+      return (
+        `总线代码指纹不一致（${detail}）。\n` +
+        `本机总线可能仍在运行旧版本：请运行 bus restart 重启总线（升级或换包后必须）；\n` +
+        `若重启后仍报，重开当前 IDE 会话（或运行 bus setup --ide <ide> 重铸 launcher）。`
+      );
+    }
     return (
-      `上游跑的码与磁盘源码不是同一份（上游 ${upSrcHash !== null ? "src_hash" : "code_hash"}=${upSrcHash ?? upHash}，磁盘 src=${mine.src}${distFace}）。\n` +
+      `上游跑的码与磁盘源码不是同一份（${detail}）。\n` +
       `总线是共享长命进程，大概率跑着旧代码：新工具/新参数会失效。\n` +
       `处置（按序）：① 本席未改 server 时勿自行 restart（AGENTS ⑤ 纪律）——报告常政或总线值守，\n` +
       `在其终端运行：npm --prefix ${serverDir} run restart；\n` +
@@ -489,9 +546,10 @@ function makeFactory() {
   return () => {
     const mcp = new McpServer({ name: "agent-bus-shim", version: "0.1.0" });
     for (const [name, schema] of Object.entries(schemas)) {
-      mcp.registerTool(name, { inputSchema: schema }, async (args) => {
+      mcp.registerTool(name, { description: TOOL_DESCRIPTIONS[name], inputSchema: schema }, async (args) => {
         // ① 总线已就绪？先验代码一致性，再转发
         let port = currentPort();
+        if (port === null) return errResult(busHomePortError(), "down");
         if (await healthz(port)) {
           const mismatch = await checkUpstreamCode(port);
           if (mismatch !== null) return errResult(mismatch, "mismatch");
@@ -537,4 +595,4 @@ if (!importOnly) {
 }
 
 // P2（复审 §2.2 定案 A）：导出 schema 表供双 schema 一致性断言动态 import（此前零 export＝断言不可执行）
-export { schemas };
+export { schemas, TOOL_DESCRIPTIONS };

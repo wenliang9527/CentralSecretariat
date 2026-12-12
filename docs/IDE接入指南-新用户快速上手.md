@@ -62,10 +62,11 @@ npx @wenliang9527/agent-bus setup --ide cursor --workspace /absolute/project/pat
 | 你的场景 | 建议席位 | 说明 |
 |---|---|---|
 | 单人用一个 IDE 干活 | **池章京甲** | 项目内执行席，直接领活 |
+| 两个会话并行干活 | 池章京乙 | 并行执行席，与章京甲分工领活 |
 | 项目入口/分拣/协调 | 池中书 | 接安排、拆活、协调池席 |
-| 只做项目内自查/组织复核 | 池参议 | 省审；不替代左相的跨源 L1 独立复核 |
+| 只做项目内自查/组织复核 | 池参议 | 不替代跨源 L1 独立复核（L1 由全局席承担） |
 | 临时来帮一次 | 池访客 | 到场领活、走人离席 |
-| 跨项目协调/独立复核 | 全局席（右相/左相/御史） | 需 seats.json 与委任，普通项目不必配 |
+| 跨项目协调/独立复核 | 全局席（示例：右相/左相/御史） | 需 seats.json 与委任，普通项目不必配 |
 
 不确定就选**池章京甲**：它不占入口/复核职责，先跑通最小闭环。
 
@@ -76,6 +77,8 @@ npx @wenliang9527/agent-bus setup --ide cursor --workspace /absolute/project/pat
 | 1 | 隔离演示 | `bus quickstart` 输出 `terminal=completed` 且临时环境已清理 |
 | 2 | 静态诊断 | `bus doctor --check` 显示 `runtime=ok`、`bus_status=ok` |
 | 3 | 真实会话 | 新会话说一句与总线无关的话，回复前出现 `bus_status` 调用且返回 ok |
+
+> **第 2 步注意**：全新安装且总线尚未启动时，`bus doctor --check` 会报「端口无响应：总线未运行」并退出 4——这是预期态，不是装坏了。先做第 1 步或第 3 步（真实会话首次调用会自动拉起总线，或手动 `bus up`）再跑诊断即可。
 
 首次调用必须显式传 `workspace_root`（绝对路径、正斜杠）。多工作区不传可能报 `WORKSPACE_AMBIGUOUS`，按报错选择当前目录即可。
 
@@ -141,6 +144,13 @@ node bin/bus.mjs setup --ide cursor --workspace /absolute/project/path --dry-run
 node bin/bus.mjs setup --ide cursor --workspace /absolute/project/path --yes --with-agents
 ```
 
+### 未列名 IDE（VS Code/Copilot、Windsurf、Gemini CLI 等）
+
+`bus setup` 只覆盖 §0.1 表里已适配的 IDE；其余支持 MCP（stdio）的客户端用通用配置即可：
+命令 `node`，参数 `[<launcher 绝对路径>, "--agent", "bus-<你的IDE>"]`。launcher 路径为
+`~/.agent-bus/bin/agent-bus-shim.mjs`（跑过一次 `bus setup` 或 `bus refresh-runtime` 后生成）。
+身份与端口由 shim 自动解析，不需要把 token 写进 IDE 配置；客户端只支持 HTTP 时见下一节。
+
 ### HTTP 直连
 
 仅当 IDE 不支持 stdio 时使用：
@@ -157,5 +167,4 @@ bus doctor --check
 
 - 日常委派／认领／点卯：《[总线使用指南-框架与流程图-v1](总线使用指南-框架与流程图-v1.md)》。
 - 自动接单与唤醒：《[IDE自动接单与唤醒通道指南](IDE自动接单与唤醒通道指南.md)》。
-- 真实部署经验与宿主差异：《IDE接入实录-九IDE形状与流程（内部引用，不随开源快照）》（维护者向）。
 - AGENTS 模板与标记段：`server/templates/`。

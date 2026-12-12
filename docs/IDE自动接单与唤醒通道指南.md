@@ -169,4 +169,4 @@ node tools/mimo-report.mjs --source cs-bus --type task.done --subject <任务号
 | 值守器静默死 | 看 heartbeat mtime；用 watch-guard 保活（§2） |
 
 ---
-维护者向的通道考据史、内部单号与本机实例数据见《IDE接入实录-九IDE形状与流程（内部引用，不随开源快照）》。
+维护者向的通道考据史、内部单号与本机实例数据不在公开快照内；本卷只保留可复现的接入与排障步骤。

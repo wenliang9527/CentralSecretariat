@@ -262,8 +262,7 @@ test("测试卫生总闸（t-0061 §七.3）：盘根无 proj-* 残留、tmpdir 
   assert.deepEqual(residue, [], "tmpdir 无 bus-pool-* 残留（本文件自清理）");
 });
 
-test("池10·池文件损坏不静默（t-0060 §五.2）：兜底重铸保入口＋告警留痕", () => {
-  const env = makePoolEnv();
+test("池10·池文件损坏不静默（t-0060 §五.2）：兜底重铸保入口＋告警留痕", () => {  const env = makePoolEnv();
   try {
     env.rt.join(env.A, env.ws);
     // 先正常领席产生 occupancy，再把池文件写坏（模拟磁盘异常）
@@ -280,6 +279,35 @@ test("池10·池文件损坏不静默（t-0060 §五.2）：兜底重铸保入�
       /池文件损坏.*已兜底重铸.*原 occupancy 丢失/,
       "损坏留痕不静默（t-0060 §五.2 建议）",
     );
+  } finally {
+    fs.rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
+test("池11·bus_seats 传 workspace_root（12-12 P1）：只列该区池；未铸池照列五默认池席且不落盘", () => {
+  const env = makePoolEnv();
+  try {
+    env.rt.join(env.A, env.ws);
+    env.rt.opCheckin(env.A, { seat: "池中书", workspace: env.ws, session_id: "s-seats" });
+    const ws2 = path.join(path.dirname(env.ws), "ws2").replaceAll("\\", "/");
+    fs.mkdirSync(ws2, { recursive: true });
+    // ① 传本区：只列请求区的池
+    const r1 = env.rt.opSeats(env.A, { workspace_root: env.ws });
+    assert.equal(r1.pools.length, 1, "只列请求区的池（跨区不混显）");
+    assert.equal(r1.pools[0]!.workspace_key, normalizePoolWsKey(env.ws));
+    // ② 传未铸池区：列五默认池席（点卯选席的数据源），且预览不落盘
+    const r2 = env.rt.opSeats(env.A, { workspace_root: ws2 });
+    assert.equal(r2.pools.length, 1, "未铸池也列出该区（首点即铸的预览）");
+    assert.deepEqual(
+      r2.pools[0]!.seats.map((s) => s.seat),
+      ["池中书", "池参议", "池章京甲", "池章京乙", "池访客"],
+      "未铸池照列五默认池席",
+    );
+    assert.equal(fs.existsSync(poolPathOf(env.home, normalizePoolWsKey(ws2))), false, "预览不得落盘（首点才铸）");
+    // ③ 不传：仍列全量已铸池（旧行为不破坏）
+    const r3 = env.rt.opSeats(env.A);
+    assert.ok(r3.pools.some((p) => p.workspace_key === r1.pools[0]!.workspace_key), "不传参数仍列全量池");
+    assert.ok(!r3.pools.some((p) => p.workspace_key === normalizePoolWsKey(ws2)), "未铸池只按区预览，不进全量列表");
   } finally {
     fs.rmSync(env.root, { recursive: true, force: true });
   }

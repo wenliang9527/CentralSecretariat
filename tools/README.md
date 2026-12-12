@@ -16,7 +16,7 @@
 | `install-host-plugin.mjs` | DSH／zcode 插件安装向导；默认 dry-run |
 | `release-candidate.mjs` | 生成发布候选包、SPDX SBOM 与 SHA256 校验和；不执行发布 |
 | `test-release-workflow.mjs` | 发布 workflow 静态锚：tag 目标、顺序发布、半发布状态与版本一致 |
-| `ci-pack-smoke.mjs` | CI pack→install→help；派生 scope 包 tarball 与安装目录 |
+| `ci-pack-smoke.mjs` | CI pack→install→help→**shim 首调**（发布包无 src/ 形态回归：首调必过＋指纹非 unknown）；派生 scope 包 tarball 与安装目录 |
 
 ## 日常验证（主仓全量）
 

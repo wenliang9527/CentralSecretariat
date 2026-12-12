@@ -14,6 +14,7 @@
 | 自动接单与唤醒 | [IDE自动接单与唤醒通道指南](IDE自动接单与唤醒通道指南.md) |
 | 已知边界 | [已知限制](已知限制.md) |
 | 安全边界 | [SECURITY.md](../SECURITY.md) |
+| 社区行为准则 | [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) |
 
 ## 现役规范
 

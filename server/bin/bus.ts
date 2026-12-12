@@ -28,6 +28,11 @@ async function main(): Promise<void> {
   }
 
   switch (cmd) {
+    case "--version":
+    case "-v":
+    case "version":
+      console.log(`agent-bus v${VERSION}`);
+      break;
     case "up":
       await cmdUp(home);
       break;
@@ -171,16 +176,16 @@ Environment: AGENT_BUS_HOME overrides ~/.agent-bus (for tests).`);
   bus check-staged --files <a,b,c> [--workspace_root <root>]
                                           pre-commit 冲突检测（warn-only；BUS_STRICT=1 才拒绝）
   bus forget <workspace-key|路径> [--dry-run] [--force] [--purge-data]
-                                          工作区退出（t-0358 件②）：安全闸（在飞任务/当值占用拒，
-                                          --force 显式放行）→ home 四清（各留 .bak-forget）→
-                                          项目 .agent-bus 默认不删（审计真源；--purge-data 显式才删）
-                                          → 自动 stop/up（workspaces.json 无 mtime 热重载铁课）
+                                          工作区退出：安全闸（在飞任务/当值占用拒，--force 放行）→
+                                          home 四清（各留 .bak-forget）→ 项目 .agent-bus 默认不删
+                                          （审计真源；--purge-data 才删）→ 自动 stop/up
   bus watch-enroll --ws <绝对路径> --agent <id> --ide <kimi|codex|opencode> [--timeoutMs n]
-                                          值守覆盖登记（t-0365 丙）：往 hook-state/watch-seats.json 追加
-                                          席位（幂等查重，同 ws+agent 已在→exit 0）＋原子写＋audit 行；
-                                          ide 白名单只收宿主型席位（池席不入清单——已知限制 #23）
+                                          值守覆盖登记：往 hook-state/watch-seats.json 追加席位
+                                          （幂等查重，同 ws+agent 已在→exit 0）＋原子写＋audit 行；
+                                          ide 白名单只收宿主型席位（池席不入清单）
 
-环境：AGENT_BUS_HOME 覆盖 ~/.agent-bus（测试用）`);
+环境：AGENT_BUS_HOME 覆盖 ~/.agent-bus（测试/隔离用；该目录须自带 config.json 声明端口）
+      BUS_DEBUG=1 显示错误堆栈`);
 }
 
 async function cmdUp(home: string): Promise<void> {
@@ -1035,6 +1040,12 @@ function cmdWatchEnroll(home: string, argv: string[]): void {
 }
 
 main().catch((e) => {
-  console.error(`[agent-bus] ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+  const msg = e instanceof Error ? e.message : String(e);
+  // 用法/环境类错误只给一行可行动文案（不再甩内部堆栈）；排障需要时 BUS_DEBUG=1 看全栈。
+  if (process.env.BUS_DEBUG === "1" || process.argv.includes("--debug")) {
+    console.error(`[agent-bus] ${e instanceof Error ? e.stack ?? msg : msg}`);
+  } else {
+    console.error(`[agent-bus] ${msg}`);
+  }
   process.exit(1);
 });

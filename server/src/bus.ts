@@ -295,7 +295,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
     opComplete: (p, a, i) => opComplete(rt, p, a, i),
     opFail: (p, a, i) => opFail(rt, p, a, i),
     opCancel: (p, a, i) => opCancel(rt, p, a, i),
-    opSeats: (p) => opSeats(rt, p),
+    opSeats: (p, a) => opSeats(rt, p, a),
     opLeaseTable: (p, a) => opLeaseTable(rt, p, a),
     // opCheckin 适配层统一 wrap（P2-1 跨文件 sid 一致性软警告，2026-11-28）：全局席/池席两路径
     // 的全部 return 都从这里出去，单点 wrap 免逐分支补丁。自报了 session_id 才对比（无新信息

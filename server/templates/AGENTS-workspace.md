@@ -1,6 +1,6 @@
 # AGENTS.md 工作区模板
 
-> 用法：复制到项目根目录并命名为 `AGENTS.md`。本文件提供总线纪律与简短点卯提示；维护规则见[工作区模板维护说明](https://github.com/wenliang9527/CentralSecretariat/blob/main/维护者指南-工作区模板.md（内部过程卷，不随开源快照）)。
+> 用法：复制到项目根目录并命名为 `AGENTS.md`。本文件提供总线纪律与简短点卯提示。
 
 # --- agent-bus begin ---
 本目录接入了多 IDE 协作总线（MCP server 名 `agent-bus`）。遵守：

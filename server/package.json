@@ -1,10 +1,28 @@
 {
   "name": "@wenliang9527/agent-bus",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "CentralSecretariat — 多 IDE / 多 Agent 协作总线（MCP Streamable HTTP, 单机单例）",
   "type": "module",
   "private": true,
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wenliang9527/CentralSecretariat.git",
+    "directory": "server"
+  },
+  "homepage": "https://github.com/wenliang9527/CentralSecretariat#readme",
+  "bugs": {
+    "url": "https://github.com/wenliang9527/CentralSecretariat/issues"
+  },
+  "keywords": [
+    "mcp",
+    "multi-agent",
+    "ai-agents",
+    "ide",
+    "collaboration",
+    "nodejs",
+    "typescript"
+  ],
   "engines": {
     "node": ">=22.5"
   },

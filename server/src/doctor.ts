@@ -12,6 +12,9 @@ import { inspectRuntime } from "./runtime.js";
 import { resolveBusHome } from "./home.js";
 export { probeLedgers, probeLedgerInvariants, probeOperationalStats } from "./doctor-ledgers.js";
 
+// 发布态（dist）与源码态文案分型：npm 用户没有 node_modules/.bin/tsx，旧提示是死路（12-12 P1）。
+const bundled = path.basename(path.dirname(fileURLToPath(import.meta.url))) === "dist";
+
 /** #12 v2 探针明文双读：tokens.json 第一条 → 旧形态 issued[].token 退回 → null */
 function probeToken(home: string, issued: PrincipalsFile["issued"]): string | undefined {
   const tf = loadTokensFile(home);
@@ -92,7 +95,12 @@ export async function checkRuntime(home: string, opts: { token?: string } = {}):
   }
   const cfg = cl.cfg;
   const h = await healthz(cfg.port);
-  if (!h) return { healthy: false, message: `端口 ${cfg.port} 无响应：总线未运行（node_modules/.bin/tsx bin/bus.ts up）` };
+  if (!h) {
+    const startHint = bundled
+      ? "运行 bus up 启动（或直接在 IDE 里调任意总线工具，shim 会自动拉起并重试）"
+      : "运行 bus up（源码树等价 node_modules/.bin/tsx bin/bus.ts up）";
+    return { healthy: false, message: `端口 ${cfg.port} 无响应：总线未运行——${startHint}` };
+  }
   let parsed: { name?: string; version?: string; status?: string; pid?: number; code_hash?: string; src_hash?: string; bin_hash?: string } = {};
   try {
     parsed = JSON.parse(h.body);

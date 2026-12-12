@@ -337,17 +337,24 @@ export function registerBusTools(mcp: McpServer, getRt: () => Runtime): void {
   mcp.registerTool(
     "bus_seats",
     {
-      description: "列席位清单（编制）＋当前当值占用现状，点卯选席的数据源。只读。seats.json 读不到/坏 JSON 时正常返回「编制未知」不报错（三分判定）。",
-      inputSchema: z.object({ client_cwd: z.string().optional().describe("客户端 cwd（解析层拟案 v2；shim 自动附带）——与全部工具同键保持双 schema 一致性（P2-a）") }),
+      description:
+        "列席位清单（编制）＋当值占用现状，点卯选席的数据源。只读。传 workspace_root 只看该项目池；seats.json 读不到时正常返回「编制未知」（三分判定）。",
+      inputSchema: z.object({
+        workspace_root: z
+          .string()
+          .optional()
+          .describe("项目根：只看该项目池（未铸池列五默认席）"),
+        client_cwd: z.string().optional().describe("客户端 cwd（解析层拟案 v2；shim 自动附带）——与全部工具同键保持双 schema 一致性（P2-a）"),
+      }),
     },
     async (args: unknown, toolCtx: unknown) => {
       const rt = getRt();
       let principal: Principal | null = null;
       let scopeKeys: string[] = [];
       try {
-        void args;
         principal = requirePrincipal(rt, toolCtx as ToolCtxLike);
-        const res = rt.opSeats(principal);
+        const a = (args ?? {}) as { workspace_root?: string };
+        const res = rt.opSeats(principal, a.workspace_root !== undefined ? { workspace_root: a.workspace_root } : {});
         scopeKeys = [...principal.workspace_roots];
         const { state_digest, ...payload } = res;
         return wrapSuccess(rt, principal, state_digest, payload as Record<string, unknown>, "bus_seats");

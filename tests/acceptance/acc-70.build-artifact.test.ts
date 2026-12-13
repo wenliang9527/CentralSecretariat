@@ -45,12 +45,20 @@ test("acc-70② 构建产物可运行且模板随行；dist 不进入源码指�
   const before = codeFingerprints(serverDir);
   build();
   assert.ok(fs.existsSync(path.join(distDir, "bus.mjs")));
-  assert.ok(fs.existsSync(path.join(distDir, "http.mjs")));
+  // 独立 http 入口已移除（2026-12-13）：全仓无加载方——bus up 动态 import 的 http 逻辑早已
+  // bundle 进 bus.mjs，独立产物是 336KB 死重量。此锚防复活。
+  assert.ok(!fs.existsSync(path.join(distDir, "http.mjs")), "独立 http 入口不得复活（无加载方）");
   assert.ok(fs.existsSync(path.join(distDir, "shim.mjs")));
   assert.ok(fs.existsSync(path.join(distDir, "templates", "skill-body.md")));
   assert.ok(fs.existsSync(path.join(distDir, "templates", "skill-brief.md")));
   const map = JSON.parse(fs.readFileSync(path.join(distDir, "bus.mjs.map"), "utf8"));
   assert.equal(map.sourcesContent, undefined, "source map 不得内嵌源码，避免导出泄露扫描误报");
+  // 产物不带源码注释（2026-12-13）：bundle 走 minifyWhitespace，原样拷贝的 shim/插件副本走
+  // transform。行首 `//` 即注释残留（`//# sourceMappingURL=` 是 esbuild 自产，豁免）。
+  for (const rel of ["shim.mjs", "plugins/dsh-agent-bus-bridge/src/index.js", "plugins/dsh-agent-bus-panel/src/client.js"]) {
+    const text = fs.readFileSync(path.join(distDir, ...rel.split("/")), "utf8");
+    assert.ok(!/^\/\/(?!#)/m.test(text), `dist/${rel} 不应带源码注释`);
+  }
   const help = execFileSync(process.execPath, [path.join(distDir, "bus.mjs"), "--help"], { encoding: "utf8" });
   assert.match(help, new RegExp(`agent-bus v${PKG_VERSION}`));
   assert.match(help, /bus setup/);
@@ -68,6 +76,22 @@ test("acc-70③ pack→install 后默认走 dist，隐藏 tsx 仍可运行", asy
     assert.ok(!info.files.some((f: { path: string }) => f.path.startsWith("src/")));
     assert.ok(!info.files.some((f: { path: string }) => f.path.startsWith("dist/plugins/") && f.path.includes("/test/")), "发布包不应包含插件测试");
     assert.ok(!info.files.some((f: { path: string }) => f.path.endsWith("/_b.log")), "发布包不应包含运行日志");
+    // 发布包卫生（2026-12-13）：map 不进包（包内无 src/，sources 指向断链）；bin/bus.ts 不进包
+    // （启动器 dist 优先且包内无 tsx，源码入口是死重量）。
+    const packed = (info.files as { path: string }[]).map((f) => f.path);
+    assert.ok(!packed.some((p) => p.endsWith(".map")), `发布包不应带 sourcemap：${packed.filter((p) => p.endsWith(".map")).join(", ")}`);
+    assert.ok(!packed.includes("bin/bus.ts"), "发布包不应带 bin/bus.ts（dist 优先，源码入口是死重量）");
+    // 零内部任务单号：esbuild 非 minify 模式把源码注释原样带进 dist，维护期的「t-0NNN」注记
+    // 曾随包发给所有用户（0.3.4 实测 282 处）。运行时文案里的同类注记同受此门——\u 转义先解码。
+    const internalId = /\bt-0\d{3}\b/;
+    const decode = (s: string): string => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+    const leaked: string[] = [];
+    for (const p of packed) {
+      if (!/\.(mjs|js|ts|json|md|yml)$/.test(p)) continue;
+      const hit = decode(fs.readFileSync(path.join(serverDir, p), "utf8")).match(internalId);
+      if (hit !== null) leaked.push(`${p}（${hit[0]}）`);
+    }
+    assert.deepEqual(leaked, [], `发布包不得带内部任务单号：\n  ${leaked.join("\n  ")}`);
     const prefix = path.join(tmp, "prefix");
     execFileSync(process.execPath, [resolveNpmCli(), "install", "--prefix", prefix, path.join(tmp, info.filename), "--no-audit", "--no-fund"], { stdio: "ignore" });
     const pkg = JSON.parse(fs.readFileSync(path.join(serverDir, "package.json"), "utf8"));

@@ -1,8 +1,14 @@
-// build.mjs — 将 CLI 与 HTTP 服务打包为可直接运行的 ESM 产物。
+// build.mjs — 将 CLI 打包为可直接运行的 ESM 产物（入口只有 bus；HTTP server 由 bus up 动态
+// 载入并已 bundle 进 bus.mjs——独立 http 入口无任何加载方，属死产物，2026-12-13 移除）。
+//
+// 产物不带源码注释（2026-12-13 发布包卫生）：esbuild 非 minify 模式会把源码注释原样带进 dist，
+// 维护期的内部注记（任务单号/批次号）随 npm 包发给所有用户。bundle 走 minifyWhitespace，原样
+// 拷贝的 shim 与插件副本走 transform——都只去空白与注释，不改标识符（插件宿主侧不假设函数
+// 签名文本）。acc-70③ 对 pack 清单全量扫描「零内部任务单号」守这条线。
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
 
 const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -24,16 +30,32 @@ for (let i = 0; ; i++) {
   }
 }
 
+// 陈旧孤儿清理（2026-12-13）：上一轮构建的 bak/tmp 若因 AV/索引器占用没删净，会以未跟踪身份
+// 留在工作树（.gitignore 的 server/dist/ 规则罩不住 dist.bak-*），format:check 增量面即红。
+// 持锁期间不可能有别的构建在跑，所以同前缀、异 pid 的 bak/tmp 必是孤儿——尽力删，失败不阻塞。
+{
+  const parent = path.dirname(outDir);
+  const staleRe = new RegExp(
+    `^${path.basename(outDir).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.(?:bak|tmp)-(\\d+)$`,
+  );
+  for (const name of fs.readdirSync(parent)) {
+    const m = staleRe.exec(name);
+    if (m === null || Number(m[1]) === process.pid) continue;
+    try {
+      fs.rmSync(path.join(parent, name), { recursive: true, force: true, maxRetries: 3, retryDelay: 120 });
+    } catch {
+      /* 仍被占用：下轮再清 */
+    }
+  }
+}
+
 try {
   fs.rmSync(tmpDir, { recursive: true, force: true });
   fs.rmSync(backupDir, { recursive: true, force: true });
   fs.mkdirSync(tmpDir, { recursive: true });
 
   await build({
-    entryPoints: {
-      bus: path.join(serverDir, "bin", "bus.ts"),
-      http: path.join(serverDir, "src", "http.ts"),
-    },
+    entryPoints: { bus: path.join(serverDir, "bin", "bus.ts") },
     outdir: tmpDir,
     bundle: true,
     platform: "node",
@@ -42,12 +64,28 @@ try {
     packages: "external",
     sourcemap: true,
     sourcesContent: false,
+    // 剥源码注释（见头注）。sourcemap 仍生成供本机 dist 形态排障，但不进发布包
+    // （package.json files 排除 *.map：包内无 src/，sources 指向断链，带出去只会占体积）。
+    minifyWhitespace: true,
+    legalComments: "none",
     outExtension: { ".js": ".mjs" },
     logLevel: "info",
   });
 
   fs.cpSync(path.join(serverDir, "templates"), path.join(tmpDir, "templates"), { recursive: true });
-  fs.copyFileSync(path.join(serverDir, "src", "shim.mjs"), path.join(tmpDir, "shim.mjs"));
+  // shim 与插件是纯 JS，不 bundle（shim 零依赖直启；插件由宿主按路径加载）——只做去注释。
+  // 不设 target：保持原语法，既不降级也不升级。
+  const strip = async (from, to) => {
+    const out = await transform(fs.readFileSync(from, "utf8"), {
+      loader: "js",
+      format: "esm",
+      minifyWhitespace: true,
+      legalComments: "none",
+    });
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(to, out.code);
+  };
+  await strip(path.join(serverDir, "src", "shim.mjs"), path.join(tmpDir, "shim.mjs"));
   // build-info 烙值（12-09 晚 DSH 插件批）：写「build 所依据的 src 指纹」进产物——bundled 进程
   // /healthz 报它（codefingerprint.ts bundled 分支读），指纹域与源码态 shim 现算的 src 面统一：
   // 同码必通、dist 陈旧（src 改了没 rebuild）必红。曾经报 dist 产物集 hash＝与 shim 的 src 面
@@ -66,16 +104,29 @@ try {
       ) + "\n",
     );
   }
-  for (const name of ["dsh-agent-bus-bridge", "dsh-agent-bus-panel"]) {
-    const src = path.join(serverDir, "..", "plugins", name);
-    const dest = path.join(tmpDir, "plugins", name);
-    fs.mkdirSync(dest, { recursive: true });
-    for (const file of ["package.json", "cordis.patch.yml", "dsh-plugin.naming.json", "LICENSE"]) {
-      const from = path.join(src, file);
-      if (fs.existsSync(from)) fs.copyFileSync(from, path.join(dest, file));
+  // 插件副本：.js 去注释，其余文件原样拷。
+  const jobs = [];
+  const copyPluginTree = (from, to) => {
+    fs.mkdirSync(to, { recursive: true });
+    for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+      const fromFile = path.join(from, e.name);
+      const toFile = path.join(to, e.name);
+      if (e.isDirectory()) copyPluginTree(fromFile, toFile);
+      else if (e.name.endsWith(".js")) jobs.push(strip(fromFile, toFile));
+      else fs.copyFileSync(fromFile, toFile);
     }
-    fs.cpSync(path.join(src, "src"), path.join(dest, "src"), { recursive: true });
+  };
+  for (const name of ["dsh-agent-bus-bridge", "dsh-agent-bus-panel"]) {
+    const pluginSrc = path.join(serverDir, "..", "plugins", name);
+    const pluginDest = path.join(tmpDir, "plugins", name);
+    fs.mkdirSync(pluginDest, { recursive: true });
+    for (const file of ["package.json", "cordis.patch.yml", "dsh-plugin.naming.json", "LICENSE"]) {
+      const from = path.join(pluginSrc, file);
+      if (fs.existsSync(from)) fs.copyFileSync(from, path.join(pluginDest, file));
+    }
+    copyPluginTree(path.join(pluginSrc, "src"), path.join(pluginDest, "src"));
   }
+  await Promise.all(jobs);
   if (fs.existsSync(outDir)) fs.renameSync(outDir, backupDir);
   try {
     fs.renameSync(tmpDir, outDir);

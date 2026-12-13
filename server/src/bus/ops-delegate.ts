@@ -320,7 +320,7 @@ export function wireOpsDelegate(deps: OpsDelegateDeps) {
     //   聚合一条不拒单（P2-4：t-0282 原形「措辞＋无标记＋无字段」47/164 张原判据两头沉默——
     //   立项要治的第一犯，判据扩为 REVIEW_INTENT_RE 命中面）。
     if (REVIEW_TAG_GATE_RE.test(gateScanText) && args.review_tier === undefined && !imperialApprovalOf(args.intent)) {
-      throw new BusError("VALIDATION_ERROR", `intent 带 [复核:L*] 标记但缺 review_tier 字段——检级闸按字段判定，intent 字面不算数（t-0282/t-0318 二犯课，lessons.md §15）。重报时带 review_tier:"L1-lead"（左相主检）或 "L2-second"（御史 L2）或 "L0-self"（右相自检档）；字面误伤（如检修红单须引用标记形态）唯一官方出口＝intent 带 [御批:已准 <yyyy-MM-dd>]`, { field: "review_tier", gate: "review-tag-tier", intent_head: args.intent.slice(0, 48) });
+      throw new BusError("VALIDATION_ERROR", `intent 带 [复核:L*] 标记但缺 review_tier 字段——检级闸按字段判定，intent 字面不算数。重报时带 review_tier:"L1-lead"（左相主检）或 "L2-second"（御史 L2）或 "L0-self"（右相自检档）；字面误伤（如检修红单须引用标记形态）唯一官方出口＝intent 带 [御批:已准 <yyyy-MM-dd>]`, { field: "review_tier", gate: "review-tag-tier", intent_head: args.intent.slice(0, 48) });
     }
     const ctx = resolveAndObserve(p, args.workspace_root, info, args.client_cwd);
     // 批 1（v4 §3.2/⑮）：链入参校验先于任何状态改写（auto_next 只能设首单／开链必填 reviewer／

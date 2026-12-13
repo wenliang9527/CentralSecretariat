@@ -19,9 +19,12 @@ test("acc-64① 包元数据：private 兜底＋bin 指向 mjs＋files 白名单
   const pkg = JSON.parse(fs.readFileSync(path.join(serverDir, "package.json"), "utf8"));
   assert.equal(pkg.private, true);
   assert.equal(pkg.bin.bus, "bin/bus.mjs");
-  for (const item of ["bin/", "templates/", "README.md", "dist/"]) {
+  // bin/ 由整目录收窄为逐件列举（2026-12-13）：整目录会把 bin/bus.ts 源码入口带进发布包——
+  // 启动器 dist 优先且包内无 tsx，它是死重量。四个启动器逐个在场＝比整目录更严。
+  for (const item of ["bin/bus.mjs", "bin/launch.mjs", "bin/setup.mjs", "bin/shim-launcher.mjs", "templates/", "README.md", "dist/"]) {
     assert.ok(pkg.files.includes(item), `files 缺 ${item}`);
   }
+  assert.ok(!pkg.files.includes("bin/"), "bin/ 不得整目录进包（会带出 bus.ts）");
   assert.ok(!pkg.files.includes("src/"), "发布包不应携带完整 src/");
   assert.ok(!pkg.dependencies?.tsx, "tsx 不应是运行时依赖");
   assert.ok(!pkg.dependencies?.esbuild, "esbuild 不应是运行时依赖");

@@ -96,7 +96,7 @@ export function wireOpsTask(deps: OpsTaskDeps) {
       const boundPool = listPools(rt.home).find((pool) =>
         pool.occupancy.some((o) => o.agent_id === p.agent_id && (o.seat === sessionTag || o.tag === sessionTag)));
       if (boundPool !== undefined && normalizePoolWsKey(boundPool.workspace_key) !== ctx.key) {
-        throw new BusError("UNKNOWN_SESSION", `池绑定（t-0060 §四乙案）：池席「${sessionTag}」属 ${boundPool.workspace_key}，不得认领 ${ctx.key} 的任务——池席是项目编制非人的属性；先在任务所在项目点本项目池席（bus_checkin seat=池X workspace=任务工作区根）`, { field: "as_tag", session_tag: sessionTag, pool_workspace: boundPool.workspace_key, task_workspace: ctx.key });
+        throw new BusError("UNKNOWN_SESSION", `池绑定：池席「${sessionTag}」属 ${boundPool.workspace_key}，不得认领 ${ctx.key} 的任务——池席是项目编制非人的属性；先在任务所在项目点本项目池席（bus_checkin seat=池X workspace=任务工作区根）`, { field: "as_tag", session_tag: sessionTag, pool_workspace: boundPool.workspace_key, task_workspace: ctx.key });
       }
     }
     // 批 1（v4 §3.4 认领豁免·甲案＋两道绑＋无 sid 退化分支）：链单是宰相层在项目内的**第三张入场券**。

@@ -80,8 +80,66 @@ function npm(args, cwd = ROOT) {
   return execFileSync(process.execPath, [resolveNpmCli(), ...args], { cwd, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
 }
 
+/** 比较两份构建产物（fresh＝新鲜构建，stale＝现成 dist），返回漂移清单；空数组＝一致。
+ *  build-info.json 只比 src_hash（built_at 每次构建必变）；*.map 不比（sources 相对路径随
+ *  输出位置而变，且 map 不进发布包）。 */
+export function distDrift(freshDir, staleDir) {
+  const list = (dir) => {
+    const out = new Map();
+    const walk = (d, rel) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const full = path.join(d, e.name);
+        const r = rel === "" ? e.name : `${rel}/${e.name}`;
+        if (e.isDirectory()) walk(full, r);
+        else if (!e.name.endsWith(".map")) out.set(r, fs.readFileSync(full));
+      }
+    };
+    walk(dir, "");
+    return out;
+  };
+  const fresh = list(freshDir);
+  const stale = list(staleDir);
+  const srcHashOf = (b) => {
+    try {
+      return JSON.parse(b.toString("utf8")).src_hash;
+    } catch {
+      return undefined;
+    }
+  };
+  const drift = [];
+  for (const [rel, buf] of fresh) {
+    const cur = stale.get(rel);
+    if (rel === "build-info.json") {
+      if (cur === undefined || srcHashOf(cur) !== srcHashOf(buf)) drift.push(rel);
+    } else if (cur === undefined) drift.push(`${rel}（dist 缺失）`);
+    else if (!cur.equals(buf)) drift.push(rel);
+  }
+  for (const rel of stale.keys()) if (!fresh.has(rel)) drift.push(`${rel}（dist 多余）`);
+  return drift;
+}
+
+/** dist 新鲜度闸。本件 npm pack 用 --ignore-scripts，不触发 prepack，打的就是现成 dist。
+ *  2026-12-13 自伤实锚：变异自证把 dist/shim.mjs 留在改动态，源文件已还原而候选照打不误，
+ *  差一点把带变异代码的包当成候选；维护者「改了源码/模板/插件没重建」是同一种事故。
+ *  在临时目录做一次新鲜构建，与现成 dist 逐字节比对（不动 server/dist——生产总线正从
+ *  那里跑）；不一致即拒发：宁可拒发，不许发旧。 */
+function assertDistFresh() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-bus-dist-fresh-"));
+  try {
+    execFileSync(process.execPath, [path.join(SERVER, "scripts", "build.mjs"), "--out", tmp], { cwd: SERVER, stdio: "pipe" });
+    const drift = distDrift(tmp, path.join(SERVER, "dist"));
+    if (drift.length > 0) {
+      const more = drift.length > 8 ? ` 等 ${drift.length} 项` : "";
+      throw new Error(`dist 陈旧：与当前源码的新鲜构建不一致（${drift.slice(0, 8).join("、")}${more}）——先运行 npm --prefix server run build`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 });
+  }
+}
+
 export function createCandidate(outDir) {
   if (!fs.existsSync(path.join(SERVER, "dist", "bus.mjs"))) throw new Error("缺 dist/bus.mjs；先运行 npm --prefix server run build");
+  assertDistFresh();
   fs.mkdirSync(outDir, { recursive: true });
   const sourcePack = JSON.parse(npm(["pack", "--json", "--ignore-scripts", "--pack-destination", outDir], SERVER))[0];
   const sourcePkg = JSON.parse(fs.readFileSync(path.join(SERVER, "package.json"), "utf8"));

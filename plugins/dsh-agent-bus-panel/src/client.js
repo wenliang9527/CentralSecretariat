@@ -1484,7 +1484,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'abp-note' },
               h('span', {
                 className: 'abp-noteMore',
-                title: '池席 as_tag 即席名，只在所属项目内可认领（t-0060 §四 乙案）。项目身份池：每项目一套身份编制（默认 5 席）。点卯三参齐传 bus_checkin(seat:\"池〈席名〉\", workspace, session_id)；池席不进 duty.json，占用落 identity-pools 池文件。池参议只做项目内自查/组织复核，不构成跨源 L1 独立复核（省审）。',
+                title: '池席 as_tag 即席名，只在所属项目内可认领。项目身份池：每项目一套身份编制（默认 5 席）。点卯三参齐传 bus_checkin(seat:\"池〈席名〉\", workspace, session_id)；池席不进 duty.json，占用落 identity-pools 池文件。池参议只做项目内自查/组织复核，不构成跨源 L1 独立复核（省审）。',
               }, '口径')),
             pools.map(function (p, pi) {
               // 折叠状态：本组件无 state（memo 化，见 ViewCourt 包装注释）——用 props 透传的
@@ -1508,7 +1508,7 @@ window.__ModuleLoader__.load({
                         r.provincial
                           ? h('span', {
                               className: 'abp-lv inferred',
-                              title: '池参议＝省审边界：只做项目内自查/组织复核，不构成跨源 L1 独立复核；跨源复核仍由全局参议承担（t-0060 §四、SKILL v2.10）',
+                              title: '池参议＝省审边界：只做项目内自查/组织复核，不构成跨源 L1 独立复核；跨源复核仍由全局参议承担',
                             }, '省审')
                           : null,
                         r.off_template

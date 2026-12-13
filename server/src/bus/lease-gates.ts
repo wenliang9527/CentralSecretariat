@@ -95,7 +95,7 @@ export function wireLeaseGates(deps: LeaseGatesDeps) {
     if (sidOp !== null && sidOp === sidHolder) return; // 同会话多 tag（防御口③；ws＋agent 精确解析——跨池同席名按任务工作区池优先）
     throw new BusError(
       "LEASE_SESSION_MISMATCH",
-      `任务租约属会话（holder_session=${task.holder_session}），而操作者 tag=${sessionTag} 是同一 agent_id 的另一会话——多会话不得互相冒领收尾/续约/取消（t-0142 错置实弹护栏）。本人收尾请用 claim 时的 as_tag，或省略 as_tag（宽限条款）收尾。`,
+      `任务租约属会话（holder_session=${task.holder_session}），而操作者 tag=${sessionTag} 是同一 agent_id 的另一会话——多会话不得互相冒领收尾/续约/取消。本人收尾请用 claim 时的 as_tag，或省略 as_tag（宽限条款）收尾。`,
       { task_id: task.task_id, holder_session: task.holder_session, operator_tag: sessionTag },
     );
   }

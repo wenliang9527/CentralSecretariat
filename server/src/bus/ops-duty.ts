@@ -414,7 +414,7 @@ export function wireOpsDuty(deps: OpsDutyDeps) {
         const warning = incomingSid === undefined
           ? `未传 session_id，duty 条目沿用旧值 ${own.session_id ?? "（无）"}——若你已更换会话（宿主重启/新开会话），投递将路由到旧会话（窗口不可见）；请以当前会话 id 显式重新点卯`
           : !sidRefreshed
-            ? `session_id 与现有条目相同（${incomingSid}）——若你已更换会话，这是旧值抄写错误（t-0285/0286 窗口不可见事故根因）；请核对当前会话 id 后重新点卯`
+            ? `session_id 与现有条目相同（${incomingSid}）——若你已更换会话，这是旧值抄写错误（沿用旧会话 id 正是「投递成功但窗口不可见」的成因）；请核对当前会话 id 后重新点卯`
             : undefined;
         return { ok: true, seat: seat.seat, seal: seat.seal, tag: own.tag, generated: false, takeover: false, ...(warning !== undefined ? { warning } : {}), duty: [...rt.duty.duty], state_digest: buildSK(p, [...p.workspace_roots]) };
       }
@@ -436,7 +436,7 @@ export function wireOpsDuty(deps: OpsDutyDeps) {
       const warning2 = incomingSid2 === undefined
         ? `未传 session_id，duty 条目沿用旧值 ${selfEntry.session_id ?? "（无）"}——若你已更换会话（宿主重启/新开会话），投递将路由到旧会话（窗口不可见）；请以当前会话 id 显式重新点卯`
         : !sidRefreshed2
-          ? `session_id 与现有条目相同（${incomingSid2}）——若你已更换会话，这是旧值抄写错误（t-0285/0286 窗口不可见事故根因）；请核对当前会话 id 后重新点卯`
+          ? `session_id 与现有条目相同（${incomingSid2}）——若你已更换会话，这是旧值抄写错误（沿用旧会话 id 正是「投递成功但窗口不可见」的成因）；请核对当前会话 id 后重新点卯`
           : undefined;
       return { ok: true, seat: seat.seat, seal: seat.seal, tag, generated, takeover: false, ...(warning2 !== undefined ? { warning: warning2 } : {}), duty: [...rt.duty.duty], state_digest: buildSK(p, [...p.workspace_roots]) };
     }

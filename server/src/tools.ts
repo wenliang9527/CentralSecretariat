@@ -208,7 +208,7 @@ export function registerBusTools(mcp: McpServer, getRt: () => Runtime): void {
   mcp.registerTool(
     "bus_claim",
     {
-      description: "原子认领任务：写租约（缺省 600s，可 lease_ms 指定 ≤3600s——落任务上三续约点跟随）＋epoch+1，返回任务上下文、已有 artifact 列表与最后一个完整 artifact（接手从最大 n 续号）。ready/blocked 才可认领。认领前先确认无人在持：用 bus_status 的 events 增量窗核对该单最近的 task.claimed／task.lease_expired 行（holding/lease_owner 只显自己的持单，别人的租约看板不可见）——已被持租的单不得尝试认领，撞车面靠确认而非试错；租约过期回 ready 后再认领即合法接手（E2 EV-09 御批补句 2026-11-25，指路面按 dsh 一手核验修正）。",
+      description: "原子认领任务：写租约（缺省 600s，可 lease_ms 指定 ≤3600s——落任务上三续约点跟随）＋epoch+1，返回任务上下文、已有 artifact 列表与最后一个完整 artifact（接手从最大 n 续号）。ready/blocked 才可认领。认领前先确认无人在持：用 bus_status 的 events 增量窗核对该单最近的 task.claimed／task.lease_expired 行（holding/lease_owner 只显自己的持单，别人的租约看板不可见）——已被持租的单不得尝试认领，撞车面靠确认而非试错；租约过期回 ready 后再认领即合法接手。",
       inputSchema: z.object({ task_id: z.string().describe("任务 id"), lease_ms: z.number().int().positive().max(3_600_000).optional().describe("租约时长 ms（≤3600000；缺省 600s。认领即定，后续续约跟随——长审单类任务设大防静默断租）"), ...wsParam, ...asTagParam }),
     },
     async (args: unknown, toolCtx: unknown) => {
@@ -367,7 +367,7 @@ export function registerBusTools(mcp: McpServer, getRt: () => Runtime): void {
   mcp.registerTool(
     "bus_lease_table",
     {
-      description: "查「谁正在持什么」：当前被持租的单列表，四字段 task_id/status/lease_owner/lease_expires。默认只列你观测过的工作区；task_id 单查一张单全局可达（撞车诊断最小口径）；all_workspaces=true 跨区全表限编制内席位。查了才付预算（不进骨架档恒附面）。认领前撞车诊断用——先确认后认领，不试错（E2 EV-09 御批落地面）。只读。",
+      description: "查「谁正在持什么」：当前被持租的单列表，四字段 task_id/status/lease_owner/lease_expires。默认只列你观测过的工作区；task_id 单查一张单全局可达（撞车诊断最小口径）；all_workspaces=true 跨区全表限编制内席位。查了才付预算（不进骨架档恒附面）。认领前撞车诊断用——先确认后认领，不试错。只读。",
       inputSchema: z.object({
         task_id: z.string().optional().describe("单查：只看这一张单（全局可达）"),
         all_workspaces: z.boolean().optional().describe("跨区全表（默认 false）——限编制内席位（seats.json 编制 agent_id 命中，编制外拒）"),

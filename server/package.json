@@ -1,6 +1,6 @@
 {
   "name": "@wenliang9527/agent-bus",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "CentralSecretariat — 多 IDE / 多 Agent 协作总线（MCP Streamable HTTP, 单机单例）",
   "type": "module",
   "private": true,
@@ -30,11 +30,15 @@
     "bus": "bin/bus.mjs"
   },
   "files": [
-    "bin/",
+    "bin/bus.mjs",
+    "bin/launch.mjs",
+    "bin/setup.mjs",
+    "bin/shim-launcher.mjs",
     "templates/",
     "package.json",
     "README.md",
-    "dist/"
+    "dist/",
+    "!dist/**/*.map"
   ],
   "scripts": {
     "up": "tsx bin/bus.ts up",

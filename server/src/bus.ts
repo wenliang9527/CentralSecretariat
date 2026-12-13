@@ -543,7 +543,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       if (gapSegments.length > 0) {
         // 可观测：这条窗口被补上时必须留痕——不然「修好了」和「本来就没坏」看起来一样。
         rt.reconcileWarnings.push(
-          `[${w.key}] 快照覆盖水位 ${ctx.snapshot.coveredSeq} 之后的已索引封段已补入重放面：${gapSegments.join("、")}（HX-04 崩点三窗口，t-0483）`,
+          `[${w.key}] 快照覆盖水位 ${ctx.snapshot.coveredSeq} 之后的已索引封段已补入重放面：${gapSegments.join("、")}`,
         );
       }
       if (ghosts.size > 0 || dupEventIds > 0) {
@@ -668,7 +668,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
       }
       if (rebuiltFromEvents > 0) {
         rt.reconcileWarnings.push(
-          `[${w.key}] 快照 ${beforeRebuild} 条／事件重建补全 ${rebuiltFromEvents} 条任务态（硬杀窗口丢失，已按事件流重建——P0 缺陷 t-0051 修复，不静默）`,
+          `[${w.key}] 快照 ${beforeRebuild} 条／事件重建补全 ${rebuiltFromEvents} 条任务态（硬杀窗口丢失，已按事件流重建，不静默）`,
         );
       }
       if (rebuiltUpdatedIds.size > 0) {
@@ -897,7 +897,7 @@ export function createRuntime(opts: RuntimeOptions = {}): Runtime {
         // t-0469 实弹 P1 修：终态对账。此前无此面，启动对账把 11 月全史终态单回填成 pending。
         if (rec.ackedTerminal.length > 0)
           rt.reconcileWarnings.push(
-            `[${ctx.key}] outbox 对账结清 ${rec.ackedTerminal.length} 条终态单投递（已 completed/failed/cancelled/expired——投了是僵尸唤醒，t-0469 实锚）`,
+            `[${ctx.key}] outbox 对账结清 ${rec.ackedTerminal.length} 条终态单投递（已 completed/failed/cancelled/expired——投了是僵尸唤醒）`,
           );
         if (rec.skippedStale.length > 0)
           rt.reconcileWarnings.push(

@@ -39,7 +39,9 @@ test("acc-64② JS 启动器可直接运行 help", () => {
 test("acc-64③ npm pack→install 后 bus.mjs 可运行（覆盖依赖 hoist）", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc64-pack-"));
   try {
-    execFileSync(process.execPath, [path.join(serverDir, "scripts", "build.mjs")], { cwd: serverDir, stdio: "ignore" });
+    // stderr 留管道：构建失败时报错里带得出原因（此前整路 ignore，只见 exit 1——12-13 全矩阵
+    // 并发实锚：build 秒退而查不到是哪一步）。
+    execFileSync(process.execPath, [path.join(serverDir, "scripts", "build.mjs")], { cwd: serverDir, stdio: ["ignore", "ignore", "pipe"] });
     const raw = execFileSync(process.execPath, [resolveNpmCli(), "pack", "--json", "--ignore-scripts", "--pack-destination", tmp], { cwd: serverDir, encoding: "utf8" });
     const info = JSON.parse(raw);
     const files = info[0].files.map((f: { path: string }) => f.path);

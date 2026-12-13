@@ -1,11 +1,13 @@
-// release-candidate 回归：校验和、SPDX SBOM 形状、dist 新鲜度闸。
+// release-candidate 回归：校验和、SPDX SBOM 形状、dist 新鲜度闸、快照树闸。
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { sha256File, makeSbom, publicManifest, distDrift } from "./release-candidate.mjs";
+import { sha256File, makeSbom, publicManifest, distDrift, assertSnapshotTree, createCandidate } from "./release-candidate.mjs";
+
+const IS_SNAPSHOT = fs.existsSync(path.resolve(import.meta.dirname, "..", ".agent-bus-snapshot"));
 
 test("release-candidate① sha256File 稳定且随内容变化", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "release-hash-"));
@@ -108,5 +110,34 @@ test("release-candidate⑤ 同一份源码独立构建两次必须逐字节一�
     assert.deepEqual(drift, [], "两次独立构建的产物不一致——新鲜度闸会拒发每一次合法发布");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 });
+  }
+});
+
+test("release-candidate⑥ 发布包只能从公开快照树出（主仓出包＝本机真实 id／路径随包发到 npm）", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "release-snap-"));
+  try {
+    // 无标记：拒，且报错指路（去快照仓跑）
+    assert.throws(() => assertSnapshotTree(tmp), /公开快照树[\s\S]*RELEASING §6/);
+    // 有标记：放行
+    fs.writeFileSync(path.join(tmp, ".agent-bus-snapshot"), "snapshot-marker v1\n");
+    assert.doesNotThrow(() => assertSnapshotTree(tmp));
+    // 只认仓根的标记：挪进子目录不算
+    fs.mkdirSync(path.join(tmp, "server"));
+    fs.renameSync(path.join(tmp, ".agent-bus-snapshot"), path.join(tmp, "server", ".agent-bus-snapshot"));
+    assert.throws(() => assertSnapshotTree(tmp), /公开快照树/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  // 本树自身：快照树放行（CI 在快照树上跑本件）；主仓拒绝，且整链在任何构建／打包之前就停、不留输出目录
+  if (IS_SNAPSHOT) {
+    assert.doesNotThrow(() => assertSnapshotTree());
+    return;
+  }
+  const out = path.join(os.tmpdir(), `release-snap-out-${process.pid}`);
+  try {
+    assert.throws(() => createCandidate(out), /公开快照树/);
+    assert.equal(fs.existsSync(out), false, "拒发前不得创建输出目录");
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
   }
 });

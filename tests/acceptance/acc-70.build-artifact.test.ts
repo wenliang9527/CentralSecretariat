@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, type ExecFileSyncException } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import net from "node:net";
@@ -184,4 +184,65 @@ test("acc-70④ bench --check 达到启动、内存与 token 预算", () => {
   assert.ok(out.rss_mb <= 100, `rss ${out.rss_mb}MB > 100MB`);
   assert.ok(out.bus_status_first_bytes <= 8192, `first status ${out.bus_status_first_bytes}B > 8192B`);
   assert.ok(out.bus_status_second_bytes <= 1024, `second status ${out.bus_status_second_bytes}B > 1024B`);
+});
+
+/** 临时 outDir 上跑构建（不动 server/dist——生产总线所在树）。 */
+function buildTo(out: string, env: Node.ProcessEnv = {}): void {
+  execFileSync(process.execPath, [buildScript, "--out", out], { cwd: serverDir, stdio: "pipe", env: { ...process.env, ...env } });
+}
+
+test("acc-70⑤ 构建锁：属主已死的锁自动接管；活锁只等不抢", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc70-lock-"));
+  try {
+    const out = path.join(tmp, "dist");
+    const lock = `${out}.build-lock`;
+    const owner = path.join(lock, "owner.pid");
+    // 属主已死（奇数 pid 在 Windows 上不存在——pid 恒为 4 的倍数）：接管后正常构建，收尾清锁。
+    fs.mkdirSync(lock);
+    fs.writeFileSync(owner, `${0x7fffffff}\n`);
+    buildTo(out);
+    assert.ok(fs.existsSync(path.join(out, "bus.mjs")), "接管陈旧锁后应正常产出");
+    assert.equal(fs.existsSync(lock), false, "构建收尾清掉自己持有的锁");
+    // 旧版无属主文件的锁：建立超过 5s 即视为无主。
+    fs.mkdirSync(lock);
+    const past = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, past, past);
+    buildTo(out);
+    assert.equal(fs.existsSync(lock), false, "无属主的陈旧锁应被接管并清理");
+    // 活锁（属主＝本测试进程）：只等不抢——等满报错指路，产物与锁都原样。
+    fs.mkdirSync(lock);
+    fs.writeFileSync(owner, `${process.pid}\n`);
+    const before = fs.statSync(out).mtimeMs;
+    let caught: ExecFileSyncException | undefined;
+    try {
+      buildTo(out, { BUS_BUILD_LOCK_WAIT_MS: "300" });
+    } catch (e) {
+      caught = e as ExecFileSyncException;
+    }
+    assert.ok(caught !== undefined, "活锁在场时不得开跑");
+    assert.match(String(caught?.stderr), new RegExp(`构建锁等待超时[\\s\\S]*持有者 pid ${process.pid}`));
+    assert.equal(fs.readFileSync(owner, "utf8").trim(), String(process.pid), "活锁不得被抢");
+    assert.equal(fs.statSync(out).mtimeMs, before, "等锁期间不得动产物");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("acc-70⑥ 换目录遇瞬时占用（EPERM）重试后成功，且不留临时目录", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bus-acc70-rename-"));
+  try {
+    const out = path.join(tmp, "dist");
+    buildTo(out);
+    const marker = path.join(out, "from-first-build.txt");
+    fs.writeFileSync(marker, "stale");
+    // 紧挨着的上一次构建刚写出的目录被杀软／索引器扫着时，rename 报 EPERM——全矩阵并发实锚，
+    // 真实占用无法稳定复现，用注入点模拟「第一次换目录失败一次」。
+    buildTo(out, { BUS_BUILD_FAULT: "rename:eperm-once" });
+    assert.ok(fs.existsSync(path.join(out, "bus.mjs")), "瞬时占用重试后应正常产出");
+    assert.equal(fs.existsSync(marker), false, "旧产物应随换目录被替换");
+    const leftovers = fs.readdirSync(tmp).filter((n) => /\.(?:bak|tmp|stale)-\d+$/.test(n) || n.endsWith(".build-lock"));
+    assert.deepEqual(leftovers, [], `构建后不得留临时目录或锁：${leftovers.join(", ")}`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 });
+  }
 });

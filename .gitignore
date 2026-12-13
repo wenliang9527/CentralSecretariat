@@ -1,5 +1,6 @@
 node_modules/
 /server/dist/
+/artifacts/
 *.tsbuildinfo
 *.log
 *.log.[0-9]*

@@ -14,7 +14,7 @@
 | `bench-scale.mjs` | **规模基准（手动门）**：合成 N 万事件台账量 startup／RSS／bus_status p95；`--check` 按方案卷 §六·QX-01 三阈值判红绿（startup≤500ms／RSS≤150MB／p95≤30ms）。**不进 quick profile**（10 万事件一轮约 1 分钟，进 CI 会膨胀分钟数），改动启动/重放/热路径后手跑 |
 | `verify-dx.mjs` | DX 专项验证入口 |
 | `install-host-plugin.mjs` | DSH／zcode 插件安装向导；默认 dry-run |
-| `release-candidate.mjs` | 生成发布候选包、SPDX SBOM 与 SHA256 校验和；不执行发布 |
+| `release-candidate.mjs` | 生成发布候选包、SPDX SBOM 与 SHA256 校验和；只从公开快照树出包（主仓运行即拒），不执行发布 |
 | `test-release-workflow.mjs` | 发布 workflow 静态锚：tag 目标、顺序发布、半发布状态与版本一致 |
 | `ci-pack-smoke.mjs` | CI pack→install→help→**shim 首调**（发布包无 src/ 形态回归：首调必过＋指纹非 unknown）；派生 scope 包 tarball 与安装目录 |
 

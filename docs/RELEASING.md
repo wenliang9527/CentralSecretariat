@@ -59,15 +59,23 @@ gh run watch <run-id> --exit-status      # 七 job 全绿才算过
 
 七 job：`snapshot` / `test (22)` / `test (24)` / `macos (22)` / `macos (24)` / `lint-format-coverage` / `crossplatform`。
 
-## 6. 生成发布候选三资产
+## 6. 生成发布候选三资产（在公开快照仓目录内）
+
+以下命令在 §4 已 `cd export/oss-ci` 的目录里执行。**发布包必须从公开快照树出**：
 
 ```bash
-npm --prefix server run build            # 确保 dist 与源码同步
-node tools/release-candidate.mjs         # 默认输出 artifacts/release-candidate
+npm ci --prefix server                  # 快照仓的依赖（每次重导镜像会清掉，发布前装）
+npm --prefix server run build           # 确保 dist 与源码同步
+node tools/release-candidate.mjs        # 默认输出 artifacts/release-candidate（已被 .gitignore 盖住）
 ```
 
 得到：`<pkg>-X.Y.Z.tgz`、`sbom.spdx.json`、`SHA256SUMS`、`candidate.json`。
 核对 `candidate.json` 的 `version` 与 `sha256`；tgz 的 `package.json` 应已去掉 `private`。
+
+- 在主仓运行会被拒绝（`拒绝生成发布候选：本树不是公开快照树`）。公开快照经导出器的净化替换与
+  泄露扫描门，主仓没有——从主仓出包会把本机真实 agent id、session tag、机器路径随包发到 npm。
+  2026-12-13 实锚：0.3.4 及更早版本的候选都出自主仓，带着这些内容发布了。
+- 发布包因此与 Release 的 tag 同源：包内文件都来自该 tag 检出树的构建。
 
 ## 7. GitHub Release
 
@@ -123,6 +131,7 @@ curl -s -o /dev/null -w "%{http_code}\n" \
 | 现象 | 含义 | 处置 |
 |---|---|---|
 | CI 七 job 任一红 | 快照树有问题 | 主仓修 → 重导 → 重推（勿直接改 oss-ci） |
+| `release-candidate.mjs` 报「本树不是公开快照树」 | 在主仓出了包 | 回到 §4 的快照仓目录，按 §6 执行 |
 | `gh release create` 422 | `--target` 用了短 SHA | 换全哈希 |
 | npm `EPRIVATE` | 从源码树发布了 | 改发 candidate tgz |
 | npm 409 staged | 已受理、传播中 | 等 5~15 分钟，勿升版 |

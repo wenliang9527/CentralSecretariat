@@ -1,4 +1,5 @@
 // release-candidate.mjs — 生成可审计发布候选包、SPDX SBOM 与校验和；绝不真实发布。
+// 只从公开快照树出包（见 assertSnapshotTree）。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -137,7 +138,27 @@ function assertDistFresh() {
   }
 }
 
+/** 发布包只能从公开快照树出。公开仓经 export-oss.mjs 的净化替换与泄露扫描门，主仓没有——
+ *  从主仓出包等于把本机真实 agent id／session tag／机器路径随包发到 npm。2026-12-13 实锚：
+ *  发布流程写的是「快照仓目录内出包」，实际历次都在主仓跑，0.3.4 及更早的包都带着这些内容。
+ *  快照树的标记文件＝.agent-bus-snapshot（导出器在扫描门 PASS 之后写入，见 export-oss.mjs）。
+ *  这里只认仓根的标记，不往下找子目录。 */
+export function assertSnapshotTree(root = ROOT) {
+  if (!fs.existsSync(path.join(root, ".agent-bus-snapshot"))) {
+    throw new Error(
+      [
+        "拒绝生成发布候选：本树不是公开快照树（仓根缺 .agent-bus-snapshot）。",
+        "npm 包必须与 GitHub Release 的 tag 同源——公开快照经净化替换与泄露扫描门，主仓没有，",
+        "从主仓出包会把本机真实 agent id／session tag／机器路径随包发到 npm。",
+        "正路：主仓提交 → node tools/export-oss.mjs → 镜像到公开快照仓并推送 → CI 全绿 →",
+        "在快照仓目录内 npm ci --prefix server && npm --prefix server run build && node tools/release-candidate.mjs（RELEASING §6）。",
+      ].join("\n"),
+    );
+  }
+}
+
 export function createCandidate(outDir) {
+  assertSnapshotTree();
   if (!fs.existsSync(path.join(SERVER, "dist", "bus.mjs"))) throw new Error("缺 dist/bus.mjs；先运行 npm --prefix server run build");
   assertDistFresh();
   fs.mkdirSync(outDir, { recursive: true });
@@ -186,6 +207,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const args = process.argv.slice(2);
   const i = args.indexOf("--out");
   const out = path.resolve(i >= 0 && args[i + 1] ? args[i + 1] : path.join(ROOT, "artifacts", "release-candidate"));
-  const summary = createCandidate(out);
-  console.log(JSON.stringify(summary, null, 2));
+  try {
+    const summary = createCandidate(out);
+    console.log(JSON.stringify(summary, null, 2));
+  } catch (err) {
+    // 闸类失败只打原因不打栈：读者要的是「去哪跑／先做什么」，不是 at 文件行号。
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
 }

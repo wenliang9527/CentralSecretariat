@@ -17,16 +17,103 @@ const outDir = path.resolve(
   outIdx >= 0 && args[outIdx + 1] ? args[outIdx + 1] : path.join(serverDir, "dist"),
 );
 const lockDir = `${outDir}.build-lock`;
+const lockOwner = path.join(lockDir, "owner.pid");
 const tmpDir = `${outDir}.tmp-${process.pid}`;
 const backupDir = `${outDir}.bak-${process.pid}`;
 
-for (let i = 0; ; i++) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Windows 瞬时占用的错误码：文件正被别的进程打开、目录正被删除时，rename／mkdir 会报这几个码。
+ *  典型来源＝杀软与索引器扫刚写出的产物、并发启动的 shim 正在读 dist；等一下再试即过。 */
+const TRANSIENT = new Set(["EPERM", "EBUSY", "EACCES", "ENOTEMPTY"]);
+// 故障注入（只给测试用，env BUS_BUILD_FAULT=rename:eperm-once）：本进程第一次换目录报一次 EPERM。
+const injectRenameFault = process.env.BUS_BUILD_FAULT === "rename:eperm-once";
+let renameFaultUsed = false;
+const renameWithRetry = async (from, to) => {
+  for (let i = 0; ; i++) {
+    try {
+      if (injectRenameFault && !renameFaultUsed) {
+        renameFaultUsed = true;
+        throw Object.assign(new Error(`注入的瞬时占用：rename ${from} → ${to}`), { code: "EPERM" });
+      }
+      fs.renameSync(from, to);
+      return;
+    } catch (e) {
+      if (!TRANSIENT.has(e.code) || i >= 40) throw e;
+      await sleep(50);
+    }
+  }
+};
+
+// 构建锁：同 outDir 的构建串行（矩阵里 acc-64③ 与 acc-70 各起一份 build 是常态）。
+// 属主 pid 落盘——持有者异常退出（kill／断电）时 finally 不执行、锁留在盘上，后来者见属主已死
+// 即接管，不必人工删锁（2026-12-13 之前锁无属主，一留就是之后每次构建都败）。
+// 等待上限默认 30s；BUS_BUILD_LOCK_WAIT_MS 只给测试用。
+const lockWaitMs =
+  Number(process.env.BUS_BUILD_LOCK_WAIT_MS) > 0 ? Number(process.env.BUS_BUILD_LOCK_WAIT_MS) : 30_000;
+const readLockOwner = () => {
+  try {
+    const pid = Number(fs.readFileSync(lockOwner, "utf8").trim());
+    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const isAlive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code !== "ESRCH"; // EPERM＝进程存在但无权发信号
+  }
+};
+/** 锁是否已无人持有。无属主文件时按锁目录的建立时间给 5s 宽限——可能是持有者刚建锁还没写。 */
+const lockAbandoned = () => {
+  const pid = readLockOwner();
+  if (pid !== undefined) return pid !== process.pid && !isAlive(pid);
+  try {
+    return Date.now() - fs.statSync(lockDir).mtimeMs > 5_000;
+  } catch {
+    return false;
+  }
+};
+// 先 rename 再删：rename 只对一个等待者成功，两个等待者同时判死也不会互删对方刚建的新锁。
+const takeOverLock = () => {
+  const stale = `${lockDir}.stale-${process.pid}`;
+  try {
+    fs.renameSync(lockDir, stale);
+  } catch {
+    return;
+  }
+  try {
+    fs.rmSync(stale, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 });
+  } catch {
+    /* 只占盘不成害 */
+  }
+};
+
+const lockDeadline = Date.now() + lockWaitMs;
+for (;;) {
+  let created = false;
   try {
     fs.mkdirSync(lockDir);
+    created = true;
+    fs.writeFileSync(lockOwner, `${process.pid}\n`);
     break;
   } catch (e) {
-    if (e.code !== "EEXIST" || i >= 100) throw e;
-    await new Promise((r) => setTimeout(r, 20));
+    // 锁已建但属主没写上：不带属主离场（其余等待者按 5s 宽限接管）。
+    if (created) throw e;
+    // EEXIST＝锁被占；瞬时码＝上一个持有者正在删锁。其余直接抛。
+    if (e.code !== "EEXIST" && !TRANSIENT.has(e.code)) throw e;
+    if (lockAbandoned()) takeOverLock();
+    if (Date.now() >= lockDeadline) {
+      const holder = readLockOwner();
+      throw new Error(
+        `构建锁等待超时（${lockWaitMs}ms）：${lockDir} 仍被占用` +
+          (holder === undefined ? "（无属主记录）" : `（持有者 pid ${holder}）`) +
+          "；确认没有构建在跑后删掉该目录再试",
+      );
+    }
+    await sleep(20);
   }
 }
 
@@ -127,11 +214,13 @@ try {
     copyPluginTree(path.join(pluginSrc, "src"), path.join(pluginDest, "src"));
   }
   await Promise.all(jobs);
-  if (fs.existsSync(outDir)) fs.renameSync(outDir, backupDir);
+  // 换目录带瞬时错误重试：紧挨着的上一次构建刚写出的 dist 可能还在被杀软／索引器扫描，
+  // 此刻 rename 报 EPERM——等一下即过，不该让构建失败（全矩阵并发时实锚）。
+  if (fs.existsSync(outDir)) await renameWithRetry(outDir, backupDir);
   try {
-    fs.renameSync(tmpDir, outDir);
+    await renameWithRetry(tmpDir, outDir);
   } catch (e) {
-    if (fs.existsSync(backupDir)) fs.renameSync(backupDir, outDir);
+    if (fs.existsSync(backupDir)) await renameWithRetry(backupDir, outDir).catch(() => {});
     throw e;
   }
   // t-0471 登记面：backupDir 清理用 force＋重试——Windows 下 dist.bak-<pid> 常被 AV/索引器
@@ -144,6 +233,18 @@ try {
   }
   console.log(`build ok → ${outDir}`);
 } finally {
-  fs.rmSync(lockDir, { recursive: true, force: true });
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  // 只清自己的锁：属主不是自己＝已被后来者接管，不动它。删不掉也不阻塞构建——空锁目录的
+  // 属主已退出，后来者会按「属主已死」接管。
+  if (readLockOwner() === process.pid) {
+    try {
+      fs.rmSync(lockDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 });
+    } catch {
+      /* 后来者接管 */
+    }
+  }
+  try {
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 });
+  } catch {
+    /* 孤儿 tmp 由下一次构建持锁后清理（见上） */
+  }
 }

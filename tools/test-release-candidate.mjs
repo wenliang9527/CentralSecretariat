@@ -5,7 +5,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { sha256File, makeSbom, publicManifest, distDrift, assertSnapshotTree, createCandidate } from "./release-candidate.mjs";
+import {
+  sha256File,
+  makeSbom,
+  publicManifest,
+  distDrift,
+  assertSnapshotTree,
+  createCandidate,
+} from "./release-candidate.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const IS_SNAPSHOT = fs.existsSync(path.join(ROOT, ".agent-bus-snapshot"));
@@ -41,7 +48,12 @@ test("release-candidate③ SBOM 含根包与 lockfile 依赖", () => {
       "node_modules/zod": { version: "4.2.0", license: "MIT" },
     },
   };
-  const sbom = makeSbom({ pkg, lock, files: [{ path: "dist/bus.mjs", sha256: "a".repeat(64) }], created: "2026-12-05T00:00:00.000Z" });
+  const sbom = makeSbom({
+    pkg,
+    lock,
+    files: [{ path: "dist/bus.mjs", sha256: "a".repeat(64) }],
+    created: "2026-12-05T00:00:00.000Z",
+  });
   assert.equal(sbom.spdxVersion, "SPDX-2.3");
   assert.equal(sbom.name, "agent-bus@0.1.0");
   assert.ok(sbom.packages.some((p) => p.name === "agent-bus"));
@@ -129,8 +141,9 @@ test("release-candidate⑥ 发布包只能从公开快照树出（主仓出包�
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  // 本树自身：快照树放行并真跑一遍出包（CI 快照 job 在此树上跑本件——只验「拒」不验「能出」，
-  // 出包正路无人看守）；主仓拒绝，且整链在任何构建／打包之前就停、不留输出目录。
+  // 本树自身：快照树放行并真跑一遍出包；主仓拒绝，且整链在任何构建／打包之前就停、不留输出目录。
+  // 真跑分支只在「在带标记的树上跑本件」时执行（本地发布流程/导出验证）；公共仓 CI 的 snapshot
+  // job 因快照不随 export-oss.mjs 而整步跳过，不能指望 CI 替我们看守出包正路。
   if (IS_SNAPSHOT) {
     assert.doesNotThrow(() => assertSnapshotTree());
     // 临时目录落输出目录旁边（本会话沙箱内新落盘二进制只能写工作区内，系统临时目录必败）：
@@ -139,7 +152,10 @@ test("release-candidate⑥ 发布包只能从公开快照树出（主仓出包�
     try {
       const summary = createCandidate(out);
       assert.match(summary.version, /^\d+\.\d+\.\d+$/, `版本号形状不对：${summary.version}`);
-      assert.ok(summary.file_count > 50, `发布包应三四十个文件以上（实得 ${summary.file_count}）——打包面坏了`);
+      assert.ok(
+        summary.file_count > 50,
+        `发布包应三四十个文件以上（实得 ${summary.file_count}）——打包面坏了`,
+      );
       assert.ok(fs.existsSync(path.join(out, summary.tarball)), "tarball 应落盘");
       assert.ok(fs.existsSync(path.join(out, "SHA256SUMS")), "SHA256SUMS 应落盘");
       assert.ok(fs.existsSync(path.join(out, "candidate.json")), "candidate.json 应落盘");

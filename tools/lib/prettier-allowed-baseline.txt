@@ -178,7 +178,6 @@ tools/test-mutation-anchors.mjs
 tools/test-orphan-sentinel.mjs
 tools/test-pool-ws-scope.mjs
 tools/test-probe-mcode-sidecar.mjs
-tools/test-release-candidate.mjs
 tools/test-release-workflow.mjs
 tools/test-snapshot-links.mjs
 tools/test-wake-core-judge.mjs

@@ -20,8 +20,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let config = null;
 try {
   ({ config } = await import("./lib/typescript-eslint-min.mjs"));
-} catch {
-  // 根依赖未装（CI 的 test/crossplatform/macos job）：下面两层都跳过
+} catch (err) {
+  // 只认「根依赖未装」（ERR_MODULE_NOT_FOUND）一种失败；规则面自身坏了必须炸出来，不能静默跳过。
+  if (err?.code !== "ERR_MODULE_NOT_FOUND") throw err;
 }
 
 /** 只认本规则面用到的三种写法：双星加斜杠（零或多层目录）、双星、单星（不跨目录）。 */

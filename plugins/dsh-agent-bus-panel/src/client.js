@@ -19,7 +19,6 @@ window.__ModuleLoader__.load({
   id: '@wenliang9527/dsh-agent-bus-panel',
   factory: function (require) {
     var module = { exports: {} }
-    var exports = module.exports
 
     var React = require('react')
     var h = React.createElement
@@ -88,6 +87,7 @@ window.__ModuleLoader__.load({
      * 战时视图（V3/V4）在当前编制下永远无数据——占着 2/8 的 tab 宽度。
      * 但**不删代码**：章程 §37 写明 fleet 扩编后战时可重启，删除会让重启时无视图可用。
      */
+    // eslint-disable-next-line no-unused-vars -- 有意保留（见上注）：战时可重启，且 client-core 同形锚要求在场
     function shouldShowTab(tab, wartimeEnabled) {
       return tab.wartime === true ? wartimeEnabled === true : true
     }
@@ -513,13 +513,6 @@ window.__ModuleLoader__.load({
       var s = String(key || '').replace(/\\/g, '/').replace(/\/+$/, '')
       var parts = s.split('/').filter(Boolean)
       return parts.length ? parts[parts.length - 1] : s
-    }
-
-    /** 父级路径（`d:/a/b/c` → `d:/a/b`），用于副标题。 */
-    function parentPath(key) {
-      var s = String(key || '').replace(/\\/g, '/').replace(/\/+$/, '')
-      var i = s.lastIndexOf('/')
-      return i > 0 ? s.slice(0, i) : ''
     }
 
     function fmtTime(iso) {

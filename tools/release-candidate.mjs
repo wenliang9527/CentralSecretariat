@@ -1,7 +1,6 @@
 // release-candidate.mjs — 生成可审计发布候选包、SPDX SBOM 与校验和；绝不真实发布。
 // 只从公开快照树出包（见 assertSnapshotTree）。
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -119,22 +118,29 @@ export function distDrift(freshDir, staleDir) {
   return drift;
 }
 
+/** 出包过程的临时目录：新鲜度闸的重建目录与暂存目录都落在这里，用完即删。
+ *  落在输出目录旁边、不取系统临时目录——受限沙箱里，会话内新装的二进制只能写工作区内，
+ *  取系统临时目录时「装完依赖就出包」必败（2026-12-13 发布实跑连败 4 次：esbuild 往系统临时
+ *  目录写产物报 Access is denied）。输出目录旁边一定写得出，默认位置（artifacts 目录）两棵树
+ *  都已被 .gitignore 盖住。 */
+function makeScratch(outDir) {
+  const parent = path.dirname(outDir);
+  fs.mkdirSync(parent, { recursive: true });
+  return fs.mkdtempSync(path.join(parent, `.${path.basename(outDir)}-scratch-`));
+}
+
 /** dist 新鲜度闸。本件 npm pack 用 --ignore-scripts，不触发 prepack，打的就是现成 dist。
  *  2026-12-13 自伤实锚：变异自证把 dist/shim.mjs 留在改动态，源文件已还原而候选照打不误，
  *  差一点把带变异代码的包当成候选；维护者「改了源码/模板/插件没重建」是同一种事故。
  *  在临时目录做一次新鲜构建，与现成 dist 逐字节比对（不动 server/dist——生产总线正从
  *  那里跑）；不一致即拒发：宁可拒发，不许发旧。 */
-function assertDistFresh() {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-bus-dist-fresh-"));
-  try {
-    execFileSync(process.execPath, [path.join(SERVER, "scripts", "build.mjs"), "--out", tmp], { cwd: SERVER, stdio: "pipe" });
-    const drift = distDrift(tmp, path.join(SERVER, "dist"));
-    if (drift.length > 0) {
-      const more = drift.length > 8 ? ` 等 ${drift.length} 项` : "";
-      throw new Error(`dist 陈旧：与当前源码的新鲜构建不一致（${drift.slice(0, 8).join("、")}${more}）——先运行 npm --prefix server run build`);
-    }
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 });
+function assertDistFresh(scratch) {
+  const fresh = path.join(scratch, "fresh");
+  execFileSync(process.execPath, [path.join(SERVER, "scripts", "build.mjs"), "--out", fresh], { cwd: SERVER, stdio: "pipe" });
+  const drift = distDrift(fresh, path.join(SERVER, "dist"));
+  if (drift.length > 0) {
+    const more = drift.length > 8 ? ` 等 ${drift.length} 项` : "";
+    throw new Error(`dist 陈旧：与当前源码的新鲜构建不一致（${drift.slice(0, 8).join("、")}${more}）——先运行 npm --prefix server run build`);
   }
 }
 
@@ -160,13 +166,23 @@ export function assertSnapshotTree(root = ROOT) {
 export function createCandidate(outDir) {
   assertSnapshotTree();
   if (!fs.existsSync(path.join(SERVER, "dist", "bus.mjs"))) throw new Error("缺 dist/bus.mjs；先运行 npm --prefix server run build");
-  assertDistFresh();
+  const scratch = makeScratch(outDir);
+  try {
+    return packFromStage(outDir, scratch);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 });
+  }
+}
+
+function packFromStage(outDir, scratch) {
+  assertDistFresh(scratch);
   fs.mkdirSync(outDir, { recursive: true });
   const sourcePack = JSON.parse(npm(["pack", "--json", "--ignore-scripts", "--pack-destination", outDir], SERVER))[0];
   const sourcePkg = JSON.parse(fs.readFileSync(path.join(SERVER, "package.json"), "utf8"));
   const pkg = publicManifest(sourcePkg);
   const lock = JSON.parse(fs.readFileSync(path.join(SERVER, "package-lock.json"), "utf8"));
-  const stage = fs.mkdtempSync(path.join(os.tmpdir(), "agent-bus-release-"));
+  const stage = path.join(scratch, "stage");
+  fs.mkdirSync(stage, { recursive: true });
   try {
     for (const f of sourcePack.files) {
       const dest = path.join(stage, f.path);
@@ -212,7 +228,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     console.log(JSON.stringify(summary, null, 2));
   } catch (err) {
     // 闸类失败只打原因不打栈：读者要的是「去哪跑／先做什么」，不是 at 文件行号。
-    console.error(err instanceof Error ? err.message : String(err));
+    // 子进程（新鲜构建）失败时把它的 stderr 一并带出——否则只见「命令失败」见不到是哪一步。
+    const detail = err instanceof Error && err.stderr ? `\n${String(err.stderr).trim()}` : "";
+    console.error((err instanceof Error ? err.message : String(err)) + detail);
     process.exit(1);
   }
 }

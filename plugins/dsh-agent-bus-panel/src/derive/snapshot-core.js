@@ -132,48 +132,6 @@ function pickTaskDetail(t) {
   };
 }
 
-function pickTask(t) {
-  const intent = typeof t.intent === "string" ? t.intent : undefined;
-  const lv = parseTaskLevel(intent);
-  return {
-    task_id: t.task_id,
-    status: t.status,
-    depth: t.depth,
-    parent_id: t.parent_id,
-    delegator: t.delegator,
-    delegatee: t.delegatee,
-    created_at: t.created_at,
-    terminal_at: t.terminal_at,
-    // B2/P2（t-0030 检单 F4）：intent 不再无提示截断。
-    // 原实现 slice(0,200) 会把平均 384 字的真意图砍掉 184 字，且用户看不出被截——
-    // 「旨意缺了一半还浑然不觉」比不给看更坏。改为：短意图照给全文；长意图给全文 +
-    // 一个显式长度标记，由界面决定折叠显示（见 client.js 详情面板）。
-    // 保留 intent_head 供列表类视图低成本预览（不传全文时用）。
-    intent,
-    intent_len: intent === undefined ? 0 : intent.length,
-    intent_head: intent === undefined ? undefined : intent.slice(0, 200),
-    intent_truncated: intent !== undefined && intent.length > 200,
-    // B2/P2（F3）：E 级（承接单）判定下沉到派生层——正则在客户端判会有两个坑：
-    // ① 曾经用 `t.intent` 存在性当行集，把「不适用」显示成「不合格」（25/25 误判）；
-    // ② 正则留客户端，任何字段裁剪都会再次踩。故此处一次算好布尔。
-    e_level: isHandoffIntent(intent),
-    task_level: lv.level,
-    task_level_explicit: lv.explicit,
-    markers: {
-      seal: intent !== undefined && /\[御批:已准/.test(intent),
-      permit: intent !== undefined && /\[准奏:/.test(intent),
-    },
-    reason: t.reason,
-    result_ref: t.result_ref,
-    summary: t.summary,
-    owner_history: t.owner_history,
-    progress_count: t.progress_count,
-    /** 「谁在干什么」：progress 自述尾部（最多最近 5 条，界面倒序显示） */
-    progress_log: t.progress_log.slice(-5),
-    last_actor: t.last_actor,
-  };
-}
-
 /**
  * B5/M4：外来代写入污染（R-A7）。
  *

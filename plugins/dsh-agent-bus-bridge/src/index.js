@@ -15,7 +15,6 @@
 // 依赖注入用「探形 + 软依赖」，同面板插件的既有姿势：硬 inject 会在无该服务的组合里
 // 让 apply 永不执行；这里靠 ctx.get 探测，运行期缺失只记诊断，不是加载失败。
 import fs from "node:fs";
-import path from "node:path";
 import { resolveConfig, renderTrigger } from "./config.js";
 import { runTick } from "./tick.js";
 import { loadState, saveState } from "./state.js";

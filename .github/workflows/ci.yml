@@ -3,9 +3,21 @@
 # Ubuntu/macOS 跑同一注册表的 POSIX profile（test-all --platform linux/darwin）；core 快照无 plugins/ 时自动 skip。
 # Windows 另跑导出快照全矩阵；快照仓缺 export-oss.mjs 时该条件步骤自动跳过。
 # bus-watch/canary 本体（读真 home）永不上 CI。
+# 2026-12-13 配置补齐：令牌最小权限、同分支并发取消、各 job 超时、npm 下载缓存、三个 action 升到 v7
+# （v4 已被 GitHub 强制切到 Node 24 运行并告警）。实测七 job 全程约 4.5 分钟。
 name: ci
 
 on: [push, pull_request]
+
+# 最小权限（2026-12-13）：本流程只读代码。不写的话令牌权限随仓库默认设置走。
+permissions:
+  contents: read
+
+# 同一分支／PR 的后一次推送取消前一次还在跑的：连续推送时七个 job 不堆积。
+# 发布以「该提交自己的 CI 全绿」为准，被取代的那次显示 cancelled 属预期。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lint-format-coverage:
@@ -14,14 +26,18 @@ jobs:
     # 独立于 test 矩阵——不进 quick profile 防 CI 分钟膨胀（方案卷方案第 4 条）；
     # coverage 只跑 13 套件集（tools/test-coverage.mjs 内注册表），非全矩阵。
     # 存量白名单过渡（eslint LINT_ALLOWED／prettier 基线清单）在脚本内生效，CI 无需特判。
+    # timeout：实测约 35 秒，留 15 分钟——挂死不再吃满默认的 6 小时。
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # format:check 增量模式读 git 工作树改动面（porcelain 需要 history 可用）
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
+          cache: npm # npm 下载缓存（按 server lockfile 取键）；根目录那步 install 同受益
+          cache-dependency-path: server/package-lock.json
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
@@ -29,6 +45,8 @@ jobs:
         run: npm install --no-package-lock
       - name: lint（eslint，白名单过渡存量降 warn）
         run: npm run lint
+      - name: lint 面锚（插件 .js 真跑层——test job 不装根依赖，这一层只在这里跑）
+        run: node --test tools/test-lint-face.mjs
       - name: format:check（prettier，基线白名单外必须过）
         run: npm run format:check
       - name: test:coverage（c8 V8 coverage，四核心文件 per-file 阈值门）
@@ -37,7 +55,7 @@ jobs:
           COVERAGE_DIR: ${{ runner.temp }}/coverage
       - name: 上传 coverage 报告（artifact，趋势可比较）
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-report
           path: ${{ runner.temp }}/coverage/
@@ -48,16 +66,20 @@ jobs:
     # W-c2 NTFS 大小写不敏感、池 junction、hooks.log 路径形态；ubuntu 跑同一套必红一批。
     # 与本地真机等价一平台，不拆「跨平台安全子集」防清单漂移。私有仓 Windows 分钟 2× 计费，
     # 手动 push 触发频率低，额度无虞）
+    # timeout：实测最长约 4.5 分钟（全矩阵），留 30 分钟。
     runs-on: windows-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         node-version: [22, 24]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
       # npm ci 必须先于类型门（首跑实锚 2026-12-01：裸 npx tsc 无本地 node_modules 时按包名
       # 解析，命中同名废弃包 tsc@2.0.4「This is not the tsc command」——两腿全红于此）
       - name: 安装依赖（npm ci，锁 lockfile）
@@ -81,11 +103,14 @@ jobs:
     # 只跑跨平台安全子集——acc 全量有 Windows 形态依赖（二跑实锚），不搬全套防清单漂移；
     # POSIX 专属验证面＝shim 冷启 detached 拉起（f1de839）＋零 init 自铸全链（acc-58 锚⑥⑦）。
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
@@ -104,15 +129,18 @@ jobs:
   macos:
     # macOS core＋shim＋快照门；宿主桌面注入面仍需对应 macOS 宿主实机验证。
     runs-on: macos-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         node-version: [22, 24]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
       - name: 安装依赖（npm ci，锁 lockfile）
         working-directory: server
         run: npm ci
@@ -137,11 +165,14 @@ jobs:
   snapshot:
     # 导出闭包回归门：只有主仓有 export-oss.mjs；公开快照仓会原样带过本 workflow，但条件为假直接跳过。
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
       - name: 导出快照并跑全矩阵（仅主仓）
         if: hashFiles('tools/export-oss.mjs') != ''
         shell: bash

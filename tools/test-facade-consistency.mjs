@@ -248,6 +248,19 @@ test("CI 不手抄套件清单：Ubuntu 走同一 test-all 注册表的 POSIX pr
   assert.match(read("tools/test-all.mjs"), /"darwin"/, "test-all 必须识别 darwin");
 });
 
+test("CI 配置不缺项：最小权限、并发取消、每个 job 有超时、action 主版本不落回已弃用线", () => {
+  const ci = read(".github/workflows/ci.yml");
+  assert.match(ci, /^permissions:\r?\n  contents: read\r?$/m, "顶层 permissions 应只给 contents: read（不依赖仓库默认令牌权限）");
+  assert.match(ci, /^concurrency:\r?\n  group: \S.*\r?\n  cancel-in-progress: true\r?$/m, "应有 concurrency：同分支后一次推送取消前一次");
+  const jobs = (ci.match(/^  [a-z][a-z-]*:\r?$/gm) ?? []).length;
+  const timeouts = (ci.match(/^    timeout-minutes: \d+\r?$/gm) ?? []).length;
+  assert.ok(jobs >= 5, `job 键解析异常（${jobs}）——先修本断言的派生式`);
+  assert.equal(timeouts, jobs, "每个 job 都要有 timeout-minutes（挂死不吃满默认的 6 小时）");
+  assert.doesNotMatch(ci, /uses: actions\/[a-z-]+@v[1-6]\b/, "action 主版本不得落回 v6 及更早（v4 已被 GitHub 强制切到 Node 24 并告警）");
+  // lint 面锚的实跑层需要根级 eslint，只有 lint job 装根依赖——这一层必须在 lint job 里跑
+  assert.match(ci, /node --test tools\/test-lint-face\.mjs/, "lint job 应跑 test-lint-face（插件 .js 真跑层）");
+});
+
 test("DX-11 quick profile：根入口＋固定四件＋边界文档", () => {
   const rootPkg = JSON.parse(read("package.json"));
   assert.equal(rootPkg.scripts["test:quick"], "node tools/test-all.mjs --profile quick");

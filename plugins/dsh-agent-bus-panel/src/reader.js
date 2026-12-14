@@ -403,7 +403,6 @@ export function judgeIdleWorkspaces(entries, opts = {}) {
   //   · 真人在岗要保持展开 → 池文件 manual_status:"active"（反向开关，与 dormant 对称，本判据显式覆盖）；
   //   · 全局席 duty 条目（真点卯当值）仍挡休眠（点卯制权威面，行为不变）。
   // poolEntries 参数保留兼容调用方签名，不再参与判据。
-  const poolEntries = Array.isArray(opts.poolEntries) ? opts.poolEntries : [];
   // 常政人为强制覆盖（manual_status，堂议丙替代案）：仅限显式拔下/上朝，dormant 强制休眠——
   // 不承担时间派生、不写第三真相源（该字段由常政手工编辑池文件，server 永不写）。
   const manualByWs = opts.manualByWs !== null && typeof opts.manualByWs === "object" ? opts.manualByWs : {};

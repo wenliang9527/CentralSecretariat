@@ -28,15 +28,6 @@ export function baseName(key) {
   return parts.length ? parts[parts.length - 1] : s;
 }
 
-/** 父级路径（`d:/a/b/c` → `d:/a/b`），用于副标题。 */
-export function parentPath(key) {
-  var s = String(key || "")
-    .replace(/\\/g, "/")
-    .replace(/\/+$/, "");
-  var i = s.lastIndexOf("/");
-  return i > 0 ? s.slice(0, i) : "";
-}
-
 export function fmtTime(iso) {
   if (typeof iso !== "string") return "-";
   var m = /T(\d{2}:\d{2}:\d{2})/.exec(iso);

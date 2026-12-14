@@ -29,7 +29,7 @@ import {
   loadPools,
 } from "./reader.js";
 import { deriveSnapshot, deriveTasks, deriveCourt, groupCourt, countEvents, deriveTaskDetail, derivePollution, TERMINAL } from "./derive.js";
-import { buildCourt, matchZhangjing, rolesFromSeats, ZHANGJING_ROLE, UNASSIGNED } from "./roles.js";
+import { buildCourt, matchZhangjing, rolesFromSeats } from "./roles.js";
 import { SESSION_SHAPE_RES, matchesAnyShape } from "../../../packages/wake-core/src/index.js";
 import { loadSeats, seatsHealth, UNKNOWN_LABEL } from "./seats.js";
 import { loadBridgeView, defaultBridgeStatePath, defaultDshHome, findBridgePatchFile } from "./bridge.js";

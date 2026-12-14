@@ -1,6 +1,6 @@
 // test-all.mjs — 一键测试矩阵（#2）
 //
-// 顺序跑全部 29 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--profile full|quick] [--skip-sentinel] [--fail-fast] [--platform all|windows|linux|darwin]
+// 顺序跑全部 30 套件矩阵，汇总退出码。用法：node tools/test-all.mjs [--profile full|quick] [--skip-sentinel] [--fail-fast] [--platform all|windows|linux|darwin]
 // --profile quick 固定四件：typecheck／facade／doc-anchors／smoke --skip-install；不替代全矩阵。
 // 默认 Windows 跑全套，Linux/macOS 跑各自 POSIX 安全子集；显式 --platform all 可强制全套。
 // --platform linux/darwin 只替换 server 套件；套件注册表仍是同一份，CI 不手抄清单。
@@ -107,6 +107,10 @@ const SUITES = [
   { name: "facade-consistency（门面数字一致性锚）", cwd: ".", cmd: "node", args: ["--test", "tools/test-facade-consistency.mjs"] },
   { name: "release-candidate（发布候选 SBOM／校验和）", cwd: ".", cmd: "node", args: ["--test", "tools/test-release-candidate.mjs"] },
   { name: "release-workflow（发布 workflow 静态锚）", cwd: ".", cmd: "node", args: ["--test", "tools/test-release-workflow.mjs"] },
+  // lint 面锚（2026-12-13 资深视角体检 P1：插件约 1.2 万行 .js 此前不在任何静态检查面）：静态层钉
+  // 「每个插件 .js 都在 lint 面内且恰好落一个运行环境块」；实跑层用 ESLint Node API 对探针真跑
+  // （未定义变量按环境报 error）——根依赖未装时实跑层跳过，CI 的 lint job 另跑本件补上这一层。
+  { name: "lint-face（插件 .js 静态检查面锚）", cwd: ".", cmd: "node", args: ["--test", "tools/test-lint-face.mjs"] },
   // TX-01A 故障注入回归（Phase 3 线 A①，方案卷 §六·TX-01A 原文验收门）：Phase 1 那六次审查期
   // 临时复现脚本在审查结束后就没了——脚本不进矩阵，下一个人改回旧写法时没有任何东西会红。本行把
   // 六 P1 场景（HX-01/02/03/04/06＋RLY-03）＋SX-03×HX-01 联合锚固化成正式门，独立成卷可单跑：

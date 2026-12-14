@@ -7,7 +7,8 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { sha256File, makeSbom, publicManifest, distDrift, assertSnapshotTree, createCandidate } from "./release-candidate.mjs";
 
-const IS_SNAPSHOT = fs.existsSync(path.resolve(import.meta.dirname, "..", ".agent-bus-snapshot"));
+const ROOT = path.resolve(import.meta.dirname, "..");
+const IS_SNAPSHOT = fs.existsSync(path.join(ROOT, ".agent-bus-snapshot"));
 
 test("release-candidate① sha256File 稳定且随内容变化", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "release-hash-"));
@@ -128,9 +129,25 @@ test("release-candidate⑥ 发布包只能从公开快照树出（主仓出包�
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  // 本树自身：快照树放行（CI 在快照树上跑本件）；主仓拒绝，且整链在任何构建／打包之前就停、不留输出目录
+  // 本树自身：快照树放行并真跑一遍出包（CI 快照 job 在此树上跑本件——只验「拒」不验「能出」，
+  // 出包正路无人看守）；主仓拒绝，且整链在任何构建／打包之前就停、不留输出目录。
   if (IS_SNAPSHOT) {
     assert.doesNotThrow(() => assertSnapshotTree());
+    // 临时目录落输出目录旁边（本会话沙箱内新落盘二进制只能写工作区内，系统临时目录必败）：
+    // 出包成功还须证明 scratch 被清掉，否则每次发布都在 artifacts/ 留一坨构建残渣。
+    const out = path.join(ROOT, "artifacts", `rc-selftest-${process.pid}`);
+    try {
+      const summary = createCandidate(out);
+      assert.match(summary.version, /^\d+\.\d+\.\d+$/, `版本号形状不对：${summary.version}`);
+      assert.ok(summary.file_count > 50, `发布包应三四十个文件以上（实得 ${summary.file_count}）——打包面坏了`);
+      assert.ok(fs.existsSync(path.join(out, summary.tarball)), "tarball 应落盘");
+      assert.ok(fs.existsSync(path.join(out, "SHA256SUMS")), "SHA256SUMS 应落盘");
+      assert.ok(fs.existsSync(path.join(out, "candidate.json")), "candidate.json 应落盘");
+      const residue = fs.readdirSync(path.join(ROOT, "artifacts")).filter((n) => n.includes("-scratch-"));
+      assert.deepEqual(residue, [], `出包后不得残留临时目录：${residue.join("、")}`);
+    } finally {
+      fs.rmSync(out, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 });
+    }
     return;
   }
   const out = path.join(os.tmpdir(), `release-snap-out-${process.pid}`);

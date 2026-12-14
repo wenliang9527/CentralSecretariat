@@ -9,7 +9,9 @@
 // - 存量白名单过渡（方案卷方案第 2 条）：LINT_ALLOWED 历史文件违规降 warn；
 //   新文件（不在白名单）error。白名单只减不增。
 // - 本文件自身在白名单内（防自举死锁）。
+// - 插件源码（.js，约 1.2 万行）2026-12-13 起进 lint 面，见 PLUGIN_JS_*。
 import tsParser from "@typescript-eslint/parser";
+import globals from "globals";
 
 // ── 存量白名单（历史文件，违规降 warn 不阻塞）────────────────────────────
 // 生成口径：2026-12-08 QX-02 开工基线全量跑一把，error 项文件整体入册；
@@ -56,6 +58,7 @@ const SOURCES = [
   "packages/**/src/**/*.mjs",
   "packages/**/*.mjs",
   "plugins/**/*.mjs",
+  "plugins/**/*.js",
 ];
 
 // ── 最小规则集（全部核心内置规则，零 TS 类型依赖）────────────────────────
@@ -113,6 +116,33 @@ const JS_BLOCK = {
   rules: RULES_JS,
 };
 
+// 插件源码（.js）：纯 JS 无类型机，在 RULES_JS 之上加 no-undef——未定义变量是动态语言里
+// 最常见、到运行时才炸的一类错。全局按运行环境给、不取并集：服务端（桥、面板后端）只给
+// Node 全局，浏览器端只给浏览器全局——环境拿错（服务端引用 window）同样要拦。
+// 两个环境块的匹配面互斥（服务端块排除面板壳 client.js），不依赖多块合并时的覆盖顺序。
+// 构建产物（dist）不进 lint 面，由上面的 ignores 盖住。
+const PLUGIN_JS_BLOCK = {
+  name: "cs/plugin-js",
+  files: ["plugins/**/*.js"],
+  languageOptions: { sourceType: "module", ecmaVersion: 2024, globals: { ...globals.es2024 } },
+  rules: { ...RULES_JS, "no-undef": "error" },
+};
+
+// name 是 test-lint-face 的锚：它从 config 数组里按 name 找这两个环境块、逐文件核「恰好落一个」，
+// 而不是另抄一份匹配面——块被摘掉或 ignores 被删，测试要能看见。
+const PLUGIN_JS_NODE_BLOCK = {
+  name: "cs/plugin-js-env/node",
+  files: ["plugins/dsh-agent-bus-bridge/src/**/*.js", "plugins/dsh-agent-bus-panel/src/**/*.js"],
+  ignores: ["plugins/**/client.js"],
+  languageOptions: { globals: { ...globals.node, ...globals.es2024 } },
+};
+
+const PLUGIN_JS_BROWSER_BLOCK = {
+  name: "cs/plugin-js-env/browser",
+  files: ["plugins/**/client.js", "plugins/zcode-bus-panel/panel/src/**/*.js"],
+  languageOptions: { globals: { ...globals.browser, ...globals.es2024 } },
+};
+
 const ALLOWED_BLOCK = {
   files: LINT_ALLOWED,
   languageOptions: { sourceType: "module", ecmaVersion: 2024 },
@@ -148,6 +178,9 @@ const config = [
   { ignores: ["**/dist/**", ".agent-bus/**"] },
   TS_BLOCK,
   JS_BLOCK,
+  PLUGIN_JS_BLOCK,
+  PLUGIN_JS_NODE_BLOCK,
+  PLUGIN_JS_BROWSER_BLOCK,
   ALLOWED_BLOCK,
   ALLOWED_TS_BLOCK,
 ];

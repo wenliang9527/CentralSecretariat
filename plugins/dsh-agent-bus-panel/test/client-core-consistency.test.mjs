@@ -66,7 +66,6 @@ const norm = (s) =>
 const FN_PAIRS = [
   "cls",
   "baseName",
-  "parentPath",
   "fmtTime",
   "fmtSecs",
   "fmtAgo",

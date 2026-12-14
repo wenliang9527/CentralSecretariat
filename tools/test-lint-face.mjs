@@ -1,19 +1,28 @@
 // test-lint-face.mjs — lint 面锚：插件源码（.js）必须在静态检查面内，且全局按运行环境分（2026-12-13）。
 // 背景：插件约 1.2 万行 .js 此前不在任何 lint 面内（规则面只收 .mjs）。本件两层：
-// ① 静态层（任何环境可跑）——现存的每个插件 .js 源文件都被规则块命中，且恰好落一个运行环境块。
+// ① 静态层——现存的每个插件 .js 源文件都被规则块命中，且恰好落一个运行环境块。
 //    匹配面一律从 config 数组里按 name 取真块，不另抄一份——块被摘掉、ignores 被删，本层要能看见。
 // ② 实跑层（需根级 eslint 已装）——用 ESLint Node API 对探针文本真跑：服务端引用 window、
-//    浏览器端引用 process、声明未用，都必须报 error。test job 不装根依赖时本层跳过，由 CI 的
-//    lint job 单独跑本件。
+//    浏览器端引用 process、声明未用，都必须报 error。
+// 依赖注意：规则面模块顶层 import @typescript-eslint/parser 与 globals（根 devDependencies）。
+// CI 的 test/crossplatform/macos job 只装 server 依赖，这里动态 import 失败必须整件跳过——
+// 2026-12-14 实锚：静态 import 让这五个 job 全红（ERR_MODULE_NOT_FOUND）；真正的看守由
+// lint job（根依赖齐）单独跑本件。
 // 用法：node --test tools/test-lint-face.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { config } from "./lib/typescript-eslint-min.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+let config = null;
+try {
+  ({ config } = await import("./lib/typescript-eslint-min.mjs"));
+} catch {
+  // 根依赖未装（CI 的 test/crossplatform/macos job）：下面两层都跳过
+}
 
 /** 只认本规则面用到的三种写法：双星加斜杠（零或多层目录）、双星、单星（不跨目录）。 */
 const toRe = (glob) =>
@@ -42,7 +51,8 @@ function listPluginJs(dir = path.join(ROOT, "plugins"), rel = "plugins") {
   return out.sort();
 }
 
-test("lint-face① 插件 .js 源文件全部在 lint 面内，且恰好落一个运行环境块", () => {
+test("lint-face① 插件 .js 源文件全部在 lint 面内，且恰好落一个运行环境块", (t) => {
+  if (!config) return t.skip("根依赖未装（CI 的 test/crossplatform/macos job）——本件由 lint job 跑");
   // 匹配器自检：三种写法的边界先钉住，免得下面「全部命中」是匹配器放水
   const anyJs = toRe("plugins/**/*.js");
   assert.ok(anyJs.test("plugins/a.js") && anyJs.test("plugins/x/y/b.js"));
@@ -87,6 +97,7 @@ test("lint-face① 插件 .js 源文件全部在 lint 面内，且恰好落一�
 });
 
 test("lint-face② 真跑：未定义变量按环境报 error、声明未用报 error（需根级 eslint）", async (t) => {
+  if (!config) return t.skip("根依赖未装（CI 的 test/crossplatform/macos job）——本件由 lint job 跑");
   let ESLint;
   try {
     ({ ESLint } = await import("eslint"));
